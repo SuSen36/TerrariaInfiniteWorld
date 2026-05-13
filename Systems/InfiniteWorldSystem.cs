@@ -9,6 +9,7 @@ using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
+using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -21,6 +22,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
+	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private bool _initialized;
 	private int _autosaveTimer;
 
@@ -29,6 +31,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = null;
 		_store = null;
 		_generator = null;
+		_redirectedWorldgen = null;
 		_segmentSettings = null;
 		_initialized = false;
 		_autosaveTimer = 0;
@@ -113,6 +116,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_store ??= new FileChunkStore(GetChunkStorePath());
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
+		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		_generator ??= new VanillaSegmentChunkGenerator(new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, Main.ActiveWorldFileData?.Seed ?? Main.worldID), _geometry, _segmentSettings);
 	}
 
@@ -156,9 +160,35 @@ public sealed class InfiniteWorldSystem : ModSystem
 		FlushActiveWindow();
 		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
+		TryGenerateExposedRange(_window.OriginX, newOriginX);
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
+	}
+
+	private void TryGenerateExposedRange(long oldOriginX, long newOriginX)
+	{
+		if (_window == null || _redirectedWorldgen == null || oldOriginX == newOriginX)
+		{
+			return;
+		}
+
+		long left;
+		long right;
+		if (newOriginX > oldOriginX)
+		{
+			left = oldOriginX + _window.Width;
+			right = newOriginX + _window.Width - 1;
+		}
+		else
+		{
+			left = newOriginX;
+			right = oldOriginX - 1;
+		}
+
+		long contextOriginX = Math.Min(oldOriginX, newOriginX);
+		RedirectedWorldgenContext context = new(contextOriginX, _window.Width, _window.Height, new GlobalRange(left, right), _segmentSettings?.OverlapWidth ?? 0, Main.ActiveWorldFileData?.Seed ?? Main.worldID);
+		_ = _redirectedWorldgen.TryGenerate(context);
 	}
 
 	private void FlushActiveWindow()

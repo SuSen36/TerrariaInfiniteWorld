@@ -23,6 +23,14 @@ Generate new horizontal terrain from the same vanilla and mod world-generation p
 - Convert the beach/ocean special case from "left/right world edge" into a normal biome-range decision driven by global X.
 - Preserve the existing `OriginalWorldSegmentProvider` as fallback until redirected passes are proven stable.
 
+## First implemented step
+
+- `GlobalRange` models the exposed global-X range that needs generation.
+- `RedirectedWorldgenContext` carries active-window origin, dimensions, overlap, seed, and local/global X conversion helpers.
+- `IRedirectedWorldgenProvider` is wired into `InfiniteWorldSystem.Recenter` before the window origin moves.
+- `RedirectedWorldgenProvider` currently exposes the safe entry point and pass planner only; chunk restoration still falls back to `OriginalWorldSegmentProvider` until pass-by-pass redirected tile writing is implemented.
+- `RedirectedWorldgenPassPlanner` lists the initial vanilla passes that are candidates for strip-safe redirected generation.
+
 ## Risks
 
 - Vanilla `WorldGen` is not fully coordinate-pure; many passes read global `Main.maxTilesX`, `GenVars`, structures, and random state.
