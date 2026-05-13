@@ -21,7 +21,7 @@ This repository starts with the foundation:
 - recenter/load/generate skeleton for single-player horizontal streaming,
 - vanilla segment sandbox architecture for cached, overlapped worldgen segments.
 
-The segment generator is designed to avoid hand-written terrain rules. Infinite X maps into cached vanilla-style segments with an overlap margin and only consumes each segment's safe core area, leaving room for future seam repair and isolated `WorldGen.GenerateWorld` sandboxing. The first provider still uses the original world chunks as the segment backing store; future providers can generate each segment from a seed derived from the world seed and segment index, cache the result, and prefetch adjacent segments for loading speed. Multiplayer, vertical infinity, custom global map UI, and full isolated vanilla sandbox generation are future milestones.
+The segment generator is designed to avoid hand-written terrain rules. Infinite X maps into cached vanilla segments with an overlap margin and only consumes each segment's safe core area. Missing segments are generated from seeds derived from the world seed and segment index, sliced into a sidecar segment cache, and then reused on later visits. The generator preserves and restores the active window around sandbox generation so the player world is not left in the temporary segment. Multiplayer, vertical infinity, custom global map UI, and deeper seam repair are future milestones.
 
 ## tModLoader layout
 

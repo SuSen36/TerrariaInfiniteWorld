@@ -30,10 +30,11 @@ public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 		return VanillaSegmentSeed.Derive(_worldSeed, segmentIndex);
 	}
 
-	public void EnsureSegment(long segmentIndex)
+	public bool EnsureSegment(long segmentIndex)
 	{
 		_ = GetSegmentSeed(segmentIndex);
 		_preparedSegments.Add(segmentIndex);
+		return true;
 	}
 
 	public void PrefetchSegment(long segmentIndex)
@@ -43,18 +44,23 @@ public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 
 	public void ValidateSeam(VanillaSegmentSeam seam)
 	{
-		EnsureSegment(seam.LeftSegmentIndex);
-		EnsureSegment(seam.RightSegmentIndex);
+		_ = EnsureSegment(seam.LeftSegmentIndex);
+		_ = EnsureSegment(seam.RightSegmentIndex);
 	}
 
 	public ChunkData? LoadChunk(long segmentIndex, ChunkCoord sourceCoord)
 	{
 		if (!_preparedSegments.Contains(segmentIndex))
 		{
-			EnsureSegment(segmentIndex);
+			_ = EnsureSegment(segmentIndex);
 		}
 
 		int sourceChunkX = ChunkGeometry.FloorMod(sourceCoord.X, _sourceChunkCount);
 		return _store.Load(new ChunkCoord(sourceChunkX, sourceCoord.Y));
+	}
+
+	public void SaveGeneratedChunk(ChunkData chunk)
+	{
+		_store.Save(chunk);
 	}
 }
