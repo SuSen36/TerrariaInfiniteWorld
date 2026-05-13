@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -48,6 +49,12 @@ public sealed class ChunkData
 
     public IReadOnlyList<TileSnapshot> Tiles => _tiles;
 
+    public List<StoredChest> Chests { get; } = new();
+
+    public List<StoredSign> Signs { get; } = new();
+
+    public List<StoredTileEntity> TileEntities { get; } = new();
+
     public void SetTileWithoutDirty(int x, int y, TileSnapshot value)
     {
         _tiles[GetIndex(x, y)] = value;
@@ -61,6 +68,9 @@ public sealed class ChunkData
             Dirty = false
         };
         Array.Copy(_tiles, clone._tiles, _tiles.Length);
+        clone.Chests.AddRange(Chests);
+        clone.Signs.AddRange(Signs);
+        clone.TileEntities.AddRange(TileEntities);
         return clone;
     }
 

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -7,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const string Magic = "TIWC";
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 2;
 
     public static void Write(Stream stream, ChunkData chunk)
     {
@@ -25,6 +26,10 @@ public static class ChunkSerializer
         {
             WriteTile(writer, tile);
         }
+
+        WriteChests(writer, chunk.Chests);
+        WriteSigns(writer, chunk.Signs);
+        WriteTileEntities(writer, chunk.TileEntities);
     }
 
     public static ChunkData Read(Stream stream)
@@ -37,7 +42,7 @@ public static class ChunkSerializer
         }
 
         int version = reader.ReadInt32();
-        if (version != FormatVersion)
+        if (version < 1 || version > FormatVersion)
         {
             throw new InvalidDataException($"Unsupported chunk version {version}.");
         }
@@ -62,6 +67,13 @@ public static class ChunkSerializer
             {
                 chunk.SetTileWithoutDirty(x, y, ReadTile(reader));
             }
+        }
+
+        if (version >= 2)
+        {
+            ReadChests(reader, chunk.Chests);
+            ReadSigns(reader, chunk.Signs);
+            ReadTileEntities(reader, chunk.TileEntities);
         }
 
         chunk.Dirty = false;
@@ -145,5 +157,114 @@ public static class ChunkSerializer
     private static bool HasFlag(uint flags, int bit)
     {
         return (flags & (1u << bit)) != 0;
+    }
+
+    private static void WriteChests(BinaryWriter writer, IReadOnlyCollection<StoredChest> chests)
+    {
+        writer.Write(chests.Count);
+        foreach (StoredChest chest in chests)
+        {
+            writer.Write(chest.GlobalX);
+            writer.Write(chest.Y);
+            writer.Write(chest.Name);
+            writer.Write(chest.Items.Length);
+            foreach (StoredItem item in chest.Items)
+            {
+                WriteItem(writer, item);
+            }
+        }
+    }
+
+    private static void ReadChests(BinaryReader reader, List<StoredChest> chests)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            StoredChest chest = new()
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Name = reader.ReadString()
+            };
+            int itemCount = reader.ReadInt32();
+            chest.Items = new StoredItem[itemCount];
+            for (int itemIndex = 0; itemIndex < itemCount; itemIndex++)
+            {
+                chest.Items[itemIndex] = ReadItem(reader);
+            }
+
+            chests.Add(chest);
+        }
+    }
+
+    private static void WriteSigns(BinaryWriter writer, IReadOnlyCollection<StoredSign> signs)
+    {
+        writer.Write(signs.Count);
+        foreach (StoredSign sign in signs)
+        {
+            writer.Write(sign.GlobalX);
+            writer.Write(sign.Y);
+            writer.Write(sign.Text);
+        }
+    }
+
+    private static void ReadSigns(BinaryReader reader, List<StoredSign> signs)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            signs.Add(new StoredSign
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Text = reader.ReadString()
+            });
+        }
+    }
+
+    private static void WriteTileEntities(BinaryWriter writer, IReadOnlyCollection<StoredTileEntity> tileEntities)
+    {
+        writer.Write(tileEntities.Count);
+        foreach (StoredTileEntity tileEntity in tileEntities)
+        {
+            writer.Write(tileEntity.GlobalX);
+            writer.Write(tileEntity.Y);
+            writer.Write(tileEntity.Data.Length);
+            writer.Write(tileEntity.Data);
+        }
+    }
+
+    private static void ReadTileEntities(BinaryReader reader, List<StoredTileEntity> tileEntities)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            tileEntities.Add(new StoredTileEntity
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void WriteItem(BinaryWriter writer, StoredItem item)
+    {
+        writer.Write(item.NetId);
+        writer.Write(item.Stack);
+        writer.Write(item.Prefix);
+        writer.Write(item.ModData.Length);
+        writer.Write(item.ModData);
+    }
+
+    private static StoredItem ReadItem(BinaryReader reader)
+    {
+        return new StoredItem
+        {
+            NetId = reader.ReadInt32(),
+            Stack = reader.ReadInt32(),
+            Prefix = reader.ReadInt32(),
+            ModData = reader.ReadBytes(reader.ReadInt32())
+        };
     }
 }

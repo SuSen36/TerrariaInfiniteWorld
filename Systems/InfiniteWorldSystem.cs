@@ -270,11 +270,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		chunk.Dirty = true;
+		VanillaPersistenceAdapter.Capture(chunk, _geometry, _window!);
 		return chunk;
 	}
 
 	private void ApplyChunk(ChunkData chunk)
 	{
+		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!);
 		for (int x = 0; x < chunk.Width; x++)
 		{
 			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
@@ -290,6 +292,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 				TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
 			}
 		}
+
+		VanillaPersistenceAdapter.Restore(chunk, _window!);
 	}
 
 	private static void ShiftEntities(float shiftPixels)
