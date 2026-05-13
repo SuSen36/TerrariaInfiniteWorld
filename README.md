@@ -37,7 +37,7 @@ Systems/                       tModLoader systems and tile adapters
 
 Clone or copy this folder directly into `Documents/My Games/Terraria/tModLoader/ModSources/TerrariaInfiniteWorld`.
 
-The expected layout is the same as a normal tModLoader mod source folder: `../tModLoader.targets` must exist next to the mod folder. Build through the tModLoader in-game mod sources menu, or run `dotnet build TerrariaInfiniteWorld.csproj` from inside this folder in that workspace.
+The expected layout is the same as a normal tModLoader mod source folder: `../tModLoader.targets` must exist next to the mod folder. Build through the tModLoader in-game mod sources menu, open `TerrariaInfiniteWorld.sln` in Visual Studio, or run `dotnet build TerrariaInfiniteWorld.csproj` from inside this folder in that workspace.
 
 ## Roadmap
 
