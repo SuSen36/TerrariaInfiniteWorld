@@ -7,7 +7,7 @@
 - 200x150 chunk geometry aligned with Terraria sections.
 - Binary chunk serializer with atomic file writes.
 - Sidecar chunk store grouped by 32x32 chunk regions.
-- Vanilla world-template generator that reuses captured vanilla tiles for newly streamed regions instead of hand-rolling terrain rules.
+- Vanilla segment generator architecture with safe core width, overlap margins, provider caching, and adjacent-segment prefetch hooks.
 - `ModSystem` integration that:
   - stores `originX` in tModLoader world data,
   - slices the active world into chunk files,
@@ -21,7 +21,7 @@
 - Multiplayer is intentionally not supported.
 - Chest, sign, tile entity, wiring machine state, map exploration, liquids-in-flight, and NPC persistence need dedicated serialization passes.
 - The recenter implementation is intentionally simple and must be tested inside tModLoader before release.
-- New regions currently repeat captured vanilla world segments rather than invoking the whole vanilla `WorldGen.GenerateWorld` pipeline per chunk. A future segment provider should run vanilla worldgen in an isolated buffer and remap edge-only biomes like beaches into ordinary reusable segment biomes.
+- The current provider is a compatibility bridge that reads from captured original-world chunks. It does not yet spawn an isolated temporary vanilla world per segment, but the new provider interface is built for derived-seed segment generation, disk caching, overlap extraction, prefetching, and seam repair.
 
 ## Next implementation milestones
 
@@ -30,5 +30,5 @@
 3. Add dirty chunk tracking instead of flushing every active chunk.
 4. Add hooks for player boundary/camera behavior.
 5. Add in-game debug overlay for global coordinates and loaded chunk range.
-6. Build an isolated vanilla segment provider for reusable worldgen segments and ordinary beach biome remapping.
+6. Implement the isolated vanilla segment provider that runs `WorldGen.GenerateWorld` into temporary segment worlds, stores generated chunks, and repairs overlap seams.
 7. Add dedicated save corruption recovery and chunk backup rotation.
