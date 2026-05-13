@@ -1,7 +1,11 @@
 using System.Collections.Generic;
 using System.IO;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.GameContent;
+using Terraria.ID;
+using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
@@ -18,12 +22,24 @@ internal static class VanillaPersistenceAdapter
 		chunk.Chests.Clear();
 		chunk.Signs.Clear();
 		chunk.TileEntities.Clear();
+		chunk.PressurePlates.Clear();
+		chunk.Npcs.Clear();
+		chunk.MapTiles.Clear();
+		chunk.ModTiles.Clear();
+		chunk.Liquids.Clear();
+		chunk.LiquidBuffers.Clear();
 
 		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
 		long chunkRight = chunkLeft + geometry.Width - 1L;
 		CaptureChests(chunk, window, chunkLeft, chunkRight);
 		CaptureSigns(chunk, window, chunkLeft, chunkRight);
 		CaptureTileEntities(chunk, window, chunkLeft, chunkRight);
+		CapturePressurePlates(chunk, window, chunkLeft, chunkRight);
+		CaptureNpcs(chunk, window, chunkLeft, chunkRight);
+		CaptureMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
+		CaptureModTiles(chunk, geometry, window, chunkLeft, chunkRight);
+		CaptureLiquids(chunk, window, chunkLeft, chunkRight);
+		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight);
 	}
 
 	public static void ClearLocalRange(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
@@ -33,6 +49,12 @@ internal static class VanillaPersistenceAdapter
 		ClearChests(window, chunkLeft, chunkRight);
 		ClearSigns(window, chunkLeft, chunkRight);
 		ClearTileEntities(window, chunkLeft, chunkRight);
+		ClearPressurePlates(window, chunkLeft, chunkRight);
+		ClearNpcs(window, chunkLeft, chunkRight);
+		ClearMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
+		ClearModTiles(chunk, geometry, window, chunkLeft, chunkRight);
+		ClearLiquids(window, chunkLeft, chunkRight);
+		ClearLiquidBuffers(window, chunkLeft, chunkRight);
 	}
 
 	public static void Restore(ChunkData chunk, ActiveWindow window)
@@ -40,6 +62,12 @@ internal static class VanillaPersistenceAdapter
 		RestoreChests(chunk, window);
 		RestoreSigns(chunk, window);
 		RestoreTileEntities(chunk, window);
+		RestorePressurePlates(chunk, window);
+		RestoreNpcs(chunk, window);
+		RestoreMapTiles(chunk, window);
+		RestoreModTiles(chunk, window);
+		RestoreLiquids(chunk, window);
+		RestoreLiquidBuffers(chunk, window);
 	}
 
 	private static void CaptureChests(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -121,6 +149,192 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
+	private static void CapturePressurePlates(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		lock (PressurePlateHelper.EntityCreationLock)
+		{
+			foreach (Point point in PressurePlateHelper.PressurePlatesPressed.Keys)
+			{
+				if (!window.ContainsLocal(point.X, point.Y))
+				{
+					continue;
+				}
+
+				long globalX = window.ToGlobalX(point.X);
+				if (globalX < chunkLeft || globalX > chunkRight)
+				{
+					continue;
+				}
+
+				chunk.PressurePlates.Add(new StoredPressurePlate
+				{
+					GlobalX = globalX,
+					Y = point.Y
+				});
+			}
+		}
+	}
+
+	private static void CaptureNpcs(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active || !NPCLoader.SavesAndLoads(npc))
+			{
+				continue;
+			}
+
+			int tileX = (int)(npc.position.X / 16f);
+			int tileY = (int)(npc.position.Y / 16f);
+			if (!window.ContainsLocal(tileX, tileY))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(tileX);
+			if (globalX < chunkLeft || globalX > chunkRight)
+			{
+				continue;
+			}
+
+			chunk.Npcs.Add(new StoredNpc
+			{
+				Data = WriteTag(SaveNpc(npc, globalX))
+			});
+		}
+	}
+
+	private static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		if (Main.Map == null)
+		{
+			return;
+		}
+
+		int left = window.ToLocalX(chunkLeft);
+		int right = window.ToLocalX(chunkRight);
+		for (int x = left; x <= right; x++)
+		{
+			if (x < 0 || x >= Main.maxTilesX)
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(x);
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!window.ContainsLocal(x, localY))
+				{
+					continue;
+				}
+
+				MapTile mapTile = Main.Map[x, localY];
+				if (mapTile.Light <= 18)
+				{
+					continue;
+				}
+
+				chunk.MapTiles.Add(new StoredMapTile
+				{
+					GlobalX = globalX,
+					Y = localY,
+					Type = mapTile.Type,
+					Light = mapTile.Light,
+					Color = mapTile.Color,
+					Data = WriteTag(SaveMapTile(mapTile))
+				});
+			}
+		}
+	}
+
+	private static void CaptureModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		int left = window.ToLocalX(chunkLeft);
+		int right = window.ToLocalX(chunkRight);
+		for (int x = left; x <= right; x++)
+		{
+			if (x < 0 || x >= Main.maxTilesX)
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(x);
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!window.ContainsLocal(x, localY))
+				{
+					continue;
+				}
+
+				Tile tile = Main.tile[x, localY];
+				if (tile == null || (!IsModTile(tile) && !IsModWall(tile)))
+				{
+					continue;
+				}
+
+				chunk.ModTiles.Add(new StoredModTileData
+				{
+					GlobalX = globalX,
+					Y = localY,
+					Data = WriteTag(SaveModTile(tile))
+				});
+			}
+		}
+	}
+
+	private static void CaptureLiquids(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = 0; i < Liquid.numLiquid; i++)
+		{
+			Liquid liquid = Main.liquid[i];
+			if (liquid == null || !window.ContainsLocal(liquid.x, liquid.y))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(liquid.x);
+			if (globalX < chunkLeft || globalX > chunkRight)
+			{
+				continue;
+			}
+
+			chunk.Liquids.Add(new StoredLiquid
+			{
+				GlobalX = globalX,
+				Y = liquid.y,
+				Kill = liquid.kill,
+				Delay = liquid.delay
+			});
+		}
+	}
+
+	private static void CaptureLiquidBuffers(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = 0; i < LiquidBuffer.numLiquidBuffer; i++)
+		{
+			LiquidBuffer liquidBuffer = Main.liquidBuffer[i];
+			if (liquidBuffer == null || !window.ContainsLocal(liquidBuffer.x, liquidBuffer.y))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(liquidBuffer.x);
+			if (globalX < chunkLeft || globalX > chunkRight)
+			{
+				continue;
+			}
+
+			chunk.LiquidBuffers.Add(new StoredLiquidBuffer
+			{
+				GlobalX = globalX,
+				Y = liquidBuffer.y
+			});
+		}
+	}
+
 	private static StoredItem[] CaptureItems(Item[] items)
 	{
 		StoredItem[] storedItems = new StoredItem[Chest.maxItems];
@@ -162,6 +376,130 @@ internal static class VanillaPersistenceAdapter
 		if (data.Count != 0)
 		{
 			tag["data"] = data;
+		}
+
+		return tag;
+	}
+
+	private static TagCompound SaveNpc(NPC npc, long globalTileX)
+	{
+		TagCompound tag = new()
+		{
+			["mod"] = "Terraria",
+			["name"] = NPCID.Search.GetName(npc.type),
+			["globalTileX"] = globalTileX,
+			["tileY"] = (int)(npc.position.Y / 16f),
+			["offsetX"] = npc.position.X - (float)((int)(npc.position.X / 16f) * 16),
+			["offsetY"] = npc.position.Y - (float)((int)(npc.position.Y / 16f) * 16)
+		};
+
+		if (NPCLoader.IsModNPC(npc))
+		{
+			tag["mod"] = npc.ModNPC.Mod.Name;
+			tag["name"] = npc.ModNPC.Name;
+			TagCompound data = new();
+			npc.ModNPC.SaveData(data);
+			if (data.Count != 0)
+			{
+				tag["data"] = data;
+			}
+		}
+		else
+		{
+			tag["netID"] = npc.netID;
+		}
+
+		if (npc.townNPC)
+		{
+			tag["displayName"] = npc.GivenName;
+			tag["homeless"] = npc.homeless;
+			tag["homeGlobalX"] = npc.homeTileX >= 0 ? npc.homeTileX + (long)(globalTileX - (int)(npc.position.X / 16f)) : -1L;
+			tag["homeTileY"] = npc.homeTileY;
+			tag["isShimmered"] = npc.type >= 0 && npc.type < NPC.ShimmeredTownNPCs.Length && NPC.ShimmeredTownNPCs[npc.type];
+			tag["npcTownVariationIndex"] = npc.townNpcVariationIndex;
+		}
+
+		List<TagCompound> globalData = SaveNpcGlobals(npc);
+		if (globalData.Count != 0)
+		{
+			tag["globalData"] = globalData;
+		}
+
+		return tag;
+	}
+
+	private static List<TagCompound> SaveNpcGlobals(NPC npc)
+	{
+		List<TagCompound> globalData = new();
+		TagCompound data = new();
+		foreach (GlobalNPC globalNPC in npc.Globals)
+		{
+			if (globalNPC is UnloadedGlobalNPC)
+			{
+				continue;
+			}
+
+			globalNPC.SaveData(npc, data);
+			if (data.Count == 0)
+			{
+				continue;
+			}
+
+			globalData.Add(new TagCompound
+			{
+				["mod"] = globalNPC.Mod.Name,
+				["name"] = globalNPC.Name,
+				["data"] = data
+			});
+			data = new TagCompound();
+		}
+
+		return globalData;
+	}
+
+	private static TagCompound SaveMapTile(MapTile mapTile)
+	{
+		return new TagCompound
+		{
+			["type"] = (int)mapTile.Type,
+			["light"] = mapTile.Light,
+			["color"] = mapTile.Color
+		};
+	}
+
+	private static TagCompound SaveModTile(Tile tile)
+	{
+		TagCompound tag = new();
+		if (IsModTile(tile))
+		{
+			ModTile modTile = ModContent.GetModTile(tile.TileType);
+			bool frameImportant = Main.tileFrameImportant[tile.TileType];
+			tag["tile"] = new TagCompound
+			{
+				["mod"] = modTile.Mod.Name,
+				["name"] = modTile.Name,
+				["type"] = (int)tile.TileType,
+				["color"] = tile.TileColor,
+				["frameImportant"] = frameImportant
+			};
+			if (frameImportant)
+			{
+				TagCompound tileTag = tag.GetCompound("tile");
+				tileTag["frameX"] = tile.TileFrameX;
+				tileTag["frameY"] = tile.TileFrameY;
+			}
+		}
+
+		if (IsModWall(tile))
+		{
+			ModWall modWall = ModContent.GetModWall(tile.WallType);
+			tag["wall"] = new TagCompound
+			{
+				["mod"] = modWall.Mod.Name,
+				["name"] = modWall.Name,
+				["type"] = (int)tile.WallType,
+				["color"] = tile.WallColor
+			};
 		}
 
 		return tag;
@@ -237,6 +575,162 @@ internal static class VanillaPersistenceAdapter
 					TileEntity.ByPosition.Remove(tileEntity.Position);
 					TileEntity.ByID.Remove(id);
 				}
+			}
+		}
+	}
+
+	private static void ClearPressurePlates(ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		lock (PressurePlateHelper.EntityCreationLock)
+		{
+			List<Point> points = new();
+			foreach (Point point in PressurePlateHelper.PressurePlatesPressed.Keys)
+			{
+				if (!window.ContainsLocal(point.X, point.Y))
+				{
+					continue;
+				}
+
+				long globalX = window.ToGlobalX(point.X);
+				if (globalX >= chunkLeft && globalX <= chunkRight)
+				{
+					points.Add(point);
+				}
+			}
+
+			foreach (Point point in points)
+			{
+				PressurePlateHelper.PressurePlatesPressed.Remove(point);
+			}
+		}
+	}
+
+	private static void ClearNpcs(ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active || !NPCLoader.SavesAndLoads(npc))
+			{
+				continue;
+			}
+
+			int tileX = (int)(npc.position.X / 16f);
+			int tileY = (int)(npc.position.Y / 16f);
+			if (!window.ContainsLocal(tileX, tileY))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(tileX);
+			if (globalX >= chunkLeft && globalX <= chunkRight)
+			{
+				npc.active = false;
+			}
+		}
+	}
+
+	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		if (Main.Map == null)
+		{
+			return;
+		}
+
+		int left = window.ToLocalX(chunkLeft);
+		int right = window.ToLocalX(chunkRight);
+		for (int x = left; x <= right; x++)
+		{
+			if (x < 0 || x >= Main.maxTilesX)
+			{
+				continue;
+			}
+
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!window.ContainsLocal(x, localY))
+				{
+					continue;
+				}
+
+				MapTile mapTile = Main.Map[x, localY];
+				mapTile.Clear();
+				Main.Map.SetTile(x, localY, ref mapTile);
+			}
+		}
+	}
+
+	private static void ClearModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		int left = window.ToLocalX(chunkLeft);
+		int right = window.ToLocalX(chunkRight);
+		for (int x = left; x <= right; x++)
+		{
+			if (x < 0 || x >= Main.maxTilesX)
+			{
+				continue;
+			}
+
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!window.ContainsLocal(x, localY))
+				{
+					continue;
+				}
+
+				Tile tile = Main.tile[x, localY];
+				if (tile == null)
+				{
+					continue;
+				}
+
+				if (IsModTile(tile))
+				{
+					tile.HasTile = false;
+				}
+
+				if (IsModWall(tile))
+				{
+					tile.WallType = 0;
+				}
+			}
+		}
+	}
+
+	private static void ClearLiquids(ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
+		{
+			Liquid liquid = Main.liquid[i];
+			if (liquid == null || !window.ContainsLocal(liquid.x, liquid.y))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(liquid.x);
+			if (globalX >= chunkLeft && globalX <= chunkRight)
+			{
+				RemoveLiquidAt(i);
+			}
+		}
+	}
+
+	private static void ClearLiquidBuffers(ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		for (int i = LiquidBuffer.numLiquidBuffer - 1; i >= 0; i--)
+		{
+			LiquidBuffer liquidBuffer = Main.liquidBuffer[i];
+			if (liquidBuffer == null || !window.ContainsLocal(liquidBuffer.x, liquidBuffer.y))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(liquidBuffer.x);
+			if (globalX >= chunkLeft && globalX <= chunkRight)
+			{
+				RemoveLiquidBufferAt(i);
 			}
 		}
 	}
@@ -340,6 +834,133 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
+	private static void RestorePressurePlates(ChunkData chunk, ActiveWindow window)
+	{
+		lock (PressurePlateHelper.EntityCreationLock)
+		{
+			foreach (StoredPressurePlate storedPressurePlate in chunk.PressurePlates)
+			{
+				int localX = window.ToLocalX(storedPressurePlate.GlobalX);
+				if (!window.ContainsLocal(localX, storedPressurePlate.Y))
+				{
+					continue;
+				}
+
+				PressurePlateHelper.PressurePlatesPressed[new Point(localX, storedPressurePlate.Y)] = new bool[255];
+				PressurePlateHelper.NeedsFirstUpdate = true;
+			}
+		}
+	}
+
+	private static void RestoreNpcs(ChunkData chunk, ActiveWindow window)
+	{
+		foreach (StoredNpc storedNpc in chunk.Npcs)
+		{
+			TagCompound tag = ReadTag(storedNpc.Data);
+			long globalTileX = tag.GetLong("globalTileX");
+			int tileY = tag.GetInt("tileY");
+			int localTileX = window.ToLocalX(globalTileX);
+			if (!window.ContainsLocal(localTileX, tileY))
+			{
+				continue;
+			}
+
+			NPC npc = RestoreNpc(tag, localTileX, tileY);
+			if (npc == null)
+			{
+				continue;
+			}
+
+			LoadNpcGlobals(npc, tag.GetList<TagCompound>("globalData"));
+		}
+	}
+
+	private static void RestoreMapTiles(ChunkData chunk, ActiveWindow window)
+	{
+		if (Main.Map == null)
+		{
+			return;
+		}
+
+		foreach (StoredMapTile storedMapTile in chunk.MapTiles)
+		{
+			int localX = window.ToLocalX(storedMapTile.GlobalX);
+			if (!window.ContainsLocal(localX, storedMapTile.Y))
+			{
+				continue;
+			}
+
+			MapTile mapTile = storedMapTile.Data.Length == 0
+				? MapTile.Create(storedMapTile.Type, storedMapTile.Light, storedMapTile.Color)
+				: RestoreMapTile(ReadTag(storedMapTile.Data));
+			Main.Map.SetTile(localX, storedMapTile.Y, ref mapTile);
+		}
+	}
+
+	private static void RestoreModTiles(ChunkData chunk, ActiveWindow window)
+	{
+		foreach (StoredModTileData storedModTile in chunk.ModTiles)
+		{
+			int localX = window.ToLocalX(storedModTile.GlobalX);
+			if (!window.ContainsLocal(localX, storedModTile.Y))
+			{
+				continue;
+			}
+
+			RestoreModTile(Main.tile[localX, storedModTile.Y], ReadTag(storedModTile.Data));
+		}
+	}
+
+	private static void RestoreLiquids(ChunkData chunk, ActiveWindow window)
+	{
+		foreach (StoredLiquid storedLiquid in chunk.Liquids)
+		{
+			int localX = window.ToLocalX(storedLiquid.GlobalX);
+			if (!window.ContainsLocal(localX, storedLiquid.Y) || Liquid.numLiquid >= Main.liquid.Length)
+			{
+				continue;
+			}
+
+			Tile tile = Main.tile[localX, storedLiquid.Y];
+			if (tile == null || tile.LiquidAmount == 0)
+			{
+				continue;
+			}
+
+			tile.CheckingLiquid = true;
+			Liquid liquid = Main.liquid[Liquid.numLiquid];
+			liquid.x = localX;
+			liquid.y = storedLiquid.Y;
+			liquid.kill = storedLiquid.Kill;
+			liquid.delay = storedLiquid.Delay;
+			Liquid.numLiquid++;
+		}
+	}
+
+	private static void RestoreLiquidBuffers(ChunkData chunk, ActiveWindow window)
+	{
+		foreach (StoredLiquidBuffer storedLiquidBuffer in chunk.LiquidBuffers)
+		{
+			int localX = window.ToLocalX(storedLiquidBuffer.GlobalX);
+			if (!window.ContainsLocal(localX, storedLiquidBuffer.Y) || LiquidBuffer.numLiquidBuffer >= Main.liquidBuffer.Length)
+			{
+				continue;
+			}
+
+			Tile tile = Main.tile[localX, storedLiquidBuffer.Y];
+			if (tile == null || tile.LiquidAmount == 0)
+			{
+				continue;
+			}
+
+			tile.CheckingLiquid = true;
+			LiquidBuffer liquidBuffer = Main.liquidBuffer[LiquidBuffer.numLiquidBuffer];
+			liquidBuffer.x = localX;
+			liquidBuffer.y = storedLiquidBuffer.Y;
+			LiquidBuffer.numLiquidBuffer++;
+		}
+	}
+
 	private static Item RestoreItem(StoredItem? storedItem)
 	{
 		return storedItem == null || storedItem.Data.Length == 0
@@ -373,7 +994,7 @@ internal static class VanillaPersistenceAdapter
 				return null;
 			}
 		}
-		else if (ModContent.TryFind(tag.GetString("mod"), tag.GetString("name"), out ModTileEntity modTileEntity))
+		else if (ModContent.TryFind<ModTileEntity>(tag.GetString("mod"), tag.GetString("name"), out ModTileEntity modTileEntity))
 		{
 			tileEntity = ModTileEntity.ConstructFromBase(modTileEntity);
 			tileEntity.type = (byte)modTileEntity.Type;
@@ -396,6 +1017,113 @@ internal static class VanillaPersistenceAdapter
 		}
 
 		return tileEntity;
+	}
+
+	private static NPC? RestoreNpc(TagCompound tag, int localTileX, int tileY)
+	{
+		int index = FindFreeNpcIndex();
+		if (index == -1)
+		{
+			return null;
+		}
+
+		NPC npc = Main.npc[index];
+		if (tag.GetString("mod") == "Terraria")
+		{
+			int type = tag.ContainsKey("netID") ? tag.GetInt("netID") : NPCID.Search.GetId(tag.GetString("name"));
+			npc.SetDefaults(type);
+		}
+		else if (ModContent.TryFind<ModNPC>(tag.GetString("mod"), tag.GetString("name"), out ModNPC modNPC))
+		{
+			npc.SetDefaults(modNPC.Type);
+			if (tag.ContainsKey("data"))
+			{
+				npc.ModNPC.LoadData(tag.GetCompound("data"));
+			}
+		}
+		else
+		{
+			return null;
+		}
+
+		npc.active = true;
+		npc.position.X = localTileX * 16f + tag.GetFloat("offsetX");
+		npc.position.Y = tileY * 16f + tag.GetFloat("offsetY");
+		if (npc.townNPC)
+		{
+			npc.GivenName = tag.GetString("displayName");
+			npc.homeless = tag.GetBool("homeless");
+			long homeGlobalX = tag.GetLong("homeGlobalX");
+			long homeLocalX = homeGlobalX - (tag.GetLong("globalTileX") - localTileX);
+			npc.homeTileX = homeGlobalX >= 0 && homeLocalX >= int.MinValue && homeLocalX <= int.MaxValue ? (int)homeLocalX : -1;
+			npc.homeTileY = tag.GetInt("homeTileY");
+			if (npc.type >= 0 && npc.type < NPC.ShimmeredTownNPCs.Length)
+			{
+				NPC.ShimmeredTownNPCs[npc.type] = tag.GetBool("isShimmered");
+			}
+
+			npc.townNpcVariationIndex = tag.GetInt("npcTownVariationIndex");
+		}
+
+		return npc;
+	}
+
+	private static void LoadNpcGlobals(NPC npc, IList<TagCompound> globalData)
+	{
+		foreach (TagCompound tag in globalData)
+		{
+			if (ModContent.TryFind<GlobalNPC>(tag.GetString("mod"), tag.GetString("name"), out GlobalNPC globalNPC) &&
+				npc.TryGetGlobalNPC(globalNPC, out GlobalNPC result))
+			{
+				result.LoadData(npc, tag.GetCompound("data"));
+				continue;
+			}
+
+		}
+	}
+
+	private static MapTile RestoreMapTile(TagCompound tag)
+	{
+		return MapTile.Create((ushort)tag.GetInt("type"), tag.GetByte("light"), tag.GetByte("color"));
+	}
+
+	private static void RestoreModTile(Tile tile, TagCompound tag)
+	{
+		if (tag.ContainsKey("tile"))
+		{
+			TagCompound tileTag = tag.GetCompound("tile");
+			if (ModContent.TryFind<ModTile>(tileTag.GetString("mod"), tileTag.GetString("name"), out ModTile modTile))
+			{
+				tile.TileType = (ushort)modTile.Type;
+			}
+			else
+			{
+				tile.TileType = TileID.Dirt;
+			}
+
+			tile.HasTile = true;
+			tile.TileColor = tileTag.GetByte("color");
+			if (tileTag.GetBool("frameImportant"))
+			{
+				tile.TileFrameX = tileTag.Get<short>("frameX");
+				tile.TileFrameY = tileTag.Get<short>("frameY");
+			}
+		}
+
+		if (tag.ContainsKey("wall"))
+		{
+			TagCompound wallTag = tag.GetCompound("wall");
+			if (ModContent.TryFind<ModWall>(wallTag.GetString("mod"), wallTag.GetString("name"), out ModWall modWall))
+			{
+				tile.WallType = (ushort)modWall.Type;
+			}
+			else
+			{
+				tile.WallType = 0;
+			}
+
+			tile.WallColor = wallTag.GetByte("color");
+		}
 	}
 
 	private static TileEntity RestoreTileEntityBinary(byte[] data)
@@ -442,5 +1170,64 @@ internal static class VanillaPersistenceAdapter
 		}
 
 		return -1;
+	}
+
+	private static int FindFreeNpcIndex()
+	{
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			if (!Main.npc[i].active)
+			{
+				return i;
+			}
+		}
+
+		return -1;
+	}
+
+	private static void RemoveLiquidAt(int index)
+	{
+		Liquid.numLiquid--;
+		Liquid liquid = Main.liquid[index];
+		if (liquid != null && Main.tile[liquid.x, liquid.y] != null)
+		{
+			Main.tile[liquid.x, liquid.y].CheckingLiquid = false;
+		}
+
+		if (index != Liquid.numLiquid)
+		{
+			Liquid replacement = Main.liquid[Liquid.numLiquid];
+			liquid.x = replacement.x;
+			liquid.y = replacement.y;
+			liquid.kill = replacement.kill;
+			liquid.delay = replacement.delay;
+		}
+	}
+
+	private static void RemoveLiquidBufferAt(int index)
+	{
+		LiquidBuffer.numLiquidBuffer--;
+		LiquidBuffer liquidBuffer = Main.liquidBuffer[index];
+		if (liquidBuffer != null && Main.tile[liquidBuffer.x, liquidBuffer.y] != null)
+		{
+			Main.tile[liquidBuffer.x, liquidBuffer.y].CheckingLiquid = false;
+		}
+
+		if (index != LiquidBuffer.numLiquidBuffer)
+		{
+			LiquidBuffer replacement = Main.liquidBuffer[LiquidBuffer.numLiquidBuffer];
+			liquidBuffer.x = replacement.x;
+			liquidBuffer.y = replacement.y;
+		}
+	}
+
+	private static bool IsModTile(Tile tile)
+	{
+		return tile.HasTile && tile.TileType >= TileID.Count;
+	}
+
+	private static bool IsModWall(Tile tile)
+	{
+		return tile.WallType >= WallID.Count;
 	}
 }

@@ -55,6 +55,18 @@ public sealed class ChunkData
 
     public List<StoredTileEntity> TileEntities { get; } = new();
 
+    public List<StoredPressurePlate> PressurePlates { get; } = new();
+
+    public List<StoredNpc> Npcs { get; } = new();
+
+    public List<StoredMapTile> MapTiles { get; } = new();
+
+    public List<StoredModTileData> ModTiles { get; } = new();
+
+    public List<StoredLiquid> Liquids { get; } = new();
+
+    public List<StoredLiquidBuffer> LiquidBuffers { get; } = new();
+
     public void SetTileWithoutDirty(int x, int y, TileSnapshot value)
     {
         _tiles[GetIndex(x, y)] = value;
@@ -71,6 +83,12 @@ public sealed class ChunkData
         clone.Chests.AddRange(Chests);
         clone.Signs.AddRange(Signs);
         clone.TileEntities.AddRange(TileEntities);
+        clone.PressurePlates.AddRange(PressurePlates);
+        clone.Npcs.AddRange(Npcs);
+        clone.MapTiles.AddRange(MapTiles);
+        clone.ModTiles.AddRange(ModTiles);
+        clone.Liquids.AddRange(Liquids);
+        clone.LiquidBuffers.AddRange(LiquidBuffers);
         return clone;
     }
 
