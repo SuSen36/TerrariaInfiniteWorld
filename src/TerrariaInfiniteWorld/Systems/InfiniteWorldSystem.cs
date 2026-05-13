@@ -1,0 +1,310 @@
+using Microsoft.Xna.Framework;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
+using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Config;
+using TerrariaInfiniteWorld.Core.World;
+
+namespace TerrariaInfiniteWorld.Systems;
+
+public sealed class InfiniteWorldSystem : ModSystem
+{
+	private const int DataVersion = 1;
+	private readonly ChunkGeometry _geometry = new();
+	private readonly InfiniteWorldConfig _config = new();
+	private ActiveWindow? _window;
+	private FileChunkStore? _store;
+	private IChunkGenerator? _generator;
+	private bool _initialized;
+	private int _autosaveTimer;
+
+	public override void ClearWorld()
+	{
+		_window = null;
+		_store = null;
+		_generator = null;
+		_initialized = false;
+		_autosaveTimer = 0;
+	}
+
+	public override void OnWorldLoad()
+	{
+		EnsureRuntime();
+		if (_initialized)
+		{
+			RestoreActiveWindow();
+		}
+	}
+
+	public override void PostWorldGen()
+	{
+		EnsureRuntime();
+		if (_initialized)
+		{
+			return;
+		}
+
+		_initialized = true;
+		FlushActiveWindow();
+	}
+
+	public override void LoadWorldData(TagCompound tag)
+	{
+		_initialized = tag.GetBool("initialized");
+		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
+		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		EnsureRuntime();
+		if (_initialized)
+		{
+			RestoreActiveWindow();
+		}
+	}
+
+	public override void SaveWorldData(TagCompound tag)
+	{
+		EnsureRuntime();
+		FlushActiveWindow();
+		tag["version"] = DataVersion;
+		tag["initialized"] = _initialized;
+		tag["originX"] = _window?.OriginX ?? 0L;
+	}
+
+	public override void PreSaveAndQuit()
+	{
+		EnsureRuntime();
+		FlushActiveWindow();
+	}
+
+	public override void OnWorldUnload()
+	{
+		if (_store != null)
+		{
+			FlushActiveWindow();
+		}
+	}
+
+	public override void PostUpdateWorld()
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient || Main.dedServ)
+		{
+			return;
+		}
+
+		EnsureRuntime();
+		TryRecenterAroundPlayer();
+
+		_autosaveTimer++;
+		if (_autosaveTimer >= _config.AutosaveIntervalTicks)
+		{
+			_autosaveTimer = 0;
+			FlushActiveWindow();
+		}
+	}
+
+	private void EnsureRuntime()
+	{
+		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		_store ??= new FileChunkStore(GetChunkStorePath());
+		_generator ??= new DeterministicTerrainGenerator(
+			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
+			(int)Main.worldSurface,
+			(int)Main.rockLayer,
+			TileID.Dirt,
+			TileID.Stone);
+	}
+
+	private void TryRecenterAroundPlayer()
+	{
+		if (_window == null || Main.gameMenu)
+		{
+			return;
+		}
+
+		Player player = Main.LocalPlayer;
+		if (!player.active || player.dead)
+		{
+			return;
+		}
+
+		int playerTileX = (int)(player.Center.X / 16f);
+		int direction = 0;
+		if (playerTileX < _config.RecenterThresholdTiles)
+		{
+			direction = -1;
+		}
+		else if (playerTileX > _window.Width - _config.RecenterThresholdTiles)
+		{
+			direction = 1;
+		}
+
+		if (direction != 0)
+		{
+			Recenter(direction);
+		}
+	}
+
+	private void Recenter(int direction)
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		FlushActiveWindow();
+		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
+		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
+		_window.MoveOrigin(newOriginX);
+		RestoreActiveWindow();
+		ShiftEntities(-direction * shiftTiles * 16f);
+	}
+
+	private void FlushActiveWindow()
+	{
+		if (_window == null || _store == null)
+		{
+			return;
+		}
+
+		foreach (ChunkCoord coord in EnumerateActiveChunks())
+		{
+			_store.Save(CaptureChunk(coord));
+		}
+	}
+
+	private void RestoreActiveWindow()
+	{
+		if (_window == null || _store == null || _generator == null)
+		{
+			return;
+		}
+
+		foreach (ChunkCoord coord in EnumerateActiveChunks())
+		{
+			ChunkData chunk = _store.Load(coord) ?? _generator.Generate(coord, _geometry);
+			ApplyChunk(chunk);
+			if (chunk.Dirty)
+			{
+				_store.Save(chunk);
+			}
+		}
+	}
+
+	private IEnumerable<ChunkCoord> EnumerateActiveChunks()
+	{
+		if (_window == null)
+		{
+			yield break;
+		}
+
+		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.OriginX, 0);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.RightExclusive - 1, _window.Height - 1);
+		for (long x = topLeft.X; x <= bottomRight.X; x++)
+		{
+			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
+			{
+				yield return new ChunkCoord(x, y);
+			}
+		}
+	}
+
+	private ChunkData CaptureChunk(ChunkCoord coord)
+	{
+		ChunkData chunk = new(coord, _geometry.Width, _geometry.Height)
+		{
+			Generated = true
+		};
+
+		for (int x = 0; x < _geometry.Width; x++)
+		{
+			long globalX = _geometry.GetChunkStartX(coord) + x;
+			int localX = _window!.ToLocalX(globalX);
+			for (int y = 0; y < _geometry.Height; y++)
+			{
+				int localY = _geometry.GetChunkStartY(coord) + y;
+				if (!_window.ContainsLocal(localX, localY))
+				{
+					continue;
+				}
+
+				chunk.SetTileWithoutDirty(x, y, TileSnapshotAdapter.Capture(Main.tile[localX, localY]));
+			}
+		}
+
+		chunk.Dirty = true;
+		return chunk;
+	}
+
+	private void ApplyChunk(ChunkData chunk)
+	{
+		for (int x = 0; x < chunk.Width; x++)
+		{
+			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
+			int localX = _window!.ToLocalX(globalX);
+			for (int y = 0; y < chunk.Height; y++)
+			{
+				int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!_window.ContainsLocal(localX, localY))
+				{
+					continue;
+				}
+
+				TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
+			}
+		}
+	}
+
+	private static void ShiftEntities(float shiftPixels)
+	{
+		Vector2 offset = new(shiftPixels, 0f);
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			if (Main.player[i].active)
+			{
+				Main.player[i].position += offset;
+			}
+		}
+
+		foreach (NPC npc in Main.npc)
+		{
+			if (npc.active)
+			{
+				npc.position += offset;
+			}
+		}
+
+		foreach (Item item in Main.item)
+		{
+			if (item.active)
+			{
+				item.position += offset;
+			}
+		}
+
+		foreach (Projectile projectile in Main.projectile)
+		{
+			if (projectile.active)
+			{
+				projectile.position += offset;
+			}
+		}
+
+		Main.screenPosition += offset;
+	}
+
+	private static string GetChunkStorePath()
+	{
+		string worldPath = Main.worldPathName;
+		string root = string.IsNullOrEmpty(worldPath)
+			? Main.SavePath
+			: Path.GetDirectoryName(worldPath) ?? Main.SavePath;
+		string worldName = string.IsNullOrEmpty(worldPath)
+			? $"world-{Main.worldID}"
+			: Path.GetFileNameWithoutExtension(worldPath);
+		return Path.Combine(root, "InfiniteWorld", worldName);
+	}
+}
