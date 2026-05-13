@@ -19,7 +19,8 @@ public static class ChunkSerializer
         writer.Write(chunk.Width);
         writer.Write(chunk.Height);
         writer.Write(chunk.Generated);
-        writer.Write(chunk.Tiles.Count);
+        int tileCount = checked(chunk.Width * chunk.Height);
+        writer.Write(tileCount);
         foreach (TileSnapshot tile in chunk.Tiles)
         {
             WriteTile(writer, tile);
