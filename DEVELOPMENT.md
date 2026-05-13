@@ -7,7 +7,7 @@
 - 200x150 chunk geometry aligned with Terraria sections.
 - Binary chunk serializer with atomic file writes.
 - Sidecar chunk store grouped by 32x32 chunk regions.
-- Chunk sidecar data for vanilla-style persistent world objects: chest inventories/names, sign text, and tile entities.
+- Chunk sidecar data for vanilla-style persistent world objects: chest inventories/names, sign text, and tile entities. Item and tile-entity payloads are stored through tModLoader `ItemIO`/`SaveData` tags so modded data is preserved without per-mod hardcoding.
 - Vanilla segment generator architecture with safe core width, overlap margins, provider caching, and adjacent-segment prefetch hooks.
 - `ModSystem` integration that:
   - stores `originX` in tModLoader world data,

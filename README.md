@@ -18,7 +18,7 @@ This repository starts with the foundation:
 - pure .NET chunk coordinate/storage/serialization core,
 - world metadata save/load,
 - initial world slicing into chunks,
-- chunk sidecar persistence for tiles plus vanilla chests, signs, and tile entities,
+- chunk sidecar persistence for tiles plus vanilla chests, signs, and tile entities, using tModLoader item/tile-entity save hooks instead of per-mod hardcoded fields,
 - recenter/load/generate skeleton for single-player horizontal streaming,
 - vanilla segment architecture for cached, overlapped worldgen-compatible source ranges.
 

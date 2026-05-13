@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using System.IO;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.ModLoader;
+using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -45,12 +47,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < Main.chest.Length; i++)
 		{
 			Chest chest = Main.chest[i];
-			if (chest == null)
-			{
-				continue;
-			}
-
-			if (!window.ContainsLocal(chest.x, chest.y))
+			if (chest == null || !window.ContainsLocal(chest.x, chest.y))
 			{
 				continue;
 			}
@@ -76,12 +73,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < Main.sign.Length; i++)
 		{
 			Sign sign = Main.sign[i];
-			if (sign == null || sign.text == null)
-			{
-				continue;
-			}
-
-			if (!window.ContainsLocal(sign.x, sign.y))
+			if (sign == null || sign.text == null || !window.ContainsLocal(sign.x, sign.y))
 			{
 				continue;
 			}
@@ -118,11 +110,12 @@ internal static class VanillaPersistenceAdapter
 					continue;
 				}
 
+				TagCompound tag = SaveTileEntity(tileEntity);
+				tag["globalX"] = globalX;
+				tag["y"] = tileEntity.Position.Y;
 				chunk.TileEntities.Add(new StoredTileEntity
 				{
-					GlobalX = globalX,
-					Y = tileEntity.Position.Y,
-					Data = CaptureTileEntity(tileEntity)
+					Data = WriteTag(tag)
 				});
 			}
 		}
@@ -133,42 +126,48 @@ internal static class VanillaPersistenceAdapter
 		StoredItem[] storedItems = new StoredItem[Chest.maxItems];
 		for (int i = 0; i < storedItems.Length; i++)
 		{
-			storedItems[i] = CaptureItem(i < items.Length ? items[i] : null);
+			Item item = i < items.Length ? items[i] : null;
+			storedItems[i] = new StoredItem
+			{
+				Data = item == null || item.IsAir
+					? System.Array.Empty<byte>()
+					: WriteTag(ItemIO.Save(item))
+			};
 		}
 
 		return storedItems;
 	}
 
-	private static StoredItem CaptureItem(Item? item)
+	private static TagCompound SaveTileEntity(TileEntity tileEntity)
 	{
-		if (item == null || item.IsAir)
+		TagCompound tag = new()
 		{
-			return new StoredItem();
-		}
-
-		return new StoredItem
-		{
-			NetId = item.netID,
-			Stack = item.stack,
-			Prefix = item.prefix,
-			ModData = CaptureItemModData(item)
+			["mod"] = "Terraria",
+			["name"] = tileEntity.GetType().Name
 		};
-	}
 
-	private static byte[] CaptureItemModData(Item item)
-	{
-		TagCompound tag = ItemIO.Save(item);
-		if (tag.Count == 0)
+		if (tileEntity is ModTileEntity modTileEntity)
 		{
-			return System.Array.Empty<byte>();
+			tag["mod"] = modTileEntity.Mod.Name;
+			tag["name"] = modTileEntity.Name;
+		}
+		else
+		{
+			tag["type"] = tileEntity.type;
+			tag["binary"] = CaptureTileEntityBinary(tileEntity);
 		}
 
-		using MemoryStream stream = new();
-		TagIO.ToStream(tag, stream, compress: false);
-		return stream.ToArray();
+		TagCompound data = new();
+		tileEntity.SaveData(data);
+		if (data.Count != 0)
+		{
+			tag["data"] = data;
+		}
+
+		return tag;
 	}
 
-	private static byte[] CaptureTileEntity(TileEntity tileEntity)
+	private static byte[] CaptureTileEntityBinary(TileEntity tileEntity)
 	{
 		using MemoryStream stream = new();
 		using BinaryWriter writer = new(stream);
@@ -181,12 +180,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < Main.chest.Length; i++)
 		{
 			Chest chest = Main.chest[i];
-			if (chest == null)
-			{
-				continue;
-			}
-
-			if (!window.ContainsLocal(chest.x, chest.y))
+			if (chest == null || !window.ContainsLocal(chest.x, chest.y))
 			{
 				continue;
 			}
@@ -204,12 +198,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < Main.sign.Length; i++)
 		{
 			Sign sign = Main.sign[i];
-			if (sign == null)
-			{
-				continue;
-			}
-
-			if (!window.ContainsLocal(sign.x, sign.y))
+			if (sign == null || !window.ContainsLocal(sign.x, sign.y))
 			{
 				continue;
 			}
@@ -262,7 +251,12 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			int index = FindFreeChestIndex();
+			int index = Chest.FindChest(localX, storedChest.Y);
+			if (index == -1)
+			{
+				index = FindFreeChestIndex();
+			}
+
 			if (index == -1)
 			{
 				continue;
@@ -293,7 +287,12 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			int index = FindFreeSignIndex();
+			int index = Sign.ReadSign(localX, storedSign.Y, CreateIfMissing: false);
+			if (index == -1)
+			{
+				index = FindFreeSignIndex();
+			}
+
 			if (index == -1)
 			{
 				continue;
@@ -314,13 +313,21 @@ internal static class VanillaPersistenceAdapter
 		{
 			foreach (StoredTileEntity storedTileEntity in chunk.TileEntities)
 			{
-				int localX = window.ToLocalX(storedTileEntity.GlobalX);
-				if (!window.ContainsLocal(localX, storedTileEntity.Y))
+				TagCompound tag = ReadTag(storedTileEntity.Data);
+				long globalX = tag.GetLong("globalX");
+				int y = tag.GetInt("y");
+				int localX = window.ToLocalX(globalX);
+				if (!window.ContainsLocal(localX, y))
 				{
 					continue;
 				}
 
-				TileEntity tileEntity = RestoreTileEntity(storedTileEntity, localX);
+				TileEntity tileEntity = RestoreTileEntity(tag, localX, y);
+				if (tileEntity == null)
+				{
+					continue;
+				}
+
 				if (TileEntity.ByPosition.TryGetValue(tileEntity.Position, out TileEntity existing))
 				{
 					TileEntity.ByID.Remove(existing.ID);
@@ -335,31 +342,80 @@ internal static class VanillaPersistenceAdapter
 
 	private static Item RestoreItem(StoredItem? storedItem)
 	{
-		if (storedItem == null || (storedItem.NetId == 0 && storedItem.ModData.Length == 0))
-		{
-			return new Item();
-		}
-
-		if (storedItem.ModData.Length > 0)
-		{
-			using MemoryStream stream = new(storedItem.ModData);
-			return ItemIO.Load(TagIO.FromStream(stream, compressed: false));
-		}
-
-		Item item = new();
-		item.netDefaults(storedItem.NetId);
-		item.stack = storedItem.Stack;
-		item.Prefix(storedItem.Prefix);
-		return item;
+		return storedItem == null || storedItem.Data.Length == 0
+			? new Item()
+			: ItemIO.Load(ReadTag(storedItem.Data));
 	}
 
-	private static TileEntity RestoreTileEntity(StoredTileEntity storedTileEntity, int localX)
+	private static TileEntity? RestoreTileEntity(TagCompound tag, int localX, int y)
 	{
-		using MemoryStream stream = new(storedTileEntity.Data);
-		using BinaryReader reader = new(stream);
-		TileEntity tileEntity = TileEntity.Read(reader);
-		tileEntity.Position = new Point16(localX, storedTileEntity.Y);
+		TileEntity tileEntity;
+		if (tag.GetString("mod") == "Terraria")
+		{
+			if (tag.ContainsKey("binary"))
+			{
+				tileEntity = RestoreTileEntityBinary(tag.GetByteArray("binary"));
+			}
+			else
+			{
+				int type = tag.GetInt("type");
+				tileEntity = TileEntity.manager.GenerateInstance(type);
+				if (tileEntity == null)
+				{
+					return null;
+				}
+
+				tileEntity.type = (byte)type;
+			}
+
+			if (tileEntity == null)
+			{
+				return null;
+			}
+		}
+		else if (ModContent.TryFind(tag.GetString("mod"), tag.GetString("name"), out ModTileEntity modTileEntity))
+		{
+			tileEntity = ModTileEntity.ConstructFromBase(modTileEntity);
+			tileEntity.type = (byte)modTileEntity.Type;
+		}
+		else
+		{
+			UnloadedTileEntity unloadedTileEntity = ModContent.GetInstance<UnloadedTileEntity>();
+			tileEntity = ModTileEntity.ConstructFromBase(unloadedTileEntity);
+			tileEntity.type = (byte)unloadedTileEntity.Type;
+		}
+
+		tileEntity.Position = new Point16(localX, y);
+		if (tileEntity is UnloadedTileEntity)
+		{
+			tileEntity.LoadData(tag);
+		}
+		else if (tag.ContainsKey("data"))
+		{
+			tileEntity.LoadData(tag.GetCompound("data"));
+		}
+
 		return tileEntity;
+	}
+
+	private static TileEntity RestoreTileEntityBinary(byte[] data)
+	{
+		using MemoryStream stream = new(data);
+		using BinaryReader reader = new(stream);
+		return TileEntity.Read(reader);
+	}
+
+	private static byte[] WriteTag(TagCompound tag)
+	{
+		using MemoryStream stream = new();
+		TagIO.ToStream(tag, stream, compress: false);
+		return stream.ToArray();
+	}
+
+	private static TagCompound ReadTag(byte[] data)
+	{
+		using MemoryStream stream = new(data);
+		return TagIO.FromStream(stream, compressed: false);
 	}
 
 	private static int FindFreeChestIndex()

@@ -227,8 +227,6 @@ public static class ChunkSerializer
         writer.Write(tileEntities.Count);
         foreach (StoredTileEntity tileEntity in tileEntities)
         {
-            writer.Write(tileEntity.GlobalX);
-            writer.Write(tileEntity.Y);
             writer.Write(tileEntity.Data.Length);
             writer.Write(tileEntity.Data);
         }
@@ -241,8 +239,6 @@ public static class ChunkSerializer
         {
             tileEntities.Add(new StoredTileEntity
             {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
                 Data = reader.ReadBytes(reader.ReadInt32())
             });
         }
@@ -250,21 +246,15 @@ public static class ChunkSerializer
 
     private static void WriteItem(BinaryWriter writer, StoredItem item)
     {
-        writer.Write(item.NetId);
-        writer.Write(item.Stack);
-        writer.Write(item.Prefix);
-        writer.Write(item.ModData.Length);
-        writer.Write(item.ModData);
+        writer.Write(item.Data.Length);
+        writer.Write(item.Data);
     }
 
     private static StoredItem ReadItem(BinaryReader reader)
     {
         return new StoredItem
         {
-            NetId = reader.ReadInt32(),
-            Stack = reader.ReadInt32(),
-            Prefix = reader.ReadInt32(),
-            ModData = reader.ReadBytes(reader.ReadInt32())
+            Data = reader.ReadBytes(reader.ReadInt32())
         };
     }
 }
