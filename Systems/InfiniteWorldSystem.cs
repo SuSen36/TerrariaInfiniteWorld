@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
-using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -110,12 +109,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_generator ??= new DeterministicTerrainGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer,
-			TileID.Dirt,
-			TileID.Stone);
+		_generator ??= new VanillaChunkTemplateGenerator(_store, _geometry, Main.maxTilesX);
 	}
 
 	private void TryRecenterAroundPlayer()
