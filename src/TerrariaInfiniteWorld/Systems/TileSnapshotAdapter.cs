@@ -10,14 +10,14 @@ internal static class TileSnapshotAdapter
 	{
 		return new TileSnapshot
 		{
-			HasTile = tile.active(),
-			TileType = tile.type,
-			WallType = tile.wall,
-			FrameX = tile.frameX,
-			FrameY = tile.frameY,
-			TileColor = tile.color(),
-			WallColor = tile.wallColor(),
-			LiquidAmount = tile.liquid,
+			HasTile = tile.HasTile,
+			TileType = tile.TileType,
+			WallType = tile.WallType,
+			FrameX = tile.TileFrameX,
+			FrameY = tile.TileFrameY,
+			TileColor = tile.TileColor,
+			WallColor = tile.WallColor,
+			LiquidAmount = tile.LiquidAmount,
 			LiquidKind = GetLiquidKind(tile),
 			Slope = (byte)tile.Slope,
 			HalfBlock = tile.IsHalfBlock,

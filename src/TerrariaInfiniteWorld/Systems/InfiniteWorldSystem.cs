@@ -1,4 +1,7 @@
 using Microsoft.Xna.Framework;
+using System;
+using System.Collections.Generic;
+using System.IO;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -55,6 +58,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		EnsureRuntime();
+		if (_initialized)
+		{
+			RestoreActiveWindow();
+		}
 	}
 
 	public override void SaveWorldData(TagCompound tag)
