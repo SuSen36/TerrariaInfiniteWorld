@@ -1,3 +1,5 @@
+using System;
+
 namespace TerrariaInfiniteWorld.Core.World;
 
 public sealed class ActiveWindow
