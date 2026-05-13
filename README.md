@@ -19,9 +19,9 @@ This repository starts with the foundation:
 - world metadata save/load,
 - initial world slicing into chunks,
 - recenter/load/generate skeleton for single-player horizontal streaming,
-- continuous vanilla-style deterministic terrain with beach bands generated as ordinary repeatable biomes instead of fixed map-edge oceans.
+- vanilla world-template based generation for newly streamed regions.
 
-Multiplayer, vertical infinity, custom global map UI, and full vanilla biome/structure parity are future milestones.
+The current generator deliberately reuses captured vanilla worldgen output instead of reimplementing terrain rules, so new Terraria/tModLoader structures and biomes that exist in the source world can be preserved in streamed segments. Multiplayer, vertical infinity, custom global map UI, isolated vanilla segment generation, and beach remapping are future milestones.
 
 ## tModLoader layout
 
@@ -46,7 +46,7 @@ The expected layout is the same as a normal tModLoader mod source folder: `../tM
 2. M1: chunk model, serializer, file-backed chunk store.
 3. M2: initial vanilla world slicing and reload.
 4. M3: horizontal recenter MVP.
-5. M4: deterministic terrain generator.
+5. M4: vanilla segment/template generator.
 6. M5: active-window map persistence and return visits.
 7. M6: modded content compatibility.
 8. M7: experimental multiplayer.
