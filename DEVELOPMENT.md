@@ -3,7 +3,7 @@
 ## M0/M1/M2 implemented in this first pass
 
 - tModLoader mod skeleton.
-- Pure .NET core library for deterministic chunk coordinates.
+- Chunk model for deterministic chunk coordinates.
 - 200x150 chunk geometry aligned with Terraria sections.
 - Binary chunk serializer with atomic file writes.
 - Sidecar chunk store grouped by 32x32 chunk regions.
@@ -13,7 +13,7 @@
   - slices the active world into chunk files,
   - reloads saved/generated chunks into the active window,
   - attempts single-player horizontal recentering.
-- xUnit tests for coordinate mapping, serializer round-trip, and negative-coordinate file storage.
+- Standard tModLoader ModSources layout with no separate test module.
 
 ## Known limitations
 
