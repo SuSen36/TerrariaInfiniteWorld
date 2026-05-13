@@ -21,7 +21,7 @@
 - Multiplayer is intentionally not supported.
 - Chest, sign, tile entity, wiring machine state, map exploration, liquids-in-flight, and NPC persistence need dedicated serialization passes.
 - The recenter implementation is intentionally simple and must be tested inside tModLoader before release.
-- The current provider is a compatibility bridge that reads from captured original-world chunks. It does not yet spawn an isolated temporary vanilla world per segment, but the new provider interface is built for derived-seed segment generation, disk caching, overlap extraction, prefetching, and seam repair.
+- The current provider is a compatibility bridge that reads from captured original-world chunks. The temporary-world sandbox approach was removed because independently generated worlds create stitch/seam and loading problems. The preferred next provider should redirect vanilla/mod worldgen boundary assumptions into the active window's long global-X range, so generated terrain is continuous and still uses original/mod generation passes.
 
 ## Next implementation milestones
 
@@ -30,5 +30,5 @@
 3. Add dirty chunk tracking instead of flushing every active chunk.
 4. Add hooks for player boundary/camera behavior.
 5. Add in-game debug overlay for global coordinates and loaded chunk range.
-6. Implement the isolated vanilla segment provider that runs `WorldGen.GenerateWorld` into temporary segment worlds, stores generated chunks, and repairs overlap seams.
+6. Implement redirected vanilla/mod worldgen passes for exposed active-window strips, avoiding separate temporary-world stitching.
 7. Add dedicated save corruption recovery and chunk backup rotation.
