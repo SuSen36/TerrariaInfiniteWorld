@@ -1,8 +1,0 @@
-author = SuSen36
-displayName = Terraria Infinite World
-homepage = https://github.com/SuSen36/TerrariaInfiniteWorld
-hideCode = false
-hideResources = false
-includeSource = true
-buildIgnore = *.csproj, *.user, obj\*, bin\*, .vs\*
-version = 0.1.0

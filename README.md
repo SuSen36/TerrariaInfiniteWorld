@@ -22,25 +22,22 @@ This repository starts with the foundation:
 
 Multiplayer, vertical infinity, custom global map UI, and rich biome generation are future milestones.
 
-## Layout
+## tModLoader layout
 
 ```text
-src/TerrariaInfiniteWorld.Core/   Pure .NET chunk model and storage
-src/TerrariaInfiniteWorld/        tModLoader integration
-tests/TerrariaInfiniteWorld.Tests Core unit tests
+TerrariaInfiniteWorld.csproj   tModLoader project file
+build.txt                      tModLoader build metadata
+description.txt                workshop/mod browser description
+TerrariaInfiniteWorld.cs        Mod entry point
+Core/                          Chunk model, storage, and generation code
+Systems/                       tModLoader systems and tile adapters
 ```
 
 ## Build
 
-Core tests:
+Clone or copy this folder directly into `Documents/My Games/Terraria/tModLoader/ModSources/TerrariaInfiniteWorld`.
 
-```bash
-dotnet test TerrariaInfiniteWorld.sln
-```
-
-tModLoader mod:
-
-Place or clone this repository under a tModLoader mod source workspace where `../tModLoader.targets` exists, then build `src/TerrariaInfiniteWorld/TerrariaInfiniteWorld.csproj` through tModLoader or `dotnet build`.
+The expected layout is the same as a normal tModLoader mod source folder: `../tModLoader.targets` must exist next to the mod folder. Build through the tModLoader in-game mod sources menu, or run `dotnet build TerrariaInfiniteWorld.csproj` from inside this folder in that workspace.
 
 ## Roadmap
 
