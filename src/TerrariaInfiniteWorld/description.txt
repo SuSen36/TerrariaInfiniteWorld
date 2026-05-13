@@ -1,0 +1,3 @@
+Prototype infinite horizontal world streaming for tModLoader.
+
+This early version stores the active vanilla world as persistent 200x150 chunks and recenters the active window as the player approaches the left or right edge. Single-player only while the chunk streaming model is stabilized.
