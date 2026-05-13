@@ -5,7 +5,7 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
-public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGeneratorPreloader
+public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGeneratorPreloader, IChunkGenerationReadiness
 {
     private readonly IVanillaSegmentProvider _provider;
     private readonly VanillaSegmentLayout _layout;
@@ -22,25 +22,27 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 
     public void Prepare(IReadOnlyCollection<ChunkCoord> coords, ChunkGeometry geometry)
     {
-        HashSet<long> activeSegments = new();
-        foreach (ChunkCoord coord in coords)
-        {
-            long startX = geometry.GetChunkStartX(coord);
-            long endX = startX + geometry.Width - 1;
-            activeSegments.Add(_layout.MapGlobalX(startX).SegmentIndex);
-            activeSegments.Add(_layout.MapGlobalX(endX).SegmentIndex);
-            if (_layout.IsFirstCoreColumn(startX))
-            {
-                _provider.ValidateSeam(_layout.GetSeamBefore(startX));
-            }
-        }
-
+        HashSet<long> activeSegments = CollectSegments(coords, geometry);
         foreach (long segmentIndex in activeSegments)
         {
             _ = _provider.EnsureSegment(segmentIndex);
-            _provider.PrefetchSegment(segmentIndex - 1);
-            _provider.PrefetchSegment(segmentIndex + 1);
         }
+
+        PrefetchAdjacent(activeSegments);
+    }
+
+    public bool EnsureReady(IReadOnlyCollection<ChunkCoord> coords, ChunkGeometry geometry)
+    {
+        bool ready = true;
+        HashSet<long> activeSegments = CollectSegments(coords, geometry);
+        foreach (long segmentIndex in activeSegments)
+        {
+            ready &= _provider.EnsureSegment(segmentIndex);
+        }
+
+        PrefetchAdjacent(activeSegments);
+
+        return ready;
     }
 
     public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
@@ -102,6 +104,29 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         if (template.Width != _chunkWidth || template.Height != _chunkHeight)
         {
             throw new InvalidDataException($"Template chunk size {template.Width}x{template.Height} does not match {_chunkWidth}x{_chunkHeight}.");
+        }
+    }
+
+    private HashSet<long> CollectSegments(IReadOnlyCollection<ChunkCoord> coords, ChunkGeometry geometry)
+    {
+        HashSet<long> activeSegments = new();
+        foreach (ChunkCoord coord in coords)
+        {
+            long startX = geometry.GetChunkStartX(coord);
+            long endX = startX + geometry.Width - 1;
+            activeSegments.Add(_layout.MapGlobalX(startX).SegmentIndex);
+            activeSegments.Add(_layout.MapGlobalX(endX).SegmentIndex);
+        }
+
+        return activeSegments;
+    }
+
+    private void PrefetchAdjacent(HashSet<long> activeSegments)
+    {
+        foreach (long segmentIndex in activeSegments)
+        {
+            _provider.PrefetchSegment(segmentIndex - 1);
+            _provider.PrefetchSegment(segmentIndex + 1);
         }
     }
 

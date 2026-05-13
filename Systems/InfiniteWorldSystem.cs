@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -24,6 +25,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IChunkGenerator? _generator;
 	private bool _initialized;
 	private int _autosaveTimer;
+	private int _terrainWaitMessageCooldown;
 
 	public override void ClearWorld()
 	{
@@ -39,6 +41,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_segmentSettings = null;
 		_initialized = false;
 		_autosaveTimer = 0;
+		_terrainWaitMessageCooldown = 0;
 	}
 
 	public override void OnWorldLoad()
@@ -106,6 +109,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		EnsureRuntime();
 		TryRecenterAroundPlayer();
+		if (_terrainWaitMessageCooldown > 0)
+		{
+			_terrainWaitMessageCooldown--;
+		}
 
 		_autosaveTimer++;
 		if (_autosaveTimer >= _config.AutosaveIntervalTicks)
@@ -147,6 +154,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			direction = 1;
 		}
+		else
+		{
+			TryWarmupNextWindow(playerTileX);
+		}
 
 		if (direction != 0)
 		{
@@ -161,12 +172,105 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		FlushActiveWindow();
 		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
+		List<ChunkCoord> exposedChunks = new(EnumerateExposedChunks(_window.OriginX, newOriginX));
+		if (!EnsureChunksReady(exposedChunks))
+		{
+			HoldPlayerInsideWindow(direction);
+			NotifyTerrainWait();
+			return;
+		}
+
+		FlushActiveWindow();
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
+	}
+
+	private void TryWarmupNextWindow(int playerTileX)
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		int warmupThreshold = Math.Min(_window.Width / 2, _config.RecenterThresholdTiles + _config.RecenterShiftTiles);
+		int direction = 0;
+		if (playerTileX < warmupThreshold)
+		{
+			direction = -1;
+		}
+		else if (playerTileX > _window.Width - warmupThreshold)
+		{
+			direction = 1;
+		}
+
+		if (direction == 0)
+		{
+			return;
+		}
+
+		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
+		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
+		PrepareChunks(new List<ChunkCoord>(EnumerateExposedChunks(_window.OriginX, newOriginX)));
+	}
+
+	private void PrepareChunks(IReadOnlyCollection<ChunkCoord> coords)
+	{
+		if (_generator is IChunkGeneratorPreloader preloader)
+		{
+			preloader.Prepare(coords, _geometry);
+		}
+	}
+
+	private bool EnsureChunksReady(IReadOnlyCollection<ChunkCoord> coords)
+	{
+		if (_generator is not IChunkGenerationReadiness readiness)
+		{
+			return true;
+		}
+
+		return readiness.EnsureReady(coords, _geometry);
+	}
+
+	private void HoldPlayerInsideWindow(int direction)
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		Player player = Main.LocalPlayer;
+		float marginPixels = (_config.RecenterThresholdTiles + 4) * 16f;
+		if (direction < 0)
+		{
+			player.velocity.X = Math.Max(0f, player.velocity.X);
+			if (player.position.X < marginPixels)
+			{
+				player.position.X = marginPixels;
+			}
+		}
+		else
+		{
+			player.velocity.X = Math.Min(0f, player.velocity.X);
+			float rightLimit = (_window.Width * 16f) - marginPixels - player.width;
+			if (player.position.X > rightLimit)
+			{
+				player.position.X = rightLimit;
+			}
+		}
+	}
+
+	private void NotifyTerrainWait()
+	{
+		if (_terrainWaitMessageCooldown > 0)
+		{
+			return;
+		}
+
+		Main.NewText("Infinite world terrain is still preparing. Please wait.", 255, 240, 20);
+		_terrainWaitMessageCooldown = 180;
 	}
 
 	private void FlushActiveWindow()
@@ -213,8 +317,47 @@ public sealed class InfiniteWorldSystem : ModSystem
 			yield break;
 		}
 
-		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.OriginX, 0);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.RightExclusive - 1, _window.Height - 1);
+		foreach (ChunkCoord coord in EnumerateChunksInRange(_window.OriginX, _window.RightExclusive - 1, 0, _window.Height - 1))
+		{
+			yield return coord;
+		}
+	}
+
+	private IEnumerable<ChunkCoord> EnumerateExposedChunks(long oldOriginX, long newOriginX)
+	{
+		if (_window == null || oldOriginX == newOriginX)
+		{
+			yield break;
+		}
+
+		long left;
+		long right;
+		if (newOriginX > oldOriginX)
+		{
+			left = oldOriginX + _window.Width;
+			right = newOriginX + _window.Width - 1;
+		}
+		else
+		{
+			left = newOriginX;
+			right = oldOriginX - 1;
+		}
+
+		foreach (ChunkCoord coord in EnumerateChunksInRange(left, right, 0, _window.Height - 1))
+		{
+			yield return coord;
+		}
+	}
+
+	private IEnumerable<ChunkCoord> EnumerateChunksInRange(long left, long right, int top, int bottom)
+	{
+		if (right < left || bottom < top)
+		{
+			yield break;
+		}
+
+		ChunkCoord topLeft = _geometry.GetChunkCoord(left, top);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(right, bottom);
 		for (long x = topLeft.X; x <= bottomRight.X; x++)
 		{
 			for (int y = topLeft.Y; y <= bottomRight.Y; y++)

@@ -11,7 +11,7 @@ namespace TerrariaInfiniteWorld.Systems;
 
 public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 {
-	private const int MaxGeneratedSegmentsPerSession = 1;
+	private const int MaxGeneratedSegmentsPerSession = 16;
 
 	private readonly IChunkStore _activeStore;
 	private readonly IChunkStore _segmentStore;
@@ -21,6 +21,7 @@ public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 	private readonly int _sourceChunkCount;
 	private readonly HashSet<long> _generatedSegments = new();
 	private readonly HashSet<long> _generatingSegments = new();
+	private readonly HashSet<long> _failedSegments = new();
 	private int _generatedSegmentsThisSession;
 
 	public VanillaSandboxSegmentProvider(IChunkStore activeStore, IChunkStore segmentStore, ChunkGeometry geometry, VanillaSegmentSettings settings, int worldSeed, int sourceWorldWidth)
@@ -56,7 +57,7 @@ public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 			return true;
 		}
 
-		if (_generatedSegmentsThisSession >= MaxGeneratedSegmentsPerSession)
+		if (_failedSegments.Contains(segmentIndex) || _generatedSegmentsThisSession >= MaxGeneratedSegmentsPerSession)
 		{
 			return false;
 		}
@@ -79,8 +80,20 @@ public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 
 	public void ValidateSeam(VanillaSegmentSeam seam)
 	{
-		_ = EnsureSegment(seam.LeftSegmentIndex);
-		_ = EnsureSegment(seam.RightSegmentIndex);
+		if (_generatedSegments.Contains(seam.LeftSegmentIndex) && _generatedSegments.Contains(seam.RightSegmentIndex))
+		{
+			return;
+		}
+
+		if (HasCachedSegment(seam.LeftSegmentIndex))
+		{
+			_generatedSegments.Add(seam.LeftSegmentIndex);
+		}
+
+		if (HasCachedSegment(seam.RightSegmentIndex))
+		{
+			_generatedSegments.Add(seam.RightSegmentIndex);
+		}
 	}
 
 	public ChunkData? LoadChunk(long segmentIndex, ChunkCoord sourceCoord)
@@ -118,10 +131,20 @@ public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 			Main.worldID = (int)(GetSegmentSeed(segmentIndex) & int.MaxValue);
 			WorldGen.clearWorld();
 			WorldGen.GenerateWorld(GetSegmentSeed(segmentIndex), new GenerationProgress());
-			SaveSandboxSegment(segmentIndex);
+			if (!SaveSandboxSegment(segmentIndex))
+			{
+				_failedSegments.Add(segmentIndex);
+				return false;
+			}
+
 			_generatedSegments.Add(segmentIndex);
 			_generatedSegmentsThisSession++;
 			return true;
+		}
+		catch
+		{
+			_failedSegments.Add(segmentIndex);
+			return false;
 		}
 		finally
 		{
@@ -137,18 +160,22 @@ public sealed class VanillaSandboxSegmentProvider : IVanillaSegmentProvider
 		return _segmentStore.Exists(GetStoredCoord(segmentIndex, new ChunkCoord(0, 0)));
 	}
 
-	private void SaveSandboxSegment(long segmentIndex)
+	private bool SaveSandboxSegment(long segmentIndex)
 	{
 		int chunkCountX = ChunkGeometry.FloorDiv(_settings.SandboxWidth - 1, _geometry.Width) + 1;
 		int chunkCountY = ChunkGeometry.FloorDiv(Main.maxTilesY - 1, _geometry.Height) + 1;
+		bool savedAnyChunk = false;
 		for (int chunkX = 0; chunkX < chunkCountX; chunkX++)
 		{
 			for (int chunkY = 0; chunkY < chunkCountY; chunkY++)
 			{
 				ChunkCoord sourceCoord = new(chunkX, chunkY);
 				_segmentStore.Save(CaptureSandboxChunk(GetStoredCoord(segmentIndex, sourceCoord), sourceCoord));
+				savedAnyChunk = true;
 			}
 		}
+
+		return savedAnyChunk && HasCachedSegment(segmentIndex);
 	}
 
 	private ChunkData CaptureSandboxChunk(ChunkCoord storedCoord, ChunkCoord sourceCoord)
