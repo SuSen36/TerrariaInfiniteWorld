@@ -20,14 +20,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
+	private FileChunkStore? _segmentStore;
 	private IChunkGenerator? _generator;
 	private bool _initialized;
 	private int _autosaveTimer;
 
 	public override void ClearWorld()
 	{
+		if (SandboxWorldGeneration.IsRunning)
+		{
+			return;
+		}
+
 		_window = null;
 		_store = null;
+		_segmentStore = null;
 		_generator = null;
 		_segmentSettings = null;
 		_initialized = false;
@@ -112,8 +119,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_store ??= new FileChunkStore(GetChunkStorePath());
+		_segmentStore ??= new FileChunkStore(GetSegmentStorePath());
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
-		_generator ??= new VanillaSegmentChunkGenerator(new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, Main.ActiveWorldFileData?.Seed ?? Main.worldID), _geometry, _segmentSettings);
+		_generator ??= new VanillaSegmentChunkGenerator(new VanillaSandboxSegmentProvider(_store, _segmentStore, _geometry, _segmentSettings, Main.ActiveWorldFileData?.Seed ?? Main.worldID, Main.maxTilesX), _geometry, _segmentSettings);
 	}
 
 	private void TryRecenterAroundPlayer()
@@ -310,5 +318,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 			? $"world-{Main.worldID}"
 			: Path.GetFileNameWithoutExtension(worldPath);
 		return Path.Combine(root, "InfiniteWorld", worldName);
+	}
+
+	private static string GetSegmentStorePath()
+	{
+		return Path.Combine(GetChunkStorePath(), "segments");
 	}
 }
