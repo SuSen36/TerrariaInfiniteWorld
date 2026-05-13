@@ -37,7 +37,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 
         foreach (long segmentIndex in activeSegments)
         {
-            _ = _provider.EnsureSegment(segmentIndex);
+            _provider.EnsureSegment(segmentIndex);
             _provider.PrefetchSegment(segmentIndex - 1);
             _provider.PrefetchSegment(segmentIndex + 1);
         }
@@ -76,7 +76,6 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         }
 
         chunk.Dirty = true;
-        _provider.SaveGeneratedChunk(chunk);
         return chunk;
     }
 

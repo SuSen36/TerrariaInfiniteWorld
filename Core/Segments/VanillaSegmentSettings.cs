@@ -4,24 +4,24 @@ namespace TerrariaInfiniteWorld.Core.Segments;
 
 public sealed class VanillaSegmentSettings
 {
-    public VanillaSegmentSettings(int sandboxWidth, int overlapWidth)
+    public VanillaSegmentSettings(int worldWidth, int overlapWidth)
     {
-        if (sandboxWidth <= 0)
+        if (worldWidth <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(sandboxWidth));
+            throw new ArgumentOutOfRangeException(nameof(worldWidth));
         }
 
-        if (overlapWidth < 0 || overlapWidth * 2 >= sandboxWidth)
+        if (overlapWidth < 0 || overlapWidth * 2 >= worldWidth)
         {
             throw new ArgumentOutOfRangeException(nameof(overlapWidth));
         }
 
-        SandboxWidth = sandboxWidth;
+        WorldWidth = worldWidth;
         OverlapWidth = overlapWidth;
-        CoreWidth = sandboxWidth - overlapWidth * 2;
+        CoreWidth = worldWidth - overlapWidth * 2;
     }
 
-    public int SandboxWidth { get; }
+    public int WorldWidth { get; }
 
     public int OverlapWidth { get; }
 
