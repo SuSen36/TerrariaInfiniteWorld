@@ -7,6 +7,7 @@ using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
+using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
@@ -16,6 +17,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private const int DataVersion = 1;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
+	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
@@ -27,6 +29,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = null;
 		_store = null;
 		_generator = null;
+		_segmentSettings = null;
 		_initialized = false;
 		_autosaveTimer = 0;
 	}
@@ -109,7 +112,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_generator ??= new VanillaChunkTemplateGenerator(_store, _geometry, Main.maxTilesX);
+		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
+		_generator ??= new VanillaSegmentChunkGenerator(new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, Main.ActiveWorldFileData?.Seed ?? Main.worldID), _geometry, _segmentSettings);
 	}
 
 	private void TryRecenterAroundPlayer()
@@ -164,7 +168,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		foreach (ChunkCoord coord in EnumerateActiveChunks())
+		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+		if (_generator is IChunkGeneratorPreloader preloader)
+		{
+			preloader.Prepare(activeChunks, _geometry);
+		}
+
+		foreach (ChunkCoord coord in activeChunks)
 		{
 			_store.Save(CaptureChunk(coord));
 		}

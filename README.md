@@ -19,9 +19,9 @@ This repository starts with the foundation:
 - world metadata save/load,
 - initial world slicing into chunks,
 - recenter/load/generate skeleton for single-player horizontal streaming,
-- vanilla world-template based generation for newly streamed regions.
+- vanilla segment sandbox architecture for cached, overlapped worldgen segments.
 
-The current generator deliberately reuses captured vanilla worldgen output instead of reimplementing terrain rules, so new Terraria/tModLoader structures and biomes that exist in the source world can be preserved in streamed segments. Multiplayer, vertical infinity, custom global map UI, isolated vanilla segment generation, and beach remapping are future milestones.
+The segment generator is designed to avoid hand-written terrain rules. Infinite X maps into cached vanilla-style segments with an overlap margin and only consumes each segment's safe core area, leaving room for future seam repair and isolated `WorldGen.GenerateWorld` sandboxing. The first provider still uses the original world chunks as the segment backing store; future providers can generate each segment from a seed derived from the world seed and segment index, cache the result, and prefetch adjacent segments for loading speed. Multiplayer, vertical infinity, custom global map UI, and full isolated vanilla sandbox generation are future milestones.
 
 ## tModLoader layout
 
