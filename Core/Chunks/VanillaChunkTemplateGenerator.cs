@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -7,10 +8,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public sealed class VanillaChunkTemplateGenerator : IChunkGenerator
 {
     private readonly IChunkStore _store;
-    private readonly long _templateStartChunkX;
-    private readonly long _templateChunkCount;
     private readonly int _chunkWidth;
     private readonly int _chunkHeight;
+    private readonly int _vanillaWorldWidth;
 
     public VanillaChunkTemplateGenerator(IChunkStore store, ChunkGeometry geometry, int vanillaWorldWidth)
     {
@@ -20,36 +20,35 @@ public sealed class VanillaChunkTemplateGenerator : IChunkGenerator
         }
 
         _store = store;
-        _templateStartChunkX = 0;
-        _templateChunkCount = ChunkGeometry.FloorDiv(vanillaWorldWidth - 1, geometry.Width) + 1L;
         _chunkWidth = geometry.Width;
         _chunkHeight = geometry.Height;
+        _vanillaWorldWidth = vanillaWorldWidth;
     }
 
     public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
     {
-        ChunkCoord templateCoord = new(GetTemplateChunkX(coord.X), coord.Y);
-        ChunkData? template = _store.Load(templateCoord);
-        if (template == null)
-        {
-            return new ChunkData(coord, geometry.Width, geometry.Height)
-            {
-                Generated = true,
-                Dirty = true
-            };
-        }
-        ValidateTemplate(template);
-
         ChunkData chunk = new(coord, geometry.Width, geometry.Height)
         {
             Generated = true
         };
+        Dictionary<ChunkCoord, ChunkData?> templateCache = new();
+        long chunkStartX = geometry.GetChunkStartX(coord);
 
         for (int x = 0; x < geometry.Width; x++)
         {
+            long globalX = chunkStartX + x;
+            int sourceX = GetTemplateSourceX(globalX);
+            ChunkCoord templateCoord = new(ChunkGeometry.FloorDiv(sourceX, geometry.Width), coord.Y);
+            ChunkData? template = GetTemplateChunk(templateCoord, templateCache);
+            if (template == null)
+            {
+                continue;
+            }
+
+            int sourceLocalX = ChunkGeometry.FloorMod(sourceX, geometry.Width);
             for (int y = 0; y < geometry.Height; y++)
             {
-                chunk.SetTileWithoutDirty(x, y, template[x, y]);
+                chunk.SetTileWithoutDirty(x, y, template[sourceLocalX, y]);
             }
         }
 
@@ -57,20 +56,38 @@ public sealed class VanillaChunkTemplateGenerator : IChunkGenerator
         return chunk;
     }
 
-    private long GetTemplateChunkX(long chunkX)
+    private ChunkData? GetTemplateChunk(ChunkCoord coord, Dictionary<ChunkCoord, ChunkData?> templateCache)
     {
-        if (_templateChunkCount <= 0)
+        if (!templateCache.TryGetValue(coord, out ChunkData? template))
         {
-            throw new InvalidDataException("Vanilla template chunk count must be positive.");
+            template = _store.Load(coord);
+            if (template != null)
+            {
+                ValidateTemplate(template);
+            }
+
+            templateCache[coord] = template;
         }
 
-        long offset = (chunkX - _templateStartChunkX) % _templateChunkCount;
+        return template;
+    }
+
+    private int GetTemplateSourceX(long globalX)
+    {
+        if (_vanillaWorldWidth == 1)
+        {
+            return 0;
+        }
+
+        long period = 2L * (_vanillaWorldWidth - 1);
+        long offset = globalX % period;
         if (offset < 0)
         {
-            offset += _templateChunkCount;
+            offset += period;
         }
 
-        return _templateStartChunkX + offset;
+        long sourceX = offset < _vanillaWorldWidth ? offset : period - offset;
+        return (int)sourceX;
     }
 
     private void ValidateTemplate(ChunkData template)

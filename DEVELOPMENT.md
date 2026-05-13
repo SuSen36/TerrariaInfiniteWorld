@@ -21,7 +21,7 @@
 - Multiplayer is intentionally not supported.
 - Chest, sign, tile entity, wiring machine state, map exploration, liquids-in-flight, and NPC persistence need dedicated serialization passes.
 - The recenter implementation is intentionally simple and must be tested inside tModLoader before release.
-- New regions currently repeat captured vanilla world segments rather than invoking the whole vanilla `WorldGen.GenerateWorld` pipeline per chunk. A future segment provider should run vanilla worldgen in an isolated buffer and remap edge-only biomes like beaches into ordinary reusable segment biomes.
+- New regions currently follow a mirrored source-column path through captured vanilla world segments rather than invoking the whole vanilla `WorldGen.GenerateWorld` pipeline per chunk. This keeps column-to-column continuity and avoids identical forward repeats, but a future segment provider should run vanilla worldgen in isolated buffers for stronger long-range variation.
 
 ## Next implementation milestones
 
@@ -30,5 +30,5 @@
 3. Add dirty chunk tracking instead of flushing every active chunk.
 4. Add hooks for player boundary/camera behavior.
 5. Add in-game debug overlay for global coordinates and loaded chunk range.
-6. Build an isolated vanilla segment provider for reusable worldgen segments and ordinary beach biome remapping.
+6. Build an isolated vanilla segment provider for reusable worldgen segments and stronger biome/structure variation.
 7. Add dedicated save corruption recovery and chunk backup rotation.

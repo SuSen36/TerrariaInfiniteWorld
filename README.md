@@ -21,7 +21,7 @@ This repository starts with the foundation:
 - recenter/load/generate skeleton for single-player horizontal streaming,
 - vanilla world-template based generation for newly streamed regions.
 
-The current generator deliberately reuses captured vanilla worldgen output instead of reimplementing terrain rules, so new Terraria/tModLoader structures and biomes that exist in the source world can be preserved in streamed segments. Multiplayer, vertical infinity, custom global map UI, isolated vanilla segment generation, and beach remapping are future milestones.
+The current generator deliberately reuses captured vanilla worldgen output instead of reimplementing terrain rules, so new Terraria/tModLoader structures and biomes that exist in the source world can be preserved in streamed segments. It maps infinite global X positions through a mirrored vanilla source-column path, so adjacent infinite columns come from adjacent vanilla columns and wrapped regions are reversed instead of copied identically. Multiplayer, vertical infinity, custom global map UI, isolated vanilla segment generation, and richer segment variation are future milestones.
 
 ## tModLoader layout
 
