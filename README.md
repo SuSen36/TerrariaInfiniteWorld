@@ -18,9 +18,10 @@ This repository starts with the foundation:
 - pure .NET chunk coordinate/storage/serialization core,
 - world metadata save/load,
 - initial world slicing into chunks,
-- recenter/load/generate skeleton for single-player horizontal streaming.
+- recenter/load/generate skeleton for single-player horizontal streaming,
+- continuous vanilla-style deterministic terrain with beach bands generated as ordinary repeatable biomes instead of fixed map-edge oceans.
 
-Multiplayer, vertical infinity, custom global map UI, and rich biome generation are future milestones.
+Multiplayer, vertical infinity, custom global map UI, and full vanilla biome/structure parity are future milestones.
 
 ## tModLoader layout
 

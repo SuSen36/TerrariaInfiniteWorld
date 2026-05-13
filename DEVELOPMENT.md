@@ -7,7 +7,7 @@
 - 200x150 chunk geometry aligned with Terraria sections.
 - Binary chunk serializer with atomic file writes.
 - Sidecar chunk store grouped by 32x32 chunk regions.
-- Deterministic placeholder terrain generator.
+- Deterministic terrain generator with continuous value-noise surface, dirt/stone layering, and repeatable sand/hardened sand/sandstone beach biomes.
 - `ModSystem` integration that:
   - stores `originX` in tModLoader world data,
   - slices the active world into chunk files,
@@ -21,7 +21,7 @@
 - Multiplayer is intentionally not supported.
 - Chest, sign, tile entity, wiring machine state, map exploration, liquids-in-flight, and NPC persistence need dedicated serialization passes.
 - The recenter implementation is intentionally simple and must be tested inside tModLoader before release.
-- The placeholder generator only produces basic dirt/stone terrain.
+- The terrain generator is still a simplified vanilla-style model; it does not yet reproduce every vanilla pass, structure, or biome.
 
 ## Next implementation milestones
 
@@ -30,5 +30,5 @@
 3. Add dirty chunk tracking instead of flushing every active chunk.
 4. Add hooks for player boundary/camera behavior.
 5. Add in-game debug overlay for global coordinates and loaded chunk range.
-6. Build a richer deterministic biome/structure generator.
+6. Expand deterministic vanilla-style biome and structure generation.
 7. Add dedicated save corruption recovery and chunk backup rotation.
