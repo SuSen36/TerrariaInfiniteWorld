@@ -1490,10 +1490,10 @@ internal static class VanillaPersistenceAdapter
 			return ModContent.GetInstance<UnloadedDresser>().FullName;
 		}
 
-		if (TileID.Sets.RoomNeeds.CountsAsChair[type] ||
-			TileID.Sets.RoomNeeds.CountsAsDoor[type] ||
-			TileID.Sets.RoomNeeds.CountsAsTable[type] ||
-			TileID.Sets.RoomNeeds.CountsAsTorch[type])
+		if (TileID.Sets.RoomNeeds.CountsAsChair[type] != 0 ||
+			TileID.Sets.RoomNeeds.CountsAsDoor[type] != 0 ||
+			TileID.Sets.RoomNeeds.CountsAsTable[type] != 0 ||
+			TileID.Sets.RoomNeeds.CountsAsTorch[type] != 0)
 		{
 			return ModContent.GetInstance<UnloadedSupremeFurniture>().FullName;
 		}
