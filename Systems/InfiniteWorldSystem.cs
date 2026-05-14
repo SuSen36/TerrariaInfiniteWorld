@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
+using Terraria.ID;
 using Terraria.WorldBuilding;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
@@ -19,6 +20,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private const int DataVersion = 1;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
+	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
@@ -34,6 +36,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_generator = null;
 		_redirectedWorldgen = null;
 		_segmentSettings = null;
+		_dirtyChunks.Clear();
 		_initialized = false;
 		_autosaveTimer = 0;
 	}
@@ -83,6 +86,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PreSaveAndQuit()
 	{
 		EnsureRuntime();
+		MarkActivePlayerAreaDirty();
 		FlushActiveWindow();
 	}
 
@@ -103,6 +107,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		EnsureRuntime();
 		TryRecenterAroundPlayer();
+		MarkActivePlayerAreaDirty();
 
 		_autosaveTimer++;
 		if (_autosaveTimer >= _config.AutosaveIntervalTicks)
@@ -110,6 +115,70 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_autosaveTimer = 0;
 			FlushActiveWindow();
 		}
+	}
+
+	private void MarkActivePlayerAreaDirty()
+	{
+		Player player = Main.LocalPlayer;
+		if (!player.active || player.dead)
+		{
+			return;
+		}
+
+		int left = (int)(player.position.X / 16f) - 2;
+		int right = (int)((player.position.X + player.width) / 16f) + 2;
+		int top = (int)(player.position.Y / 16f) - 2;
+		int bottom = (int)((player.position.Y + player.height) / 16f) + 2;
+		MarkLocalAreaDirty(left, top, right, bottom);
+	}
+
+	public bool TryCapturePlayerPosition(Player player, out double globalPixelX, out float pixelY)
+	{
+		globalPixelX = 0d;
+		pixelY = 0f;
+		if (!_initialized || _window == null || Main.netMode != NetmodeID.SinglePlayer || Main.dedServ || player.whoAmI != Main.myPlayer || !player.active || player.dead)
+		{
+			return false;
+		}
+
+		globalPixelX = (double)_window.OriginX * 16d + player.position.X;
+		pixelY = player.position.Y;
+		return true;
+	}
+
+	public bool TryRestorePlayerPosition(Player player, double globalPixelX, float pixelY)
+	{
+		if (!_initialized || Main.netMode != NetmodeID.SinglePlayer || Main.dedServ || player.whoAmI != Main.myPlayer || player.dead)
+		{
+			return false;
+		}
+
+		EnsureRuntime();
+		if (_window == null)
+		{
+			return false;
+		}
+
+		long globalTileX = (long)Math.Floor(globalPixelX / 16d);
+		if (!MoveWindowToContain(globalTileX))
+		{
+			return false;
+		}
+
+		float localPixelX = (float)(globalPixelX - (double)_window.OriginX * 16d);
+		if (localPixelX < 0f || localPixelX > _window.Width * 16f - player.width)
+		{
+			return false;
+		}
+
+		float maxPixelY = Math.Max(0f, _window.Height * 16f - player.height);
+		player.position = new Vector2(localPixelX, Math.Clamp(pixelY, 0f, maxPixelY));
+		player.oldPosition = player.position + player.BlehOldPositionFixer;
+		player.velocity = Vector2.Zero;
+		player.fallStart = (int)(player.position.Y / 16f);
+		player.fallStart2 = player.fallStart;
+		Main.screenPosition = player.Center - new Vector2(Main.screenWidth / 2f, Main.screenHeight / 2f);
+		return true;
 	}
 
 	private void EnsureRuntime()
@@ -167,6 +236,27 @@ public sealed class InfiniteWorldSystem : ModSystem
 		ShiftEntities(-direction * shiftTiles * 16f);
 	}
 
+	private bool MoveWindowToContain(long globalTileX)
+	{
+		if (_window == null)
+		{
+			return false;
+		}
+
+		if (_window.ContainsGlobal(globalTileX, 0))
+		{
+			return true;
+		}
+
+		long oldOriginX = _window.OriginX;
+		long newOriginX = globalTileX - _window.Width / 2L;
+		FlushActiveWindow();
+		TryGenerateExposedRange(oldOriginX, newOriginX);
+		_window.MoveOrigin(newOriginX);
+		RestoreActiveWindow();
+		return _window.ContainsGlobal(globalTileX, 0);
+	}
+
 	private void TryGenerateExposedRange(long oldOriginX, long newOriginX)
 	{
 		if (_window == null || _redirectedWorldgen == null || oldOriginX == newOriginX)
@@ -207,7 +297,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		foreach (ChunkCoord coord in activeChunks)
 		{
-			_store.Save(CaptureChunk(coord));
+			if (!_dirtyChunks.IsDirty(coord) && _store.Exists(coord))
+			{
+				continue;
+			}
+
+			SaveChunk(CaptureChunk(coord));
 		}
 	}
 
@@ -221,11 +316,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		foreach (ChunkCoord coord in activeChunks)
 		{
+			bool loadedFromStore = _store.Exists(coord);
 			ChunkData chunk = _store.Load(coord) ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk);
-			if (chunk.Dirty)
+			if (!loadedFromStore && chunk.Dirty)
 			{
-				_store.Save(chunk);
+				SaveChunk(chunk);
+			}
+			else
+			{
+				_dirtyChunks.MarkClean(chunk.Coord);
 			}
 		}
 
@@ -279,6 +379,44 @@ public sealed class InfiniteWorldSystem : ModSystem
 		chunk.Dirty = true;
 		VanillaPersistenceAdapter.Capture(chunk, _geometry, _window!);
 		return chunk;
+	}
+
+	public void MarkLocalAreaDirty(int leftTile, int topTile, int rightTile, int bottomTile)
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		leftTile = Math.Clamp(leftTile, 0, _window.Width - 1);
+		rightTile = Math.Clamp(rightTile, 0, _window.Width - 1);
+		topTile = Math.Clamp(topTile, 0, _window.Height - 1);
+		bottomTile = Math.Clamp(bottomTile, 0, _window.Height - 1);
+		if (leftTile > rightTile)
+		{
+			(leftTile, rightTile) = (rightTile, leftTile);
+		}
+
+		if (topTile > bottomTile)
+		{
+			(topTile, bottomTile) = (bottomTile, topTile);
+		}
+
+		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.ToGlobalX(leftTile), topTile);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.ToGlobalX(rightTile), bottomTile);
+		for (long x = topLeft.X; x <= bottomRight.X; x++)
+		{
+			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
+			{
+				_dirtyChunks.MarkDirty(new ChunkCoord(x, y));
+			}
+		}
+	}
+
+	private void SaveChunk(ChunkData chunk)
+	{
+		_store!.Save(chunk);
+		_dirtyChunks.MarkClean(chunk.Coord);
 	}
 
 	private void ApplyChunk(ChunkData chunk)
