@@ -8,12 +8,18 @@ internal static class TileSnapshotAdapter
 {
 	public static TileSnapshot Capture(Tile tile)
 	{
+		short frameX = tile.TileFrameX;
+		if (ShouldUseVanillaContainerFrame(tile))
+		{
+			frameX %= 100;
+		}
+
 		return new TileSnapshot
 		{
 			HasTile = tile.HasTile,
 			TileType = tile.TileType,
 			WallType = tile.WallType,
-			FrameX = tile.TileFrameX,
+			FrameX = frameX,
 			FrameY = tile.TileFrameY,
 			TileColor = tile.TileColor,
 			WallColor = tile.WallColor,
@@ -84,6 +90,29 @@ internal static class TileSnapshotAdapter
 			LiquidKind.Honey => LiquidID.Honey,
 			LiquidKind.Shimmer => LiquidID.Shimmer,
 			_ => LiquidID.Water
+		};
+	}
+
+	private static bool ShouldUseVanillaContainerFrame(Tile tile)
+	{
+		if (!tile.HasTile || (tile.TileType != TileID.Mannequin && tile.TileType != TileID.Womannequin))
+		{
+			return false;
+		}
+
+		int slot = tile.TileFrameX / 100;
+		int position = tile.TileFrameY / 18;
+		return HasModArmor(slot, position);
+	}
+
+	private static bool HasModArmor(int slot, int position)
+	{
+		return position switch
+		{
+			0 => slot >= ArmorIDs.Head.Count,
+			1 => slot >= ArmorIDs.Body.Count,
+			2 => slot >= ArmorIDs.Legs.Count,
+			_ => false
 		};
 	}
 }

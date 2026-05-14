@@ -63,6 +63,8 @@ public sealed class ChunkData
 
     public List<StoredModTileData> ModTiles { get; } = new();
 
+    public List<StoredModContainerData> ModContainers { get; } = new();
+
     public List<StoredLiquid> Liquids { get; } = new();
 
     public List<StoredLiquidBuffer> LiquidBuffers { get; } = new();
@@ -87,6 +89,7 @@ public sealed class ChunkData
         clone.Npcs.AddRange(Npcs);
         clone.MapTiles.AddRange(MapTiles);
         clone.ModTiles.AddRange(ModTiles);
+        clone.ModContainers.AddRange(ModContainers);
         clone.Liquids.AddRange(Liquids);
         clone.LiquidBuffers.AddRange(LiquidBuffers);
         return clone;

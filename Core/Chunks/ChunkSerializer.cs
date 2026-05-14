@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const string Magic = "TIWC";
-    private const int FormatVersion = 3;
+    private const int FormatVersion = 4;
 
     public static void Write(Stream stream, ChunkData chunk)
     {
@@ -34,6 +34,7 @@ public static class ChunkSerializer
         WriteNpcs(writer, chunk.Npcs);
         WriteMapTiles(writer, chunk.MapTiles);
         WriteModTiles(writer, chunk.ModTiles);
+        WriteModContainers(writer, chunk.ModContainers);
         WriteLiquids(writer, chunk.Liquids);
         WriteLiquidBuffers(writer, chunk.LiquidBuffers);
     }
@@ -88,6 +89,11 @@ public static class ChunkSerializer
             ReadNpcs(reader, chunk.Npcs);
             ReadMapTiles(reader, chunk.MapTiles);
             ReadModTiles(reader, chunk.ModTiles);
+            if (version >= 4)
+            {
+                ReadModContainers(reader, chunk.ModContainers);
+            }
+
             ReadLiquids(reader, chunk.Liquids);
             ReadLiquidBuffers(reader, chunk.LiquidBuffers);
         }
@@ -346,6 +352,28 @@ public static class ChunkSerializer
             writer.Write(modTile.Y);
             writer.Write(modTile.Data.Length);
             writer.Write(modTile.Data);
+        }
+    }
+
+    private static void WriteModContainers(BinaryWriter writer, IReadOnlyCollection<StoredModContainerData> modContainers)
+    {
+        writer.Write(modContainers.Count);
+        foreach (StoredModContainerData modContainer in modContainers)
+        {
+            writer.Write(modContainer.Data.Length);
+            writer.Write(modContainer.Data);
+        }
+    }
+
+    private static void ReadModContainers(BinaryReader reader, List<StoredModContainerData> modContainers)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            modContainers.Add(new StoredModContainerData
+            {
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
         }
     }
 

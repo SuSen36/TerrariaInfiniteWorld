@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
+using Terraria.GameContent.Tile_Entities;
 using Terraria.ID;
 using Terraria.Map;
 using Terraria.ModLoader;
@@ -17,6 +18,8 @@ namespace TerrariaInfiniteWorld.Systems;
 
 internal static class VanillaPersistenceAdapter
 {
+	private static readonly Dictionary<GlobalTilePosition, StoredUnloadedBlockData> UnloadedModBlockData = new();
+
 	public static void Capture(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
 	{
 		chunk.Chests.Clear();
@@ -26,6 +29,7 @@ internal static class VanillaPersistenceAdapter
 		chunk.Npcs.Clear();
 		chunk.MapTiles.Clear();
 		chunk.ModTiles.Clear();
+		chunk.ModContainers.Clear();
 		chunk.Liquids.Clear();
 		chunk.LiquidBuffers.Clear();
 
@@ -38,6 +42,7 @@ internal static class VanillaPersistenceAdapter
 		CaptureNpcs(chunk, window, chunkLeft, chunkRight);
 		CaptureMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureModTiles(chunk, geometry, window, chunkLeft, chunkRight);
+		CaptureModContainers(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureLiquids(chunk, window, chunkLeft, chunkRight);
 		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight);
 	}
@@ -66,6 +71,7 @@ internal static class VanillaPersistenceAdapter
 		RestoreNpcs(chunk, window);
 		RestoreMapTiles(chunk, window);
 		RestoreModTiles(chunk, window);
+		RestoreModContainers(chunk, window);
 		RestoreLiquids(chunk, window);
 		RestoreLiquidBuffers(chunk, window);
 	}
@@ -279,9 +285,83 @@ internal static class VanillaPersistenceAdapter
 				{
 					GlobalX = globalX,
 					Y = localY,
-					Data = WriteTag(SaveModTile(tile))
+					Data = WriteTag(SaveModTile(tile, globalX, localY))
 				});
 			}
+		}
+	}
+
+	private static void CaptureModContainers(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		CaptureMannequinEquipment(chunk, geometry, window, chunkLeft, chunkRight);
+		CaptureItemFrames(chunk, window, chunkLeft, chunkRight);
+	}
+
+	private static void CaptureMannequinEquipment(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		int left = window.ToLocalX(chunkLeft);
+		int right = window.ToLocalX(chunkRight);
+		for (int x = left; x <= right; x++)
+		{
+			if (x < 0 || x >= Main.maxTilesX)
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(x);
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
+				if (!window.ContainsLocal(x, localY))
+				{
+					continue;
+				}
+
+				TagCompound tag = SaveMannequinEquipment(Main.tile[x, localY], globalX, localY);
+				if (tag.Count == 0)
+				{
+					continue;
+				}
+
+				chunk.ModContainers.Add(new StoredModContainerData
+				{
+					Data = WriteTag(tag)
+				});
+			}
+		}
+	}
+
+	private static void CaptureItemFrames(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	{
+		foreach (TileEntity tileEntity in TileEntity.ByID.Values)
+		{
+			if (tileEntity is not TEItemFrame itemFrame || !window.ContainsLocal(itemFrame.Position.X, itemFrame.Position.Y))
+			{
+				continue;
+			}
+
+			long globalX = window.ToGlobalX(itemFrame.Position.X);
+			if (globalX < chunkLeft || globalX > chunkRight)
+			{
+				continue;
+			}
+
+			TagCompound itemTag = ItemIO.Save(itemFrame.item);
+			if (itemTag.Count == 0)
+			{
+				continue;
+			}
+
+			chunk.ModContainers.Add(new StoredModContainerData
+			{
+				Data = WriteTag(new TagCompound
+				{
+					["kind"] = "itemFrame",
+					["globalX"] = globalX,
+					["y"] = itemFrame.Position.Y,
+					["item"] = itemTag
+				})
+			});
 		}
 	}
 
@@ -467,7 +547,26 @@ internal static class VanillaPersistenceAdapter
 		};
 	}
 
-	private static TagCompound SaveModTile(Tile tile)
+	private static TagCompound SaveModTile(Tile tile, long globalX, int y)
+	{
+		TagCompound tag = SaveCurrentModTile(tile);
+		if (TryGetUnloadedModBlockData(tile, new GlobalTilePosition(globalX, y), out StoredUnloadedBlockData unloadedData))
+		{
+			if (unloadedData.HasUnloadedTile)
+			{
+				tag["tile"] = unloadedData.Tag.GetCompound("tile");
+			}
+
+			if (unloadedData.HasUnloadedWall)
+			{
+				tag["wall"] = unloadedData.Tag.GetCompound("wall");
+			}
+		}
+
+		return tag;
+	}
+
+	private static TagCompound SaveCurrentModTile(Tile tile)
 	{
 		TagCompound tag = new();
 		if (IsModTile(tile))
@@ -479,6 +578,8 @@ internal static class VanillaPersistenceAdapter
 				["mod"] = modTile.Mod.Name,
 				["name"] = modTile.Name,
 				["type"] = (int)tile.TileType,
+				["fallbackID"] = (int)modTile.VanillaFallbackOnModDeletion,
+				["unloadedType"] = GetUnloadedTilePlaceholderFullName(tile.TileType),
 				["color"] = tile.TileColor,
 				["frameImportant"] = frameImportant
 			};
@@ -498,11 +599,45 @@ internal static class VanillaPersistenceAdapter
 				["mod"] = modWall.Mod.Name,
 				["name"] = modWall.Name,
 				["type"] = (int)tile.WallType,
+				["fallbackID"] = (int)modWall.VanillaFallbackOnModDeletion,
+				["unloadedType"] = ModContent.GetInstance<UnloadedWall>().FullName,
 				["color"] = tile.WallColor
 			};
 		}
 
 		return tag;
+	}
+
+	private static TagCompound SaveMannequinEquipment(Tile tile, long globalX, int y)
+	{
+		if (tile == null || !tile.HasTile || (tile.TileType != TileID.Mannequin && tile.TileType != TileID.Womannequin) || tile.TileFrameX % 100 % 36 != 0)
+		{
+			return new TagCompound();
+		}
+
+		int slot = tile.TileFrameX / 100;
+		int position = tile.TileFrameY / 18;
+		EquipType equipType = GetArmorEquipType(position);
+		if (!HasModArmor(slot, position))
+		{
+			return new TagCompound();
+		}
+
+		EquipTexture texture = EquipLoader.GetEquipTexture(equipType, slot);
+		if (texture?.Item == null)
+		{
+			return new TagCompound();
+		}
+
+		return new TagCompound
+		{
+			["kind"] = "mannequin",
+			["globalX"] = globalX,
+			["y"] = y,
+			["position"] = position,
+			["mod"] = texture.Item.Mod.Name,
+			["name"] = texture.Item.Name
+		};
 	}
 
 	private static byte[] CaptureTileEntityBinary(TileEntity tileEntity)
@@ -907,7 +1042,24 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			RestoreModTile(Main.tile[localX, storedModTile.Y], ReadTag(storedModTile.Data));
+			RestoreModTile(Main.tile[localX, storedModTile.Y], ReadTag(storedModTile.Data), storedModTile.GlobalX, storedModTile.Y);
+		}
+	}
+
+	private static void RestoreModContainers(ChunkData chunk, ActiveWindow window)
+	{
+		foreach (StoredModContainerData storedModContainer in chunk.ModContainers)
+		{
+			TagCompound tag = ReadTag(storedModContainer.Data);
+			string kind = tag.GetString("kind");
+			if (kind == "mannequin")
+			{
+				RestoreMannequinEquipment(tag, window);
+			}
+			else if (kind == "itemFrame")
+			{
+				RestoreItemFrame(tag, window);
+			}
 		}
 	}
 
@@ -1087,18 +1239,27 @@ internal static class VanillaPersistenceAdapter
 		return MapTile.Create((ushort)tag.GetInt("type"), tag.GetByte("light"), tag.GetByte("color"));
 	}
 
-	private static void RestoreModTile(Tile tile, TagCompound tag)
+	private static void RestoreModTile(Tile tile, TagCompound tag, long globalX, int y)
 	{
+		bool restoredUnloadedTile = false;
+		bool restoredUnloadedWall = false;
 		if (tag.ContainsKey("tile"))
 		{
 			TagCompound tileTag = tag.GetCompound("tile");
 			if (ModContent.TryFind<ModTile>(tileTag.GetString("mod"), tileTag.GetString("name"), out ModTile modTile))
 			{
 				tile.TileType = (ushort)modTile.Type;
+				restoredUnloadedTile = false;
+			}
+			else if (ModContent.TryFind<ModTile>(tileTag.GetString("unloadedType"), out ModTile unloadedTile))
+			{
+				tile.TileType = (ushort)unloadedTile.Type;
+				restoredUnloadedTile = true;
 			}
 			else
 			{
-				tile.TileType = TileID.Dirt;
+				tile.TileType = (ushort)tileTag.GetInt("fallbackID");
+				restoredUnloadedTile = false;
 			}
 
 			tile.HasTile = true;
@@ -1116,14 +1277,82 @@ internal static class VanillaPersistenceAdapter
 			if (ModContent.TryFind<ModWall>(wallTag.GetString("mod"), wallTag.GetString("name"), out ModWall modWall))
 			{
 				tile.WallType = (ushort)modWall.Type;
+				restoredUnloadedWall = false;
+			}
+			else if (ModContent.TryFind<ModWall>(wallTag.GetString("unloadedType"), out ModWall unloadedWall))
+			{
+				tile.WallType = (ushort)unloadedWall.Type;
+				restoredUnloadedWall = true;
 			}
 			else
 			{
-				tile.WallType = 0;
+				tile.WallType = (ushort)wallTag.GetInt("fallbackID");
+				restoredUnloadedWall = false;
 			}
 
 			tile.WallColor = wallTag.GetByte("color");
 		}
+
+		GlobalTilePosition position = new(globalX, y);
+		if (restoredUnloadedTile || restoredUnloadedWall)
+		{
+			UnloadedModBlockData[position] = new StoredUnloadedBlockData(tag, restoredUnloadedTile, restoredUnloadedWall);
+		}
+		else
+		{
+			UnloadedModBlockData.Remove(position);
+		}
+	}
+
+	private static void RestoreMannequinEquipment(TagCompound tag, ActiveWindow window)
+	{
+		int localX = window.ToLocalX(tag.GetLong("globalX"));
+		int y = tag.GetInt("y");
+		if (!window.ContainsLocal(localX, y))
+		{
+			return;
+		}
+
+		Tile left = Main.tile[localX, y];
+		if (left == null || !left.HasTile || (left.TileType != TileID.Mannequin && left.TileType != TileID.Womannequin))
+		{
+			return;
+		}
+
+		Tile right = localX + 1 < Main.maxTilesX ? Main.tile[localX + 1, y] : null;
+		if (right == null || !right.HasTile || right.TileType != left.TileType || right.TileFrameX != left.TileFrameX + 18 || right.TileFrameY != left.TileFrameY)
+		{
+			return;
+		}
+
+		int position = tag.GetInt("position");
+		if ((left.TileFrameX != 0 && left.TileFrameX != 36) || left.TileFrameY / 18 != position)
+		{
+			return;
+		}
+
+		if (!ModContent.TryFind(tag.GetString("mod"), tag.GetString("name"), out ModItem item))
+		{
+			return;
+		}
+
+		int slot = GetArmorSlot(item.Item, position);
+		if (slot >= 0)
+		{
+			left.TileFrameX += (short)(100 * slot);
+		}
+	}
+
+	private static void RestoreItemFrame(TagCompound tag, ActiveWindow window)
+	{
+		int localX = window.ToLocalX(tag.GetLong("globalX"));
+		int y = tag.GetInt("y");
+		if (!window.ContainsLocal(localX, y) || !TileEntity.ByPosition.TryGetValue(new Point16(localX, y), out TileEntity tileEntity) || tileEntity is not TEItemFrame itemFrame)
+		{
+			return;
+		}
+
+		ItemIO.Load(itemFrame.item, tag.GetCompound("item"));
 	}
 
 	private static TileEntity RestoreTileEntityBinary(byte[] data)
@@ -1219,6 +1448,104 @@ internal static class VanillaPersistenceAdapter
 			liquidBuffer.x = replacement.x;
 			liquidBuffer.y = replacement.y;
 		}
+	}
+
+	private static string GetUnloadedTilePlaceholderFullName(ushort type)
+	{
+		if (TileID.Sets.BasicChest[type])
+		{
+			return ModContent.GetInstance<UnloadedChest>().FullName;
+		}
+
+		if (TileID.Sets.BasicDresser[type])
+		{
+			return ModContent.GetInstance<UnloadedDresser>().FullName;
+		}
+
+		if (TileID.Sets.RoomNeeds.CountsAsChair[type] ||
+			TileID.Sets.RoomNeeds.CountsAsDoor[type] ||
+			TileID.Sets.RoomNeeds.CountsAsTable[type] ||
+			TileID.Sets.RoomNeeds.CountsAsTorch[type])
+		{
+			return ModContent.GetInstance<UnloadedSupremeFurniture>().FullName;
+		}
+
+		if (Main.tileSolidTop[type])
+		{
+			return ModContent.GetInstance<UnloadedSemiSolidTile>().FullName;
+		}
+
+		if (!Main.tileSolid[type])
+		{
+			return ModContent.GetInstance<UnloadedNonSolidTile>().FullName;
+		}
+
+		return ModContent.GetInstance<UnloadedSolidTile>().FullName;
+	}
+
+	private static bool TryGetUnloadedModBlockData(Tile tile, GlobalTilePosition position, out StoredUnloadedBlockData data)
+	{
+		if (UnloadedModBlockData.TryGetValue(position, out data) && IsRestoredUnloadedBlock(tile, data))
+		{
+			return true;
+		}
+
+		data = default;
+		UnloadedModBlockData.Remove(position);
+		return false;
+	}
+
+	private static bool IsRestoredUnloadedBlock(Tile tile, StoredUnloadedBlockData data)
+	{
+		bool hasUnloadedTile = false;
+		if (data.HasUnloadedTile && data.Tag.ContainsKey("tile"))
+		{
+			TagCompound tileTag = data.Tag.GetCompound("tile");
+			hasUnloadedTile = ModContent.TryFind<ModTile>(tileTag.GetString("unloadedType"), out ModTile unloadedTile) && tile.HasTile && tile.TileType == unloadedTile.Type;
+		}
+
+		bool hasUnloadedWall = false;
+		if (data.HasUnloadedWall && data.Tag.ContainsKey("wall"))
+		{
+			TagCompound wallTag = data.Tag.GetCompound("wall");
+			hasUnloadedWall = ModContent.TryFind<ModWall>(wallTag.GetString("unloadedType"), out ModWall unloadedWall) && tile.WallType == unloadedWall.Type;
+		}
+
+		return hasUnloadedTile == data.HasUnloadedTile && hasUnloadedWall == data.HasUnloadedWall;
+	}
+
+	private readonly record struct StoredUnloadedBlockData(TagCompound Tag, bool HasUnloadedTile, bool HasUnloadedWall);
+
+	private static EquipType GetArmorEquipType(int position)
+	{
+		return position switch
+		{
+			0 => EquipType.Head,
+			1 => EquipType.Body,
+			_ => EquipType.Legs
+		};
+	}
+
+	private static bool HasModArmor(int slot, int position)
+	{
+		return position switch
+		{
+			0 => slot >= ArmorIDs.Head.Count,
+			1 => slot >= ArmorIDs.Body.Count,
+			2 => slot >= ArmorIDs.Legs.Count,
+			_ => false
+		};
+	}
+
+	private static int GetArmorSlot(Item item, int position)
+	{
+		return position switch
+		{
+			0 => item.headSlot,
+			1 => item.bodySlot,
+			2 => item.legSlot,
+			_ => -1
+		};
 	}
 
 	private static bool IsModTile(Tile tile)
