@@ -482,7 +482,7 @@ internal static class VanillaPersistenceAdapter
 			["offsetY"] = npc.position.Y - (float)((int)(npc.position.Y / 16f) * 16)
 		};
 
-		if (NPCLoader.IsModNPC(npc))
+		if (npc.ModNPC != null)
 		{
 			tag["mod"] = npc.ModNPC.Mod.Name;
 			tag["name"] = npc.ModNPC.Name;
@@ -1335,13 +1335,18 @@ internal static class VanillaPersistenceAdapter
 		}
 
 		Tile left = Main.tile[localX, y];
-		if (left == null || !left.HasTile || (left.TileType != TileID.Mannequin && left.TileType != TileID.Womannequin))
+		if (!left.HasTile || (left.TileType != TileID.Mannequin && left.TileType != TileID.Womannequin))
 		{
 			return;
 		}
 
-		Tile right = localX + 1 < Main.maxTilesX ? Main.tile[localX + 1, y] : null;
-		if (right == null || !right.HasTile || right.TileType != left.TileType || right.TileFrameX != left.TileFrameX + 18 || right.TileFrameY != left.TileFrameY)
+		if (localX + 1 >= Main.maxTilesX)
+		{
+			return;
+		}
+
+		Tile right = Main.tile[localX + 1, y];
+		if (!right.HasTile || right.TileType != left.TileType || right.TileFrameX != left.TileFrameX + 18 || right.TileFrameY != left.TileFrameY)
 		{
 			return;
 		}
@@ -1439,9 +1444,10 @@ internal static class VanillaPersistenceAdapter
 	{
 		Liquid.numLiquid--;
 		Liquid liquid = Main.liquid[index];
-		if (liquid != null && Main.tile[liquid.x, liquid.y] != null)
+		if (liquid != null)
 		{
-			Main.tile[liquid.x, liquid.y].CheckingLiquid = false;
+			Tile tile = Main.tile[liquid.x, liquid.y];
+			tile.CheckingLiquid = false;
 		}
 
 		if (index != Liquid.numLiquid)
@@ -1458,9 +1464,10 @@ internal static class VanillaPersistenceAdapter
 	{
 		LiquidBuffer.numLiquidBuffer--;
 		LiquidBuffer liquidBuffer = Main.liquidBuffer[index];
-		if (liquidBuffer != null && Main.tile[liquidBuffer.x, liquidBuffer.y] != null)
+		if (liquidBuffer != null)
 		{
-			Main.tile[liquidBuffer.x, liquidBuffer.y].CheckingLiquid = false;
+			Tile tile = Main.tile[liquidBuffer.x, liquidBuffer.y];
+			tile.CheckingLiquid = false;
 		}
 
 		if (index != LiquidBuffer.numLiquidBuffer)
