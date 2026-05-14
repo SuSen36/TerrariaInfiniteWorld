@@ -7,6 +7,7 @@
 - 200x150 chunk geometry aligned with Terraria sections.
 - Binary chunk serializer with atomic file writes.
 - Sidecar chunk store grouped by 32x32 chunk regions.
+- Chunk sidecar data for vanilla-style persistent world objects: chest inventories/names, sign text, tile entities, weighted pressure plates, saved NPCs/town NPCs, map exploration, liquid update queues, modded tile/wall identities, and tModLoader container extras such as mannequin armor and item frames. Item, NPC, tile-entity, map, mod-block, and container payloads are stored through tModLoader-style tags so modded data is preserved without per-mod hardcoding.
 - Vanilla segment generator architecture with safe core width, overlap margins, provider caching, and adjacent-segment prefetch hooks.
 - `ModSystem` integration that:
   - stores `originX` in tModLoader world data,
@@ -19,14 +20,15 @@
 
 - This is not yet a fully playable infinite-world release.
 - Multiplayer is intentionally not supported.
-- Chest, sign, tile entity, wiring machine state, map exploration, liquids-in-flight, and NPC persistence need dedicated serialization passes.
+- Bestiary/world-event state outside the active window still needs dedicated serialization passes.
+- tModLoader `TileIO` is internal and world-sized, so chunk persistence stores equivalent chunk-local tags for modded tile/wall identities and the world-save container extras that can be scoped to tiles/entities. Mod tile entities still use their own `SaveData`/`LoadData`.
 - The recenter implementation is intentionally simple and must be tested inside tModLoader before release.
 - The current provider is a compatibility bridge that reads from captured original-world chunks. The temporary-world sandbox approach was removed because independently generated worlds create stitch/seam and loading problems. The preferred next provider should redirect vanilla/mod worldgen boundary assumptions into the active window's long global-X range, so generated terrain is continuous and still uses original/mod generation passes.
 
 ## Next implementation milestones
 
 1. Validate tModLoader API compatibility with the exact target stable version.
-2. Add tile entity, chest, sign, and map sidecar persistence.
+2. Add bestiary, kill count, and world-event sidecar persistence where those global states need chunk-aware behavior.
 3. Add dirty chunk tracking instead of flushing every active chunk.
 4. Add hooks for player boundary/camera behavior.
 5. Add in-game debug overlay for global coordinates and loaded chunk range.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -48,6 +49,26 @@ public sealed class ChunkData
 
     public IReadOnlyList<TileSnapshot> Tiles => _tiles;
 
+    public List<StoredChest> Chests { get; } = new();
+
+    public List<StoredSign> Signs { get; } = new();
+
+    public List<StoredTileEntity> TileEntities { get; } = new();
+
+    public List<StoredPressurePlate> PressurePlates { get; } = new();
+
+    public List<StoredNpc> Npcs { get; } = new();
+
+    public List<StoredMapTile> MapTiles { get; } = new();
+
+    public List<StoredModTileData> ModTiles { get; } = new();
+
+    public List<StoredModContainerData> ModContainers { get; } = new();
+
+    public List<StoredLiquid> Liquids { get; } = new();
+
+    public List<StoredLiquidBuffer> LiquidBuffers { get; } = new();
+
     public void SetTileWithoutDirty(int x, int y, TileSnapshot value)
     {
         _tiles[GetIndex(x, y)] = value;
@@ -61,6 +82,16 @@ public sealed class ChunkData
             Dirty = false
         };
         Array.Copy(_tiles, clone._tiles, _tiles.Length);
+        clone.Chests.AddRange(Chests);
+        clone.Signs.AddRange(Signs);
+        clone.TileEntities.AddRange(TileEntities);
+        clone.PressurePlates.AddRange(PressurePlates);
+        clone.Npcs.AddRange(Npcs);
+        clone.MapTiles.AddRange(MapTiles);
+        clone.ModTiles.AddRange(ModTiles);
+        clone.ModContainers.AddRange(ModContainers);
+        clone.Liquids.AddRange(Liquids);
+        clone.LiquidBuffers.AddRange(LiquidBuffers);
         return clone;
     }
 

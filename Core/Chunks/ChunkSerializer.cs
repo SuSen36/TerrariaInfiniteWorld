@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -7,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const string Magic = "TIWC";
-    private const int FormatVersion = 1;
+    private const int FormatVersion = 5;
 
     public static void Write(Stream stream, ChunkData chunk)
     {
@@ -25,6 +26,17 @@ public static class ChunkSerializer
         {
             WriteTile(writer, tile);
         }
+
+        WriteChests(writer, chunk.Chests);
+        WriteSigns(writer, chunk.Signs);
+        WriteTileEntities(writer, chunk.TileEntities);
+        WritePressurePlates(writer, chunk.PressurePlates);
+        WriteNpcs(writer, chunk.Npcs);
+        WriteMapTiles(writer, chunk.MapTiles);
+        WriteModTiles(writer, chunk.ModTiles);
+        WriteModContainers(writer, chunk.ModContainers);
+        WriteLiquids(writer, chunk.Liquids);
+        WriteLiquidBuffers(writer, chunk.LiquidBuffers);
     }
 
     public static ChunkData Read(Stream stream)
@@ -37,7 +49,7 @@ public static class ChunkSerializer
         }
 
         int version = reader.ReadInt32();
-        if (version != FormatVersion)
+        if (version < 1 || version > FormatVersion)
         {
             throw new InvalidDataException($"Unsupported chunk version {version}.");
         }
@@ -62,6 +74,28 @@ public static class ChunkSerializer
             {
                 chunk.SetTileWithoutDirty(x, y, ReadTile(reader));
             }
+        }
+
+        if (version >= 2)
+        {
+            ReadChests(reader, chunk.Chests);
+            ReadSigns(reader, chunk.Signs);
+            ReadTileEntities(reader, chunk.TileEntities, version);
+        }
+
+        if (version >= 3)
+        {
+            ReadPressurePlates(reader, chunk.PressurePlates);
+            ReadNpcs(reader, chunk.Npcs);
+            ReadMapTiles(reader, chunk.MapTiles);
+            ReadModTiles(reader, chunk.ModTiles);
+            if (version >= 4)
+            {
+                ReadModContainers(reader, chunk.ModContainers, version);
+            }
+
+            ReadLiquids(reader, chunk.Liquids);
+            ReadLiquidBuffers(reader, chunk.LiquidBuffers);
         }
 
         chunk.Dirty = false;
@@ -145,5 +179,311 @@ public static class ChunkSerializer
     private static bool HasFlag(uint flags, int bit)
     {
         return (flags & (1u << bit)) != 0;
+    }
+
+    private static void WriteChests(BinaryWriter writer, IReadOnlyCollection<StoredChest> chests)
+    {
+        writer.Write(chests.Count);
+        foreach (StoredChest chest in chests)
+        {
+            writer.Write(chest.GlobalX);
+            writer.Write(chest.Y);
+            writer.Write(chest.Name);
+            writer.Write(chest.Items.Length);
+            foreach (StoredItem item in chest.Items)
+            {
+                WriteItem(writer, item);
+            }
+        }
+    }
+
+    private static void ReadChests(BinaryReader reader, List<StoredChest> chests)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            StoredChest chest = new()
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Name = reader.ReadString()
+            };
+            int itemCount = reader.ReadInt32();
+            chest.Items = new StoredItem[itemCount];
+            for (int itemIndex = 0; itemIndex < itemCount; itemIndex++)
+            {
+                chest.Items[itemIndex] = ReadItem(reader);
+            }
+
+            chests.Add(chest);
+        }
+    }
+
+    private static void WriteSigns(BinaryWriter writer, IReadOnlyCollection<StoredSign> signs)
+    {
+        writer.Write(signs.Count);
+        foreach (StoredSign sign in signs)
+        {
+            writer.Write(sign.GlobalX);
+            writer.Write(sign.Y);
+            writer.Write(sign.Text);
+        }
+    }
+
+    private static void ReadSigns(BinaryReader reader, List<StoredSign> signs)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            signs.Add(new StoredSign
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Text = reader.ReadString()
+            });
+        }
+    }
+
+    private static void WriteTileEntities(BinaryWriter writer, IReadOnlyCollection<StoredTileEntity> tileEntities)
+    {
+        writer.Write(tileEntities.Count);
+        foreach (StoredTileEntity tileEntity in tileEntities)
+        {
+            writer.Write(tileEntity.HasPosition);
+            writer.Write(tileEntity.GlobalX);
+            writer.Write(tileEntity.Y);
+            writer.Write(tileEntity.Data.Length);
+            writer.Write(tileEntity.Data);
+        }
+    }
+
+    private static void ReadTileEntities(BinaryReader reader, List<StoredTileEntity> tileEntities, int version)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            bool hasPosition = false;
+            long globalX = 0L;
+            int y = 0;
+            if (version >= 5)
+            {
+                hasPosition = reader.ReadBoolean();
+                globalX = reader.ReadInt64();
+                y = reader.ReadInt32();
+            }
+
+            tileEntities.Add(new StoredTileEntity
+            {
+                HasPosition = hasPosition,
+                GlobalX = globalX,
+                Y = y,
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void WritePressurePlates(BinaryWriter writer, IReadOnlyCollection<StoredPressurePlate> pressurePlates)
+    {
+        writer.Write(pressurePlates.Count);
+        foreach (StoredPressurePlate pressurePlate in pressurePlates)
+        {
+            writer.Write(pressurePlate.GlobalX);
+            writer.Write(pressurePlate.Y);
+        }
+    }
+
+    private static void ReadPressurePlates(BinaryReader reader, List<StoredPressurePlate> pressurePlates)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            pressurePlates.Add(new StoredPressurePlate
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32()
+            });
+        }
+    }
+
+    private static void WriteNpcs(BinaryWriter writer, IReadOnlyCollection<StoredNpc> npcs)
+    {
+        writer.Write(npcs.Count);
+        foreach (StoredNpc npc in npcs)
+        {
+            writer.Write(npc.Data.Length);
+            writer.Write(npc.Data);
+        }
+    }
+
+    private static void ReadNpcs(BinaryReader reader, List<StoredNpc> npcs)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            npcs.Add(new StoredNpc
+            {
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void WriteMapTiles(BinaryWriter writer, IReadOnlyCollection<StoredMapTile> mapTiles)
+    {
+        writer.Write(mapTiles.Count);
+        foreach (StoredMapTile mapTile in mapTiles)
+        {
+            writer.Write(mapTile.GlobalX);
+            writer.Write(mapTile.Y);
+            writer.Write(mapTile.Type);
+            writer.Write(mapTile.Light);
+            writer.Write(mapTile.Color);
+            writer.Write(mapTile.Data.Length);
+            writer.Write(mapTile.Data);
+        }
+    }
+
+    private static void ReadMapTiles(BinaryReader reader, List<StoredMapTile> mapTiles)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            mapTiles.Add(new StoredMapTile
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Type = reader.ReadUInt16(),
+                Light = reader.ReadByte(),
+                Color = reader.ReadByte(),
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void WriteModTiles(BinaryWriter writer, IReadOnlyCollection<StoredModTileData> modTiles)
+    {
+        writer.Write(modTiles.Count);
+        foreach (StoredModTileData modTile in modTiles)
+        {
+            writer.Write(modTile.GlobalX);
+            writer.Write(modTile.Y);
+            writer.Write(modTile.Data.Length);
+            writer.Write(modTile.Data);
+        }
+    }
+
+    private static void WriteModContainers(BinaryWriter writer, IReadOnlyCollection<StoredModContainerData> modContainers)
+    {
+        writer.Write(modContainers.Count);
+        foreach (StoredModContainerData modContainer in modContainers)
+        {
+            writer.Write(modContainer.HasPosition);
+            writer.Write(modContainer.GlobalX);
+            writer.Write(modContainer.Y);
+            writer.Write(modContainer.Data.Length);
+            writer.Write(modContainer.Data);
+        }
+    }
+
+    private static void ReadModContainers(BinaryReader reader, List<StoredModContainerData> modContainers, int version)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            bool hasPosition = false;
+            long globalX = 0L;
+            int y = 0;
+            if (version >= 5)
+            {
+                hasPosition = reader.ReadBoolean();
+                globalX = reader.ReadInt64();
+                y = reader.ReadInt32();
+            }
+
+            modContainers.Add(new StoredModContainerData
+            {
+                HasPosition = hasPosition,
+                GlobalX = globalX,
+                Y = y,
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void ReadModTiles(BinaryReader reader, List<StoredModTileData> modTiles)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            modTiles.Add(new StoredModTileData
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Data = reader.ReadBytes(reader.ReadInt32())
+            });
+        }
+    }
+
+    private static void WriteLiquids(BinaryWriter writer, IReadOnlyCollection<StoredLiquid> liquids)
+    {
+        writer.Write(liquids.Count);
+        foreach (StoredLiquid liquid in liquids)
+        {
+            writer.Write(liquid.GlobalX);
+            writer.Write(liquid.Y);
+            writer.Write(liquid.Kill);
+            writer.Write(liquid.Delay);
+        }
+    }
+
+    private static void ReadLiquids(BinaryReader reader, List<StoredLiquid> liquids)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            liquids.Add(new StoredLiquid
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32(),
+                Kill = reader.ReadInt32(),
+                Delay = reader.ReadInt32()
+            });
+        }
+    }
+
+    private static void WriteLiquidBuffers(BinaryWriter writer, IReadOnlyCollection<StoredLiquidBuffer> liquidBuffers)
+    {
+        writer.Write(liquidBuffers.Count);
+        foreach (StoredLiquidBuffer liquidBuffer in liquidBuffers)
+        {
+            writer.Write(liquidBuffer.GlobalX);
+            writer.Write(liquidBuffer.Y);
+        }
+    }
+
+    private static void ReadLiquidBuffers(BinaryReader reader, List<StoredLiquidBuffer> liquidBuffers)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            liquidBuffers.Add(new StoredLiquidBuffer
+            {
+                GlobalX = reader.ReadInt64(),
+                Y = reader.ReadInt32()
+            });
+        }
+    }
+
+    private static void WriteItem(BinaryWriter writer, StoredItem item)
+    {
+        writer.Write(item.Data.Length);
+        writer.Write(item.Data);
+    }
+
+    private static StoredItem ReadItem(BinaryReader reader)
+    {
+        return new StoredItem
+        {
+            Data = reader.ReadBytes(reader.ReadInt32())
+        };
     }
 }

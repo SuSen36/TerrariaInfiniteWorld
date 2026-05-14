@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -75,8 +76,175 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             }
         }
 
+        CopyVanillaPersistenceData(chunk, geometry, templateCache);
         chunk.Dirty = true;
         return chunk;
+    }
+
+    private void CopyVanillaPersistenceData(ChunkData chunk, ChunkGeometry geometry, Dictionary<SegmentChunkKey, ChunkData?> templateCache)
+    {
+        long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
+        long chunkRight = chunkLeft + geometry.Width - 1L;
+        foreach (ChunkColumnRange range in EnumerateSourceRanges(chunk.Coord, geometry, templateCache))
+        {
+            CopyChests(chunk, range, chunkLeft, chunkRight);
+            CopySigns(chunk, range, chunkLeft, chunkRight);
+            CopyTileEntities(chunk, range, chunkLeft, chunkRight);
+            CopyPressurePlates(chunk, range, chunkLeft, chunkRight);
+            CopyMapTiles(chunk, range, chunkLeft, chunkRight);
+            CopyModTiles(chunk, range, chunkLeft, chunkRight);
+            CopyModContainers(chunk, range, chunkLeft, chunkRight);
+            CopyLiquids(chunk, range, chunkLeft, chunkRight);
+            CopyLiquidBuffers(chunk, range, chunkLeft, chunkRight);
+        }
+    }
+
+    private IEnumerable<ChunkColumnRange> EnumerateSourceRanges(ChunkCoord coord, ChunkGeometry geometry, Dictionary<SegmentChunkKey, ChunkData?> templateCache)
+    {
+        long chunkStartX = geometry.GetChunkStartX(coord);
+        ChunkColumnRange? current = null;
+        for (int x = 0; x < geometry.Width; x++)
+        {
+            long globalX = chunkStartX + x;
+            VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
+            ChunkCoord sourceCoord = new(ChunkGeometry.FloorDiv(source.SourceX, geometry.Width), coord.Y);
+            ChunkData? template = GetTemplateChunk(source.SegmentIndex, sourceCoord, templateCache);
+            if (template == null)
+            {
+                if (current.HasValue)
+                {
+                    yield return current.Value;
+                    current = null;
+                }
+
+                continue;
+            }
+
+            int sourceLocalX = ChunkGeometry.FloorMod(source.SourceX, geometry.Width);
+            long sourceGlobalX = geometry.GetChunkStartX(sourceCoord) + sourceLocalX;
+            if (current.HasValue &&
+                current.Value.Template == template &&
+                current.Value.TargetEndX + 1L == globalX &&
+                current.Value.SourceEndX + 1L == sourceGlobalX)
+            {
+                ChunkColumnRange range = current.Value;
+                range.TargetEndX = globalX;
+                range.SourceEndX = sourceGlobalX;
+                current = range;
+            }
+            else
+            {
+                if (current.HasValue)
+                {
+                    yield return current.Value;
+                }
+
+                current = new ChunkColumnRange(template, globalX, globalX, sourceGlobalX, sourceGlobalX);
+            }
+        }
+
+        if (current.HasValue)
+        {
+            yield return current.Value;
+        }
+    }
+
+    private static void CopyChests(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredChest source in range.Template.Chests)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.Chests.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopySigns(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredSign source in range.Template.Signs)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.Signs.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyTileEntities(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredTileEntity source in range.Template.TileEntities)
+        {
+            if (!source.HasPosition)
+            {
+                continue;
+            }
+
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.TileEntities.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyPressurePlates(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredPressurePlate source in range.Template.PressurePlates)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.PressurePlates.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyMapTiles(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredMapTile source in range.Template.MapTiles)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.MapTiles.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyModTiles(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredModTileData source in range.Template.ModTiles)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.ModTiles.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyModContainers(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredModContainerData source in range.Template.ModContainers)
+        {
+            if (!source.HasPosition)
+            {
+                continue;
+            }
+
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.ModContainers.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyLiquids(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredLiquid source in range.Template.Liquids)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.Liquids.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyLiquidBuffers(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredLiquidBuffer source in range.Template.LiquidBuffers)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.LiquidBuffers.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyPositioned(long sourceX, ChunkColumnRange range, long chunkLeft, long chunkRight, System.Action<long> copy)
+    {
+        if (!range.ContainsSourceX(sourceX))
+        {
+            return;
+        }
+
+        long globalX = range.ToTargetX(sourceX);
+        if (globalX < chunkLeft || globalX > chunkRight)
+        {
+            return;
+        }
+
+        copy(globalX);
     }
 
     private ChunkData? GetTemplateChunk(long segmentIndex, ChunkCoord coord, Dictionary<SegmentChunkKey, ChunkData?> templateCache)
@@ -105,4 +273,17 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
     }
 
     private readonly record struct SegmentChunkKey(long SegmentIndex, ChunkCoord Coord);
+
+    private record struct ChunkColumnRange(ChunkData Template, long TargetStartX, long TargetEndX, long SourceStartX, long SourceEndX)
+    {
+        public bool ContainsSourceX(long sourceX)
+        {
+            return sourceX >= SourceStartX && sourceX <= SourceEndX;
+        }
+
+        public long ToTargetX(long sourceX)
+        {
+            return TargetStartX + sourceX - SourceStartX;
+        }
+    }
 }
