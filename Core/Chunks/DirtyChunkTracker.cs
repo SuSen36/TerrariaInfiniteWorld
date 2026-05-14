@@ -19,6 +19,11 @@ public sealed class DirtyChunkTracker
         _dirtyChunks.Remove(coord);
     }
 
+    public bool IsDirty(ChunkCoord coord)
+    {
+        return _dirtyChunks.Contains(coord);
+    }
+
     public void Clear()
     {
         _dirtyChunks.Clear();
