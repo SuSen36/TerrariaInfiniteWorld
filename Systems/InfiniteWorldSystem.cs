@@ -126,6 +126,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	public override void PreUpdateWorld()
+	{
+		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
+	}
+
 	public override void PostUpdateWorld()
 	{
 		if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -604,34 +609,46 @@ public sealed class InfiniteWorldSystem : ModSystem
 		Vector2 offset = new(shiftPixels, 0f);
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
-			if (Main.player[i].active)
+			Player player = Main.player[i];
+			if (player == null || !player.active)
 			{
-				Main.player[i].position += offset;
+				continue;
 			}
+
+			player.position += offset;
+			player.oldPosition += offset;
 		}
 
 		foreach (NPC npc in Main.npc)
 		{
-			if (npc.active)
+			if (npc == null || !npc.active)
 			{
-				npc.position += offset;
+				continue;
 			}
+
+			npc.position += offset;
+			npc.oldPosition += offset;
 		}
 
 		foreach (Item item in Main.item)
 		{
-			if (item.active)
+			if (item == null || !item.active)
 			{
-				item.position += offset;
+				continue;
 			}
+
+			item.position += offset;
 		}
 
 		foreach (Projectile projectile in Main.projectile)
 		{
-			if (projectile.active)
+			if (projectile == null || !projectile.active)
 			{
-				projectile.position += offset;
+				continue;
 			}
+
+			projectile.position += offset;
+			projectile.oldPosition += offset;
 		}
 
 		Main.screenPosition += offset;

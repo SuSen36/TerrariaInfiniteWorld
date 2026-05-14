@@ -18,6 +18,7 @@ namespace TerrariaInfiniteWorld.Systems;
 
 internal static class VanillaPersistenceAdapter
 {
+	private const int LiquidUpdatePadding = 5;
 	private static readonly Dictionary<GlobalTilePosition, StoredUnloadedBlockData> UnloadedModBlockData = new();
 
 	public static void Capture(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
@@ -74,6 +75,27 @@ internal static class VanillaPersistenceAdapter
 		RestoreModContainers(chunk, window);
 		RestoreLiquids(chunk, window);
 		RestoreLiquidBuffers(chunk, window);
+	}
+
+	public static void RemoveUnsafeLiquidUpdates()
+	{
+		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
+		{
+			Liquid liquid = Main.liquid[i];
+			if (liquid == null || !IsSafeLiquidUpdateLocation(liquid.x, liquid.y))
+			{
+				RemoveLiquidAt(i);
+			}
+		}
+
+		for (int i = LiquidBuffer.numLiquidBuffer - 1; i >= 0; i--)
+		{
+			LiquidBuffer liquidBuffer = Main.liquidBuffer[i];
+			if (liquidBuffer == null || !IsSafeLiquidUpdateLocation(liquidBuffer.x, liquidBuffer.y))
+			{
+				RemoveLiquidBufferAt(i);
+			}
+		}
 	}
 
 	private static void CaptureChests(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -379,7 +401,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < Liquid.numLiquid; i++)
 		{
 			Liquid liquid = Main.liquid[i];
-			if (liquid == null || !window.ContainsLocal(liquid.x, liquid.y))
+			if (liquid == null || !window.ContainsLocal(liquid.x, liquid.y) || !IsSafeLiquidUpdateLocation(liquid.x, liquid.y))
 			{
 				continue;
 			}
@@ -405,7 +427,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = 0; i < LiquidBuffer.numLiquidBuffer; i++)
 		{
 			LiquidBuffer liquidBuffer = Main.liquidBuffer[i];
-			if (liquidBuffer == null || !window.ContainsLocal(liquidBuffer.x, liquidBuffer.y))
+			if (liquidBuffer == null || !window.ContainsLocal(liquidBuffer.x, liquidBuffer.y) || !IsSafeLiquidUpdateLocation(liquidBuffer.x, liquidBuffer.y))
 			{
 				continue;
 			}
@@ -1089,7 +1111,7 @@ internal static class VanillaPersistenceAdapter
 		foreach (StoredLiquid storedLiquid in chunk.Liquids)
 		{
 			int localX = window.ToLocalX(storedLiquid.GlobalX);
-			if (!window.ContainsLocal(localX, storedLiquid.Y) || Liquid.numLiquid >= Main.liquid.Length)
+			if (!window.ContainsLocal(localX, storedLiquid.Y) || !IsSafeLiquidUpdateLocation(localX, storedLiquid.Y) || Liquid.numLiquid >= Main.liquid.Length)
 			{
 				continue;
 			}
@@ -1115,7 +1137,7 @@ internal static class VanillaPersistenceAdapter
 		foreach (StoredLiquidBuffer storedLiquidBuffer in chunk.LiquidBuffers)
 		{
 			int localX = window.ToLocalX(storedLiquidBuffer.GlobalX);
-			if (!window.ContainsLocal(localX, storedLiquidBuffer.Y) || LiquidBuffer.numLiquidBuffer >= Main.liquidBuffer.Length)
+			if (!window.ContainsLocal(localX, storedLiquidBuffer.Y) || !IsSafeLiquidUpdateLocation(localX, storedLiquidBuffer.Y) || LiquidBuffer.numLiquidBuffer >= Main.liquidBuffer.Length)
 			{
 				continue;
 			}
@@ -1444,15 +1466,12 @@ internal static class VanillaPersistenceAdapter
 	{
 		Liquid.numLiquid--;
 		Liquid liquid = Main.liquid[index];
-		if (liquid != null)
-		{
-			Tile tile = Main.tile[liquid.x, liquid.y];
-			tile.CheckingLiquid = false;
-		}
+		ClearLiquidCheck(liquid?.x ?? -1, liquid?.y ?? -1);
 
 		if (index != Liquid.numLiquid)
 		{
 			Liquid replacement = Main.liquid[Liquid.numLiquid];
+			liquid ??= Main.liquid[index] = new Liquid();
 			liquid.x = replacement.x;
 			liquid.y = replacement.y;
 			liquid.kill = replacement.kill;
@@ -1464,17 +1483,36 @@ internal static class VanillaPersistenceAdapter
 	{
 		LiquidBuffer.numLiquidBuffer--;
 		LiquidBuffer liquidBuffer = Main.liquidBuffer[index];
-		if (liquidBuffer != null)
-		{
-			Tile tile = Main.tile[liquidBuffer.x, liquidBuffer.y];
-			tile.CheckingLiquid = false;
-		}
+		ClearLiquidCheck(liquidBuffer?.x ?? -1, liquidBuffer?.y ?? -1);
 
 		if (index != LiquidBuffer.numLiquidBuffer)
 		{
 			LiquidBuffer replacement = Main.liquidBuffer[LiquidBuffer.numLiquidBuffer];
+			liquidBuffer ??= Main.liquidBuffer[index] = new LiquidBuffer();
 			liquidBuffer.x = replacement.x;
 			liquidBuffer.y = replacement.y;
+		}
+	}
+
+	private static bool IsSafeLiquidUpdateLocation(int x, int y)
+	{
+		return x >= LiquidUpdatePadding
+			&& x < Main.maxTilesX - LiquidUpdatePadding
+			&& y >= LiquidUpdatePadding
+			&& y < Main.maxTilesY - LiquidUpdatePadding;
+	}
+
+	private static void ClearLiquidCheck(int x, int y)
+	{
+		if (x < 0 || x >= Main.maxTilesX || y < 0 || y >= Main.maxTilesY)
+		{
+			return;
+		}
+
+		Tile tile = Main.tile[x, y];
+		if (tile != null)
+		{
+			tile.CheckingLiquid = false;
 		}
 	}
 
