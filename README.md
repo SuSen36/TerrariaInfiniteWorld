@@ -20,9 +20,10 @@ This repository starts with the foundation:
 - initial world slicing into chunks,
 - chunk sidecar persistence for tiles plus vanilla-style persistent objects: chests, signs, tile entities, weighted pressure plates, saved NPCs/town NPCs, map exploration, liquid update queues, modded tile/wall identities, and tModLoader container extras such as mannequin armor and item frames. Item, NPC, tile-entity, map, mod-block, and container payloads are stored through tModLoader-style tags instead of per-mod hardcoded fields,
 - recenter/load/generate skeleton for single-player horizontal streaming,
-- vanilla segment architecture for cached, overlapped worldgen-compatible source ranges.
+- vanilla segment architecture for cached, overlapped worldgen-compatible source ranges,
+- experimental multiplayer synchronization for server-owned active-window origin and player global positions.
 
-The segment generator is designed to avoid hand-written terrain rules. Infinite X maps into cached vanilla source ranges with an overlap margin and only consumes each range's safe core area. The current provider reads from captured original-world chunks as a compatibility fallback. The next generation direction is a continuous redirected worldgen provider: run vanilla and mod `ModifyWorldGenTasks` passes against a normal active window while redirecting boundary/global-X assumptions into long-based infinite coordinates, instead of stitching separate temporary worlds together. Multiplayer, vertical infinity, custom global map UI, and full redirected vanilla/mod worldgen are future milestones.
+The segment generator is designed to avoid hand-written terrain rules. Infinite X maps into cached vanilla source ranges with an overlap margin and only consumes each range's safe core area. The current provider reads from captured original-world chunks as a compatibility fallback. The next generation direction is a continuous redirected worldgen provider: run vanilla and mod `ModifyWorldGenTasks` passes against a normal active window while redirecting boundary/global-X assumptions into long-based infinite coordinates, instead of stitching separate temporary worlds together. Multiplayer is now an experimental server-authoritative prototype; vertical infinity, custom global map UI, and full redirected vanilla/mod worldgen are future milestones.
 
 ## tModLoader layout
 
