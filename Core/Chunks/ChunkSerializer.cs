@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const string Magic = "TIWC";
-    private const int FormatVersion = 4;
+    private const int FormatVersion = 5;
 
     public static void Write(Stream stream, ChunkData chunk)
     {
@@ -80,7 +80,7 @@ public static class ChunkSerializer
         {
             ReadChests(reader, chunk.Chests);
             ReadSigns(reader, chunk.Signs);
-            ReadTileEntities(reader, chunk.TileEntities);
+            ReadTileEntities(reader, chunk.TileEntities, version);
         }
 
         if (version >= 3)
@@ -91,7 +91,7 @@ public static class ChunkSerializer
             ReadModTiles(reader, chunk.ModTiles);
             if (version >= 4)
             {
-                ReadModContainers(reader, chunk.ModContainers);
+                ReadModContainers(reader, chunk.ModContainers, version);
             }
 
             ReadLiquids(reader, chunk.Liquids);
@@ -249,18 +249,34 @@ public static class ChunkSerializer
         writer.Write(tileEntities.Count);
         foreach (StoredTileEntity tileEntity in tileEntities)
         {
+            writer.Write(tileEntity.HasPosition);
+            writer.Write(tileEntity.GlobalX);
+            writer.Write(tileEntity.Y);
             writer.Write(tileEntity.Data.Length);
             writer.Write(tileEntity.Data);
         }
     }
 
-    private static void ReadTileEntities(BinaryReader reader, List<StoredTileEntity> tileEntities)
+    private static void ReadTileEntities(BinaryReader reader, List<StoredTileEntity> tileEntities, int version)
     {
         int count = reader.ReadInt32();
         for (int i = 0; i < count; i++)
         {
+            bool hasPosition = false;
+            long globalX = 0L;
+            int y = 0;
+            if (version >= 5)
+            {
+                hasPosition = reader.ReadBoolean();
+                globalX = reader.ReadInt64();
+                y = reader.ReadInt32();
+            }
+
             tileEntities.Add(new StoredTileEntity
             {
+                HasPosition = hasPosition,
+                GlobalX = globalX,
+                Y = y,
                 Data = reader.ReadBytes(reader.ReadInt32())
             });
         }
@@ -360,18 +376,34 @@ public static class ChunkSerializer
         writer.Write(modContainers.Count);
         foreach (StoredModContainerData modContainer in modContainers)
         {
+            writer.Write(modContainer.HasPosition);
+            writer.Write(modContainer.GlobalX);
+            writer.Write(modContainer.Y);
             writer.Write(modContainer.Data.Length);
             writer.Write(modContainer.Data);
         }
     }
 
-    private static void ReadModContainers(BinaryReader reader, List<StoredModContainerData> modContainers)
+    private static void ReadModContainers(BinaryReader reader, List<StoredModContainerData> modContainers, int version)
     {
         int count = reader.ReadInt32();
         for (int i = 0; i < count; i++)
         {
+            bool hasPosition = false;
+            long globalX = 0L;
+            int y = 0;
+            if (version >= 5)
+            {
+                hasPosition = reader.ReadBoolean();
+                globalX = reader.ReadInt64();
+                y = reader.ReadInt32();
+            }
+
             modContainers.Add(new StoredModContainerData
             {
+                HasPosition = hasPosition,
+                GlobalX = globalX,
+                Y = y,
                 Data = reader.ReadBytes(reader.ReadInt32())
             });
         }

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Terraria;
+using Terraria.WorldBuilding;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -217,7 +218,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		foreach (ChunkCoord coord in EnumerateActiveChunks())
+		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+		foreach (ChunkCoord coord in activeChunks)
 		{
 			ChunkData chunk = _store.Load(coord) ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk);
@@ -225,6 +227,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			{
 				_store.Save(chunk);
 			}
+		}
+
+		foreach (ChunkCoord coord in activeChunks)
+		{
+			FrameChunk(coord);
 		}
 	}
 
@@ -294,6 +301,40 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		VanillaPersistenceAdapter.Restore(chunk, _window!);
+	}
+
+	private void FrameChunk(ChunkCoord coord)
+	{
+		int chunkStartY = _geometry.GetChunkStartY(coord);
+		for (int x = 0; x < _geometry.Width; x++)
+		{
+			long globalX = _geometry.GetChunkStartX(coord) + x;
+			int localX = _window!.ToLocalX(globalX);
+			if (localX < 1 || localX >= Main.maxTilesX - 1)
+			{
+				continue;
+			}
+
+			for (int y = 0; y < _geometry.Height; y++)
+			{
+				int localY = chunkStartY + y;
+				if (localY < 1 || localY >= Main.maxTilesY - 1 || !_window.ContainsLocal(localX, localY))
+				{
+					continue;
+				}
+
+				Tile tile = Main.tile[localX, localY];
+				if (tile.WallType != 0)
+				{
+					Framing.WallFrame(localX, localY);
+				}
+
+				if (tile.HasTile && !Main.tileFrameImportant[tile.TileType])
+				{
+					WorldUtils.TileFrame(localX, localY);
+				}
+			}
+		}
 	}
 
 	private static void ShiftEntities(float shiftPixels)

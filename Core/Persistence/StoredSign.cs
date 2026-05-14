@@ -7,4 +7,14 @@ public sealed class StoredSign
 	public int Y { get; set; }
 
 	public string Text { get; set; } = string.Empty;
+
+	public StoredSign CopyTo(long globalX)
+	{
+		return new StoredSign
+		{
+			GlobalX = globalX,
+			Y = Y,
+			Text = Text
+		};
+	}
 }

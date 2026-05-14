@@ -149,6 +149,9 @@ internal static class VanillaPersistenceAdapter
 				tag["y"] = tileEntity.Position.Y;
 				chunk.TileEntities.Add(new StoredTileEntity
 				{
+					HasPosition = true,
+					GlobalX = globalX,
+					Y = tileEntity.Position.Y,
 					Data = WriteTag(tag)
 				});
 			}
@@ -325,6 +328,9 @@ internal static class VanillaPersistenceAdapter
 
 				chunk.ModContainers.Add(new StoredModContainerData
 				{
+					HasPosition = true,
+					GlobalX = globalX,
+					Y = localY,
 					Data = WriteTag(tag)
 				});
 			}
@@ -354,6 +360,9 @@ internal static class VanillaPersistenceAdapter
 
 			chunk.ModContainers.Add(new StoredModContainerData
 			{
+				HasPosition = true,
+				GlobalX = globalX,
+				Y = itemFrame.Position.Y,
 				Data = WriteTag(new TagCompound
 				{
 					["kind"] = "itemFrame",
@@ -943,6 +952,12 @@ internal static class VanillaPersistenceAdapter
 			foreach (StoredTileEntity storedTileEntity in chunk.TileEntities)
 			{
 				TagCompound tag = ReadTag(storedTileEntity.Data);
+				if (storedTileEntity.HasPosition)
+				{
+					tag["globalX"] = storedTileEntity.GlobalX;
+					tag["y"] = storedTileEntity.Y;
+				}
+
 				long globalX = tag.GetLong("globalX");
 				int y = tag.GetInt("y");
 				int localX = window.ToLocalX(globalX);
@@ -1051,6 +1066,12 @@ internal static class VanillaPersistenceAdapter
 		foreach (StoredModContainerData storedModContainer in chunk.ModContainers)
 		{
 			TagCompound tag = ReadTag(storedModContainer.Data);
+			if (storedModContainer.HasPosition)
+			{
+				tag["globalX"] = storedModContainer.GlobalX;
+				tag["y"] = storedModContainer.Y;
+			}
+
 			string kind = tag.GetString("kind");
 			if (kind == "mannequin")
 			{
