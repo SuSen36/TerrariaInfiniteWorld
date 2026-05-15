@@ -60,6 +60,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 
 		Main.mapFullscreenPos.X = (float)(_globalCenterTileX - windowState.OriginX);
 		Main.mapFullscreenPos.Y = _centerTileY;
+		Main.resetMapFull = false;
 		_wasFullscreen = true;
 		return true;
 	}
