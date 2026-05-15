@@ -1,5 +1,4 @@
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -25,7 +24,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DirtyChunkTracker _dirtyChunks = new();
-	private readonly object _pendingMapChunksLock = new();
 	private readonly HashSet<ChunkCoord> _pendingMapChunks = new();
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
@@ -74,11 +72,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
-		lock (_pendingMapChunksLock)
-		{
-			_pendingMapChunks.Clear();
-		}
-
+		_pendingMapChunks.Clear();
 		_initialized = false;
 		_suppressMapDirtyTracking = false;
 		_autosaveTimer = 0;
@@ -197,16 +191,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_autosaveTimer = 0;
 			FlushActiveWindow();
 		}
-	}
-
-	public override void PostUpdateEverything()
-	{
-		FlushPendingMapChunks();
-	}
-
-	public override void PostDrawInterface(SpriteBatch spriteBatch)
-	{
-		FlushPendingMapChunks();
 	}
 
 	private void MarkActivePlayerAreasDirty()
@@ -492,6 +476,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+		FlushPendingMapChunks(activeChunks);
 		if (_generator is IChunkGeneratorPreloader preloader)
 		{
 			preloader.Prepare(activeChunks, _geometry);
@@ -650,45 +635,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		long globalX = _window.ToGlobalX(localX);
 		ChunkCoord coord = _geometry.GetChunkCoord(globalX, tileY);
-		lock (_pendingMapChunksLock)
-		{
-			_pendingMapChunks.Add(coord);
-		}
+		_pendingMapChunks.Add(coord);
 	}
 
-	private void FlushPendingMapChunks()
+	private void FlushPendingMapChunks(IReadOnlyCollection<ChunkCoord> activeChunks)
 	{
 		if (!_initialized || _window == null || _store == null || Main.dedServ || !Main.mapEnabled || Main.Map == null)
 		{
-			lock (_pendingMapChunksLock)
-			{
-				_pendingMapChunks.Clear();
-			}
-
+			_pendingMapChunks.Clear();
 			return;
 		}
 
-		ChunkCoord[] pending;
-		lock (_pendingMapChunksLock)
+		if (_pendingMapChunks.Count == 0)
 		{
-			if (_pendingMapChunks.Count == 0)
+			return;
+		}
+
+		foreach (ChunkCoord coord in activeChunks)
+		{
+			if (_pendingMapChunks.Contains(coord))
 			{
-				return;
+				_dirtyChunks.MarkDirty(coord);
 			}
-
-			pending = new ChunkCoord[_pendingMapChunks.Count];
-			_pendingMapChunks.CopyTo(pending);
-			_pendingMapChunks.Clear();
 		}
 
-		foreach (ChunkCoord coord in pending)
-		{
-			ChunkData chunk = _dirtyChunks.IsDirty(coord) || !_store.Exists(coord)
-				? CaptureChunk(coord)
-				: _store.Load(coord) ?? CaptureChunk(coord);
-			VanillaPersistenceAdapter.CaptureMapTiles(chunk, _geometry, _window);
-			SaveChunk(chunk);
-		}
+		_pendingMapChunks.Clear();
 	}
 
 	private void SaveChunk(ChunkData chunk)
