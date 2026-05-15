@@ -464,6 +464,20 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			FrameChunk(coord);
 		}
+
+		RequestMapRedraw();
+	}
+
+	private static void RequestMapRedraw()
+	{
+		if (Main.dedServ || !Main.mapEnabled || Main.Map == null)
+		{
+			return;
+		}
+
+		Main.clearMap = true;
+		Main.refreshMap = Main.sectionManager != null;
+		Main.updateMap = true;
 	}
 
 	private IEnumerable<ChunkCoord> EnumerateActiveChunks()
