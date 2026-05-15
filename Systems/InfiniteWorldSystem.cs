@@ -683,7 +683,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		foreach (ChunkCoord coord in pending)
 		{
-			ChunkData chunk = _store.Load(coord) ?? CaptureChunk(coord);
+			ChunkData chunk = _dirtyChunks.IsDirty(coord) || !_store.Exists(coord)
+				? CaptureChunk(coord)
+				: _store.Load(coord) ?? CaptureChunk(coord);
 			VanillaPersistenceAdapter.CaptureMapTiles(chunk, _geometry, _window);
 			SaveChunk(chunk);
 		}
