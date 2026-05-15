@@ -2,6 +2,7 @@ using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using Terraria;
 using Terraria.ID;
 using Terraria.WorldBuilding;
@@ -31,6 +32,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
+
+	private delegate void GrowCactusOrig(int i, int j);
+	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
+
+	public override void Load()
+	{
+		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
+		if (growCactus == null)
+		{
+			Mod.Logger.Warn("Could not hook WorldGen.GrowCactus; cactus edge update protection is disabled.");
+			return;
+		}
+
+		MonoModHooks.Add(growCactus, new GrowCactusHook(GrowCactusDetour));
+	}
 
 	public override void ClearWorld()
 	{
@@ -241,6 +257,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 			Main.screenPosition = player.Center - new Vector2(Main.screenWidth / 2f, Main.screenHeight / 2f);
 		}
 		return true;
+	}
+
+	private static void GrowCactusDetour(GrowCactusOrig orig, int i, int j)
+	{
+		if (!IsSafeCactusGrowthLocation(i, j))
+		{
+			return;
+		}
+
+		orig(i, j);
+	}
+
+	private static bool IsSafeCactusGrowthLocation(int i, int j)
+	{
+		return WorldGen.InWorld(i, j, Math.Max(WorldGen.cactusWaterWidth, WorldGen.cactusWaterHeight));
 	}
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
