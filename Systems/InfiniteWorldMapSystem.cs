@@ -1,6 +1,7 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ModLoader;
-using XnaGameTime = Microsoft.Xna.Framework.GameTime;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -10,6 +11,22 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	private bool _hasGlobalCenter;
 	private double _globalCenterTileX;
 	private float _centerTileY;
+	private bool _capturingAfterDetour;
+
+	private delegate void DrawMapOrig(Main self, GameTime gameTime);
+	private delegate void DrawMapHook(DrawMapOrig orig, Main self, GameTime gameTime);
+
+	public override void Load()
+	{
+		MethodInfo drawMap = typeof(Main).GetMethod("DrawMap", BindingFlags.Instance | BindingFlags.NonPublic);
+		if (drawMap == null)
+		{
+			Mod.Logger.Warn("Could not hook Main.DrawMap; fullscreen map global centering is disabled.");
+			return;
+		}
+
+		MonoModHooks.Add(drawMap, new DrawMapHook(DrawMapDetour));
+	}
 
 	public override void ClearWorld()
 	{
@@ -17,15 +34,25 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		_hasGlobalCenter = false;
 		_globalCenterTileX = 0d;
 		_centerTileY = 0f;
+		_capturingAfterDetour = false;
 	}
 
-	public override void UpdateUI(XnaGameTime gameTime)
+	private void DrawMapDetour(DrawMapOrig orig, Main self, GameTime gameTime)
 	{
 		PrepareFullscreenMapCenter();
+		_capturingAfterDetour = true;
+		orig(self, gameTime);
+		_capturingAfterDetour = false;
+		CaptureFullscreenMapCenter();
 	}
 
 	public override void PostDrawFullscreenMap(ref string mouseText)
 	{
+		if (_capturingAfterDetour)
+		{
+			return;
+		}
+
 		CaptureFullscreenMapCenter();
 	}
 
