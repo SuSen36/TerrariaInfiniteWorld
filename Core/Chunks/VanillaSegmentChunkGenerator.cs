@@ -86,7 +86,6 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             }
         }
 
-        VanillaSegmentEvilTerrainShaper.Apply(chunk, geometry, _layout, _provider, _evilProvider);
         CopyVanillaPersistenceData(chunk, geometry, templateCache);
         chunk.Dirty = true;
         return chunk;
@@ -102,6 +101,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             CopySigns(chunk, range, chunkLeft, chunkRight);
             CopyTileEntities(chunk, range, chunkLeft, chunkRight);
             CopyPressurePlates(chunk, range, chunkLeft, chunkRight);
+            CopyMapTiles(chunk, range, chunkLeft, chunkRight);
             CopyModTiles(chunk, range, chunkLeft, chunkRight);
             CopyModContainers(chunk, range, chunkLeft, chunkRight);
             CopyLiquids(chunk, range, chunkLeft, chunkRight);
@@ -223,6 +223,14 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         foreach (StoredPressurePlate source in range.Template.PressurePlates)
         {
             CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.PressurePlates.Add(source.CopyTo(globalX)));
+        }
+    }
+
+    private static void CopyMapTiles(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
+    {
+        foreach (StoredMapTile source in range.Template.MapTiles)
+        {
+            CopyPositioned(source.GlobalX, range, chunkLeft, chunkRight, globalX => chunk.MapTiles.Add(source.CopyTo(globalX)));
         }
     }
 

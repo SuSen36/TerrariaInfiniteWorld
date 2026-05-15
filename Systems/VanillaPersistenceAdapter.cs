@@ -236,16 +236,13 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	public static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
+	private static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
 	{
 		if (Main.Map == null)
 		{
 			return;
 		}
 
-		chunk.MapTiles.Clear();
-		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
-		long chunkRight = chunkLeft + geometry.Width - 1L;
 		int left = window.ToLocalX(chunkLeft);
 		int right = window.ToLocalX(chunkRight);
 		for (int x = left; x <= right; x++)
@@ -281,11 +278,6 @@ internal static class VanillaPersistenceAdapter
 				});
 			}
 		}
-	}
-
-	private static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
-	{
-		CaptureMapTiles(chunk, geometry, window);
 	}
 
 	private static void CaptureModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -804,15 +796,13 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	public static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
+	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
 	{
 		if (Main.Map == null)
 		{
 			return;
 		}
 
-		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
-		long chunkRight = chunkLeft + geometry.Width - 1L;
 		int left = window.ToLocalX(chunkLeft);
 		int right = window.ToLocalX(chunkRight);
 		for (int x = left; x <= right; x++)
@@ -835,11 +825,6 @@ internal static class VanillaPersistenceAdapter
 				Main.Map.SetTile(x, localY, ref mapTile);
 			}
 		}
-	}
-
-	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
-	{
-		ClearMapTiles(chunk, geometry, window);
 	}
 
 	private static void ClearModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -1062,7 +1047,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	public static void RestoreMapTiles(ChunkData chunk, ActiveWindow window)
+	private static void RestoreMapTiles(ChunkData chunk, ActiveWindow window)
 	{
 		if (Main.Map == null)
 		{
