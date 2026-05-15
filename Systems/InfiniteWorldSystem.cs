@@ -350,6 +350,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
 		FlushActiveWindow();
 		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
@@ -357,6 +358,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
+		RestorePlayerAnchors(playerAnchors);
 		SyncWindowStateIfNeeded(force: true);
 	}
 
@@ -652,6 +654,42 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		Main.screenPosition += offset;
+	}
+
+	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
+
+	private static PlayerAnchor[] CapturePlayerAnchors()
+	{
+		List<PlayerAnchor> anchors = new();
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (player == null || !player.active)
+			{
+				continue;
+			}
+
+			anchors.Add(new PlayerAnchor(i, player.position.Y, player.oldPosition.Y));
+		}
+
+		return anchors.ToArray();
+	}
+
+	private static void RestorePlayerAnchors(PlayerAnchor[] anchors)
+	{
+		foreach (PlayerAnchor anchor in anchors)
+		{
+			Player player = Main.player[anchor.WhoAmI];
+			if (player == null || !player.active)
+			{
+				continue;
+			}
+
+			player.position = new Vector2(player.position.X, anchor.LocalY);
+			player.oldPosition = new Vector2(player.oldPosition.X, anchor.OldLocalY);
+			player.fallStart = (int)(player.position.Y / 16f);
+			player.fallStart2 = player.fallStart;
+		}
 	}
 
 	private static string GetChunkStorePath()

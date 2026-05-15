@@ -1,13 +1,11 @@
-using System.Collections.Generic;
 using Terraria;
 using Terraria.ModLoader;
-using Terraria.UI;
+using XnaGameTime = Microsoft.Xna.Framework.GameTime;
 
 namespace TerrariaInfiniteWorld.Systems;
 
 public sealed class InfiniteWorldMapSystem : ModSystem
 {
-	private const string VanillaMapLayerName = "Vanilla: Map / Minimap";
 	private bool _wasFullscreen;
 	private bool _hasGlobalCenter;
 	private double _globalCenterTileX;
@@ -21,38 +19,36 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		_centerTileY = 0f;
 	}
 
-	public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
+	public override void UpdateUI(XnaGameTime gameTime)
 	{
-		int mapLayerIndex = layers.FindIndex(layer => layer.Name == VanillaMapLayerName);
-		if (mapLayerIndex < 0)
-		{
-			return;
-		}
-
-		layers.Insert(mapLayerIndex, new LegacyGameInterfaceLayer("TerrariaInfiniteWorld: Map Global Center Begin", PrepareFullscreenMapCenter, InterfaceScaleType.UI));
-		layers.Insert(mapLayerIndex + 2, new LegacyGameInterfaceLayer("TerrariaInfiniteWorld: Map Global Center End", CaptureFullscreenMapCenter, InterfaceScaleType.UI));
+		PrepareFullscreenMapCenter();
 	}
 
-	private bool PrepareFullscreenMapCenter()
+	public override void PostDrawFullscreenMap(ref string mouseText)
+	{
+		CaptureFullscreenMapCenter();
+	}
+
+	private void PrepareFullscreenMapCenter()
 	{
 		if (!Main.mapFullscreen)
 		{
 			_wasFullscreen = false;
 			_hasGlobalCenter = false;
-			return true;
+			return;
 		}
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (!system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) || !windowState.Initialized)
 		{
-			return true;
+			return;
 		}
 
 		if (!_wasFullscreen || Main.resetMapFull || !_hasGlobalCenter)
 		{
 			if (!TryCapturePlayerMapCenter(system, out _globalCenterTileX, out _centerTileY))
 			{
-				return true;
+				return;
 			}
 
 			_hasGlobalCenter = true;
@@ -62,28 +58,40 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		Main.mapFullscreenPos.Y = _centerTileY;
 		Main.resetMapFull = false;
 		_wasFullscreen = true;
-		return true;
 	}
 
-	private bool CaptureFullscreenMapCenter()
+	private void CaptureFullscreenMapCenter()
 	{
 		if (!Main.mapFullscreen)
 		{
 			_wasFullscreen = false;
 			_hasGlobalCenter = false;
-			return true;
+			return;
 		}
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) && windowState.Initialized)
 		{
-			_globalCenterTileX = windowState.OriginX + Main.mapFullscreenPos.X;
-			_centerTileY = Main.mapFullscreenPos.Y;
+			if (!_wasFullscreen || !_hasGlobalCenter)
+			{
+				if (!TryCapturePlayerMapCenter(system, out _globalCenterTileX, out _centerTileY))
+				{
+					return;
+				}
+
+				Main.mapFullscreenPos.X = (float)(_globalCenterTileX - windowState.OriginX);
+				Main.mapFullscreenPos.Y = _centerTileY;
+			}
+			else
+			{
+				_globalCenterTileX = windowState.OriginX + Main.mapFullscreenPos.X;
+				_centerTileY = Main.mapFullscreenPos.Y;
+			}
+
 			_hasGlobalCenter = true;
 		}
 
 		_wasFullscreen = true;
-		return true;
 	}
 
 	private static bool TryCapturePlayerMapCenter(InfiniteWorldSystem system, out double globalCenterTileX, out float centerTileY)
