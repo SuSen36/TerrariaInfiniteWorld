@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 
@@ -7,6 +8,7 @@ namespace TerrariaInfiniteWorld.Systems;
 
 public sealed class InfiniteWorldPlayer : ModPlayer
 {
+	private const double PositionSyncPixels = 64d;
 	private const string HasPositionKey = "hasInfiniteWorldPosition";
 	private const string GlobalPixelXKey = "infiniteWorldGlobalPixelX";
 	private const string PixelYKey = "infiniteWorldPixelY";
@@ -14,6 +16,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private double _savedGlobalPixelX;
 	private float _savedPixelY;
 	private bool _restoredPosition;
+	private InfiniteWorldPlayerSyncState _netState;
 
 	public override void Initialize()
 	{
@@ -21,6 +24,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_savedGlobalPixelX = 0d;
 		_savedPixelY = 0f;
 		_restoredPosition = false;
+		_netState = default;
 	}
 
 	public override void SaveData(TagCompound tag)
@@ -56,6 +60,41 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		RestoreSavedPosition();
 	}
 
+	public override void SyncPlayer(int toWho, int fromWho, bool newPlayer)
+	{
+		InfiniteWorldPlayerSyncState state = GetCurrentSyncState();
+		if (state.HasPosition || Main.netMode == NetmodeID.Server)
+		{
+			InfiniteWorldNet.SendPlayerPosition(Player.whoAmI, state, toWho, fromWho);
+		}
+
+		if (Main.netMode == NetmodeID.Server && newPlayer && ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
+		{
+			InfiniteWorldNet.SendWindowState(windowState, toWho);
+		}
+	}
+
+	public override void CopyClientState(ModPlayer targetCopy)
+	{
+		InfiniteWorldPlayer clone = (InfiniteWorldPlayer)targetCopy;
+		clone._netState = GetCurrentSyncState();
+	}
+
+	public override void SendClientChanges(ModPlayer clientPlayer)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient || Player.whoAmI != Main.myPlayer)
+		{
+			return;
+		}
+
+		InfiniteWorldPlayer oldPlayer = (InfiniteWorldPlayer)clientPlayer;
+		InfiniteWorldPlayerSyncState current = GetCurrentSyncState();
+		if (InfiniteWorldNet.NeedsPlayerPositionSync(current, oldPlayer._netState, PositionSyncPixels))
+		{
+			InfiniteWorldNet.SendPlayerPosition(Player.whoAmI, current);
+		}
+	}
+
 	public override void PostUpdate()
 	{
 		if (Player.whoAmI != Main.myPlayer)
@@ -69,6 +108,27 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		}
 
 		TryUpdateSavedPosition();
+	}
+
+	internal void ReceiveNetPosition(InfiniteWorldPlayerSyncState state)
+	{
+		_netState = state;
+		if (state.HasPosition)
+		{
+			_savedGlobalPixelX = state.GlobalPixelX;
+			_savedPixelY = state.PixelY;
+			_hasSavedPosition = true;
+		}
+
+		if (Main.netMode == NetmodeID.Server || Player.whoAmI == Main.myPlayer)
+		{
+			return;
+		}
+
+		if (ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
+		{
+			InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.OriginX, windowState.Width, windowState.Height);
+		}
 	}
 
 	private bool TryUpdateSavedPosition()
@@ -90,6 +150,14 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		return true;
 	}
 
+	private InfiniteWorldPlayerSyncState GetCurrentSyncState()
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		return system.TryCapturePlayerPosition(Player, out double globalPixelX, out float pixelY)
+			? new InfiniteWorldPlayerSyncState(true, globalPixelX, pixelY)
+			: default;
+	}
+
 	private void RestoreSavedPosition()
 	{
 		if (!_hasSavedPosition)
@@ -104,7 +172,6 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			return;
 		}
 
-		Main.screenPosition = Player.Center - new Vector2(Main.screenWidth / 2f, Main.screenHeight / 2f);
 		_restoredPosition = true;
 	}
 }

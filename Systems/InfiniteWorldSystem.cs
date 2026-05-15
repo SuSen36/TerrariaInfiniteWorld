@@ -18,6 +18,7 @@ namespace TerrariaInfiniteWorld.Systems;
 public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 1;
+	private const int WindowSyncIntervalTicks = 300;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DirtyChunkTracker _dirtyChunks = new();
@@ -28,6 +29,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private bool _initialized;
 	private int _autosaveTimer;
+	private int _windowSyncTimer;
+	private long _lastSyncedOriginX;
 
 	public override void ClearWorld()
 	{
@@ -39,6 +42,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_dirtyChunks.Clear();
 		_initialized = false;
 		_autosaveTimer = 0;
+		_windowSyncTimer = 0;
+		_lastSyncedOriginX = 0L;
 	}
 
 	public override void OnWorldLoad()
@@ -60,6 +65,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		_initialized = true;
 		FlushActiveWindow();
+		_lastSyncedOriginX = _window?.OriginX ?? 0L;
 	}
 
 	public override void LoadWorldData(TagCompound tag)
@@ -67,6 +73,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		_lastSyncedOriginX = originX;
 		EnsureRuntime();
 		if (_initialized)
 		{
@@ -83,10 +90,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 		tag["originX"] = _window?.OriginX ?? 0L;
 	}
 
+	public override void NetSend(BinaryWriter writer)
+	{
+		EnsureRuntime();
+		writer.Write(_initialized);
+		writer.Write(_window?.OriginX ?? 0L);
+		writer.Write(_window?.Width ?? Main.maxTilesX);
+		writer.Write(_window?.Height ?? Main.maxTilesY);
+	}
+
+	public override void NetReceive(BinaryReader reader)
+	{
+		ReceiveWindowState(new InfiniteWorldWindowSyncState(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32()));
+	}
+
 	public override void PreSaveAndQuit()
 	{
 		EnsureRuntime();
-		MarkActivePlayerAreaDirty();
+		if (Main.netMode == NetmodeID.Server)
+		{
+			MarkActivePlayerAreasDirty();
+		}
+		else
+		{
+			MarkActivePlayerAreaDirty(Main.LocalPlayer);
+		}
 		FlushActiveWindow();
 	}
 
@@ -98,16 +126,30 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	public override void PreUpdateWorld()
+	{
+		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
+	}
+
 	public override void PostUpdateWorld()
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient || Main.dedServ)
+		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
 
 		EnsureRuntime();
-		TryRecenterAroundPlayer();
-		MarkActivePlayerAreaDirty();
+		if (Main.netMode == NetmodeID.Server)
+		{
+			TryRecenterAroundPlayers();
+			MarkActivePlayerAreasDirty();
+			SyncWindowStateIfNeeded(force: false);
+		}
+		else if (!Main.dedServ)
+		{
+			TryRecenterAroundPlayer(Main.LocalPlayer);
+			MarkActivePlayerAreaDirty(Main.LocalPlayer);
+		}
 
 		_autosaveTimer++;
 		if (_autosaveTimer >= _config.AutosaveIntervalTicks)
@@ -117,9 +159,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private void MarkActivePlayerAreaDirty()
+	private void MarkActivePlayerAreasDirty()
 	{
-		Player player = Main.LocalPlayer;
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			MarkActivePlayerAreaDirty(Main.player[i]);
+		}
+	}
+
+	private void MarkActivePlayerAreaDirty(Player player)
+	{
 		if (!player.active || player.dead)
 		{
 			return;
@@ -136,7 +185,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		globalPixelX = 0d;
 		pixelY = 0f;
-		if (!_initialized || _window == null || Main.netMode != NetmodeID.SinglePlayer || Main.dedServ || player.whoAmI != Main.myPlayer || !player.active || player.dead)
+		if (!_initialized || _window == null || Main.dedServ || !player.active || player.dead)
+		{
+			return false;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient && player.whoAmI != Main.myPlayer)
 		{
 			return false;
 		}
@@ -148,7 +202,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryRestorePlayerPosition(Player player, double globalPixelX, float pixelY)
 	{
-		if (!_initialized || Main.netMode != NetmodeID.SinglePlayer || Main.dedServ || player.whoAmI != Main.myPlayer || player.dead)
+		if (Main.netMode == NetmodeID.MultiplayerClient && player.whoAmI != Main.myPlayer)
+		{
+			return false;
+		}
+
+		if (!_initialized || Main.dedServ || player.dead)
 		{
 			return false;
 		}
@@ -177,8 +236,54 @@ public sealed class InfiniteWorldSystem : ModSystem
 		player.velocity = Vector2.Zero;
 		player.fallStart = (int)(player.position.Y / 16f);
 		player.fallStart2 = player.fallStart;
-		Main.screenPosition = player.Center - new Vector2(Main.screenWidth / 2f, Main.screenHeight / 2f);
+		if (player.whoAmI == Main.myPlayer)
+		{
+			Main.screenPosition = player.Center - new Vector2(Main.screenWidth / 2f, Main.screenHeight / 2f);
+		}
 		return true;
+	}
+
+	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
+	{
+		EnsureRuntime();
+		if (_window == null)
+		{
+			state = default;
+			return false;
+		}
+
+		state = new InfiniteWorldWindowSyncState(_initialized, _window.OriginX, _window.Width, _window.Height);
+		return true;
+	}
+
+	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
+	{
+		_initialized = state.Initialized;
+		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
+		_lastSyncedOriginX = state.OriginX;
+		EnsureRuntime();
+		if (_initialized && Main.netMode != NetmodeID.Server)
+		{
+			RestoreActiveWindow();
+		}
+	}
+
+	private void SyncWindowStateIfNeeded(bool force)
+	{
+		if (Main.netMode != NetmodeID.Server || !TryGetWindowState(out InfiniteWorldWindowSyncState state))
+		{
+			return;
+		}
+
+		_windowSyncTimer++;
+		if (!force && state.OriginX == _lastSyncedOriginX && _windowSyncTimer < WindowSyncIntervalTicks)
+		{
+			return;
+		}
+
+		_windowSyncTimer = 0;
+		_lastSyncedOriginX = state.OriginX;
+		InfiniteWorldNet.SendWindowState(state);
 	}
 
 	private void EnsureRuntime()
@@ -190,17 +295,32 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_generator ??= new VanillaSegmentChunkGenerator(new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, Main.ActiveWorldFileData?.Seed ?? Main.worldID), _geometry, _segmentSettings);
 	}
 
-	private void TryRecenterAroundPlayer()
+	private void TryRecenterAroundPlayers()
 	{
 		if (_window == null || Main.gameMenu)
 		{
 			return;
 		}
 
-		Player player = Main.LocalPlayer;
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			if (TryRecenterAroundPlayer(Main.player[i]))
+			{
+				return;
+			}
+		}
+	}
+
+	private bool TryRecenterAroundPlayer(Player player)
+	{
+		if (_window == null || Main.gameMenu)
+		{
+			return false;
+		}
+
 		if (!player.active || player.dead)
 		{
-			return;
+			return false;
 		}
 
 		int playerTileX = (int)(player.Center.X / 16f);
@@ -217,7 +337,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (direction != 0)
 		{
 			Recenter(direction);
+			return true;
 		}
+
+		return false;
 	}
 
 	private void Recenter(int direction)
@@ -234,10 +357,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
+		SyncWindowStateIfNeeded(force: true);
 	}
 
 	private bool MoveWindowToContain(long globalTileX)
 	{
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return _window?.ContainsGlobal(globalTileX, 0) == true;
+		}
+
 		if (_window == null)
 		{
 			return false;
@@ -480,34 +609,46 @@ public sealed class InfiniteWorldSystem : ModSystem
 		Vector2 offset = new(shiftPixels, 0f);
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
-			if (Main.player[i].active)
+			Player player = Main.player[i];
+			if (player == null || !player.active)
 			{
-				Main.player[i].position += offset;
+				continue;
 			}
+
+			player.position += offset;
+			player.oldPosition += offset;
 		}
 
 		foreach (NPC npc in Main.npc)
 		{
-			if (npc.active)
+			if (npc == null || !npc.active)
 			{
-				npc.position += offset;
+				continue;
 			}
+
+			npc.position += offset;
+			npc.oldPosition += offset;
 		}
 
 		foreach (Item item in Main.item)
 		{
-			if (item.active)
+			if (item == null || !item.active)
 			{
-				item.position += offset;
+				continue;
 			}
+
+			item.position += offset;
 		}
 
 		foreach (Projectile projectile in Main.projectile)
 		{
-			if (projectile.active)
+			if (projectile == null || !projectile.active)
 			{
-				projectile.position += offset;
+				continue;
 			}
+
+			projectile.position += offset;
+			projectile.oldPosition += offset;
 		}
 
 		Main.screenPosition += offset;
