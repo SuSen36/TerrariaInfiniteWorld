@@ -12,6 +12,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
     private readonly IVanillaSegmentEvilProvider _evilProvider;
     private readonly VanillaOreVariantRandomizer _oreRandomizer;
     private readonly VanillaSegmentLayout _layout;
+    private readonly VanillaSegmentSettings _settings;
     private readonly int _chunkWidth;
     private readonly int _chunkHeight;
 
@@ -20,6 +21,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         _provider = provider;
         _evilProvider = evilProvider;
         _oreRandomizer = oreRandomizer;
+        _settings = settings;
         _layout = new VanillaSegmentLayout(settings);
         _chunkWidth = geometry.Width;
         _chunkHeight = geometry.Height;
@@ -65,7 +67,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
                 _provider.ValidateSeam(_layout.GetSeamBefore(globalX));
             }
 
-            VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
+            VanillaSegmentColumn source = MapSegmentSource(globalX);
             ChunkCoord sourceCoord = new(ChunkGeometry.FloorDiv(source.SourceX, geometry.Width), coord.Y);
             ChunkData? template = GetTemplateChunk(source.SegmentIndex, sourceCoord, templateCache);
             if (template == null)
@@ -114,7 +116,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         for (int x = 0; x < geometry.Width; x++)
         {
             long globalX = chunkStartX + x;
-            VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
+            VanillaSegmentColumn source = MapSegmentSource(globalX);
             ChunkCoord sourceCoord = new(ChunkGeometry.FloorDiv(source.SourceX, geometry.Width), coord.Y);
             ChunkData? template = GetTemplateChunk(source.SegmentIndex, sourceCoord, templateCache);
             if (template == null)
@@ -155,6 +157,36 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         {
             yield return current.Value;
         }
+    }
+
+    private VanillaSegmentColumn MapSegmentSource(long globalX)
+    {
+        VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
+        int offset = GetSegmentSourceOffset(source.SegmentIndex);
+        if (offset == 0)
+        {
+            return source;
+        }
+
+        int coreLocalX = source.SourceX - _settings.OverlapWidth;
+        int shiftedCoreLocalX = ChunkGeometry.FloorMod(coreLocalX + offset, _settings.CoreWidth);
+        return new VanillaSegmentColumn(source.SegmentIndex, _settings.OverlapWidth + shiftedCoreLocalX);
+    }
+
+    private int GetSegmentSourceOffset(long segmentIndex)
+    {
+        if (segmentIndex == 0 || _settings.CoreWidth <= 1)
+        {
+            return 0;
+        }
+
+        int offset = ChunkGeometry.FloorMod(_provider.GetSegmentSeed(segmentIndex), _settings.CoreWidth);
+        if (offset == 0)
+        {
+            return segmentIndex > 0 ? 1 : _settings.CoreWidth - 1;
+        }
+
+        return offset;
     }
 
     private static void CopyChests(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
