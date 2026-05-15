@@ -323,7 +323,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store ??= new FileChunkStore(GetChunkStorePath());
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
 		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
-		_generator ??= new VanillaSegmentChunkGenerator(new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, Main.ActiveWorldFileData?.Seed ?? Main.worldID), _geometry, _segmentSettings);
+		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		_generator ??= new VanillaSegmentChunkGenerator(
+			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
+			new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson),
+			_geometry,
+			_segmentSettings);
 	}
 
 	private void TryRecenterAroundPlayers()
