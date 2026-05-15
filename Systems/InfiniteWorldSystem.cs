@@ -327,6 +327,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
 			new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson),
+			new VanillaOreVariantRandomizer(worldSeed),
 			_geometry,
 			_segmentSettings);
 	}
