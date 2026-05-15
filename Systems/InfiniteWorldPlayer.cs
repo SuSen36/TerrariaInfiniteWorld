@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
+using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 
@@ -12,9 +13,11 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private const string HasPositionKey = "hasInfiniteWorldPosition";
 	private const string GlobalPixelXKey = "infiniteWorldGlobalPixelX";
 	private const string PixelYKey = "infiniteWorldPixelY";
+	private const string WorldUniqueIdKey = "infiniteWorldPositionWorldUniqueId";
 	private bool _hasSavedPosition;
 	private double _savedGlobalPixelX;
 	private float _savedPixelY;
+	private string _savedWorldUniqueId = string.Empty;
 	private bool _restoredPosition;
 	private InfiniteWorldPlayerSyncState _netState;
 
@@ -23,6 +26,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_hasSavedPosition = false;
 		_savedGlobalPixelX = 0d;
 		_savedPixelY = 0f;
+		_savedWorldUniqueId = string.Empty;
 		_restoredPosition = false;
 		_netState = default;
 	}
@@ -39,6 +43,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			tag[HasPositionKey] = true;
 			tag[GlobalPixelXKey] = _savedGlobalPixelX;
 			tag[PixelYKey] = _savedPixelY;
+			tag[WorldUniqueIdKey] = GetWorldUniqueId();
 		}
 	}
 
@@ -47,17 +52,8 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_hasSavedPosition = tag.ContainsKey(HasPositionKey) && tag.GetBool(HasPositionKey)
 			&& tag.TryGet(GlobalPixelXKey, out _savedGlobalPixelX)
 			&& tag.TryGet(PixelYKey, out _savedPixelY);
+		_savedWorldUniqueId = tag.ContainsKey(WorldUniqueIdKey) ? tag.GetString(WorldUniqueIdKey) : string.Empty;
 		_restoredPosition = false;
-	}
-
-	public override void OnEnterWorld()
-	{
-		if (Player.whoAmI != Main.myPlayer)
-		{
-			return;
-		}
-
-		RestoreSavedPosition();
 	}
 
 	public override void SyncPlayer(int toWho, int fromWho, bool newPlayer)
@@ -146,6 +142,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 		_savedGlobalPixelX = globalPixelX;
 		_savedPixelY = pixelY;
+		_savedWorldUniqueId = GetWorldUniqueId();
 		_hasSavedPosition = true;
 		return true;
 	}
@@ -160,7 +157,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	private void RestoreSavedPosition()
 	{
-		if (!_hasSavedPosition)
+		if (!_hasSavedPosition || _savedWorldUniqueId != GetWorldUniqueId())
 		{
 			_restoredPosition = true;
 			return;
@@ -173,5 +170,11 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		}
 
 		_restoredPosition = true;
+	}
+
+	private static string GetWorldUniqueId()
+	{
+		WorldFileData worldData = Main.ActiveWorldFileData;
+		return worldData == null ? string.Empty : worldData.UniqueId.ToString();
 	}
 }
