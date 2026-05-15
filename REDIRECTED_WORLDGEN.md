@@ -1,38 +1,38 @@
-# Redirected vanilla/mod worldgen plan
+# 原版/模组重定向世界生成计划
 
-## Goal
+## 目标
 
-Generate new horizontal terrain from the same vanilla and mod world-generation passes that normally fill a Terraria world, while keeping the infinite-world active window continuous. This replaces the temporary-world sandbox idea, which made each segment independent and therefore created loading and seam problems.
+使用正常填充 Terraria 世界的同一套原版与模组世界生成流程来生成新的横向地形，同时保持无限世界活动窗口连续。该方案替代临时世界沙盒思路；后者会让每个 segment 独立生成，从而造成加载和 seam 问题。
 
-## Direction
+## 方向
 
-1. Keep the fixed-size active window and `long` global X coordinate.
-2. Treat every unloaded strip entering the active window as a redirected generation range.
-3. Run vanilla and mod generation code against the normal `Main.tile` buffer, but expose redirected coordinates:
-   - local `Main.tile[x, y]` writes stay inside the active window,
-   - global X metadata tracks `windowOriginX + x`,
-   - edge checks that assume `x < 250` or `x > Main.maxTilesX - 250` are redirected to biome decisions for the current global range instead of hard world borders.
-4. Keep mod compatibility by preserving tModLoader's `ModifyWorldGenTasks` pipeline instead of reimplementing terrain rules.
-5. Persist generated strips to the sidecar chunk store before the window moves.
+1. 保持固定大小的活动窗口和 `long` 全局 X 坐标。
+2. 把每个进入活动窗口的未加载 strip 视为一个重定向生成范围。
+3. 让原版和模组生成代码继续写入正常的 `Main.tile` 缓冲区，但暴露重定向后的坐标：
+   - 本地 `Main.tile[x, y]` 写入仍限制在活动窗口内；
+   - 全局 X 元数据跟踪 `windowOriginX + x`；
+   - 对 `x < 250` 或 `x > Main.maxTilesX - 250` 这类世界边缘假设的检查，不再指向硬世界边界，而是重定向为当前全局范围的生物群系决策。
+4. 保留 tModLoader 的 `ModifyWorldGenTasks` 管线以保持模组兼容，而不是重新实现地形规则。
+5. 在窗口移动前，把已生成 strip 持久化到 sidecar chunk 存储。
 
-## Implementation sketch
+## 实现草案
 
-- Add a redirected provider that works on exposed strips, not independent worlds.
-- Add a small generation context containing origin X, requested chunk range, and biome-boundary policy.
-- Wrap selected generation passes with a guard that limits destructive writes to the requested strip plus overlap.
-- Convert the beach/ocean special case from "left/right world edge" into a normal biome-range decision driven by global X.
-- Preserve the existing `OriginalWorldSegmentProvider` as fallback until redirected passes are proven stable.
+- 添加一个作用于暴露 strip 的重定向 provider，而不是生成独立世界。
+- 添加小型生成上下文，包含 origin X、请求的 chunk 范围和生物群系边界策略。
+- 为选定生成 pass 包装 guard，把破坏性写入限制到请求 strip 加重叠区。
+- 把海滩/海洋这种“左/右世界边缘”特殊情况转换为由全局 X 驱动的普通生物群系范围决策。
+- 保留现有 `OriginalWorldSegmentProvider` 作为回退，直到重定向 pass 被证明稳定。
 
-## First implemented step
+## 首个已实现步骤
 
-- `GlobalRange` models the exposed global-X range that needs generation.
-- `RedirectedWorldgenContext` carries active-window origin, dimensions, overlap, seed, and local/global X conversion helpers.
-- `IRedirectedWorldgenProvider` is wired into `InfiniteWorldSystem.Recenter` before the window origin moves.
-- `RedirectedWorldgenProvider` currently exposes the safe entry point and pass planner only; chunk restoration still falls back to `OriginalWorldSegmentProvider` until pass-by-pass redirected tile writing is implemented.
-- `RedirectedWorldgenPassPlanner` lists the initial vanilla passes that are candidates for strip-safe redirected generation.
+- `GlobalRange` 表示需要生成的暴露全局 X 范围。
+- `RedirectedWorldgenContext` 携带活动窗口原点、尺寸、重叠、种子，以及本地/全局 X 转换辅助函数。
+- `IRedirectedWorldgenProvider` 已接入 `InfiniteWorldSystem.Recenter`，在窗口原点移动前运行。
+- `RedirectedWorldgenProvider` 目前只暴露安全入口和 pass planner；在逐 pass 的重定向图格写入实现前，chunk 恢复仍回退到 `OriginalWorldSegmentProvider`。
+- `RedirectedWorldgenPassPlanner` 列出第一批适合 strip-safe 重定向生成的原版 pass 候选。
 
-## Risks
+## 风险
 
-- Vanilla `WorldGen` is not fully coordinate-pure; many passes read global `Main.maxTilesX`, `GenVars`, structures, and random state.
-- Some mod passes may directly assume finite world edges. They should still run, but may need compatibility shims when they read edge-only constants.
-- This should be developed pass-by-pass, starting with surface terrain and caves before structures/chests/tile entities.
+- 原版 `WorldGen` 并不是完全坐标纯粹的；很多 pass 会读取全局 `Main.maxTilesX`、`GenVars`、结构和随机状态。
+- 部分模组 pass 可能直接假设有限世界边缘。它们仍应运行，但当读取边缘专用常量时，可能需要兼容 shim。
+- 该工作应逐个 pass 推进，先从地表地形和洞穴开始，再进入结构、箱子和图格实体。
