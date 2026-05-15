@@ -10,14 +10,16 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 {
     private readonly IVanillaSegmentProvider _provider;
     private readonly IVanillaSegmentEvilProvider _evilProvider;
+    private readonly VanillaOreVariantRandomizer _oreRandomizer;
     private readonly VanillaSegmentLayout _layout;
     private readonly int _chunkWidth;
     private readonly int _chunkHeight;
 
-    public VanillaSegmentChunkGenerator(IVanillaSegmentProvider provider, IVanillaSegmentEvilProvider evilProvider, ChunkGeometry geometry, VanillaSegmentSettings settings)
+    public VanillaSegmentChunkGenerator(IVanillaSegmentProvider provider, IVanillaSegmentEvilProvider evilProvider, VanillaOreVariantRandomizer oreRandomizer, ChunkGeometry geometry, VanillaSegmentSettings settings)
     {
         _provider = provider;
         _evilProvider = evilProvider;
+        _oreRandomizer = oreRandomizer;
         _layout = new VanillaSegmentLayout(settings);
         _chunkWidth = geometry.Width;
         _chunkHeight = geometry.Height;
@@ -76,7 +78,9 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             VanillaSegmentEvil targetEvil = _evilProvider.GetSegmentEvil(source.SegmentIndex);
             for (int y = 0; y < geometry.Height; y++)
             {
-                chunk.SetTileWithoutDirty(x, y, VanillaSegmentEvilConverter.Convert(template[sourceLocalX, y], sourceEvil, targetEvil));
+                TileSnapshot tile = VanillaSegmentEvilConverter.Convert(template[sourceLocalX, y], sourceEvil, targetEvil);
+                tile = _oreRandomizer.Convert(tile, globalX, geometry.GetChunkStartY(coord) + y);
+                chunk.SetTileWithoutDirty(x, y, tile);
             }
         }
 
