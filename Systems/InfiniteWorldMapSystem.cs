@@ -74,11 +74,13 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		{
 			if (!_wasFullscreen || !_hasGlobalCenter)
 			{
-				if (TryCapturePlayerMapCenter(system, out _globalCenterTileX, out _centerTileY))
+				if (!TryCapturePlayerMapCenter(system, out _globalCenterTileX, out _centerTileY))
 				{
-					Main.mapFullscreenPos.X = (float)(_globalCenterTileX - windowState.OriginX);
-					Main.mapFullscreenPos.Y = _centerTileY;
+					return;
 				}
+
+				Main.mapFullscreenPos.X = (float)(_globalCenterTileX - windowState.OriginX);
+				Main.mapFullscreenPos.Y = _centerTileY;
 			}
 			else
 			{
