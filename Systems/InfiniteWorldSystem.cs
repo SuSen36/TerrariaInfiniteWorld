@@ -1,10 +1,12 @@
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Terraria;
 using Terraria.ID;
+using Terraria.Map;
 using Terraria.WorldBuilding;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
@@ -23,29 +25,45 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DirtyChunkTracker _dirtyChunks = new();
+	private readonly object _pendingMapChunksLock = new();
+	private readonly HashSet<ChunkCoord> _pendingMapChunks = new();
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private bool _initialized;
+	private bool _suppressMapDirtyTracking;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 
 	private delegate void GrowCactusOrig(int i, int j);
 	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
+	private delegate bool UpdateMapLightingOrig(WorldMap self, int x, int y, byte light);
+	private delegate bool UpdateMapLightingHook(UpdateMapLightingOrig orig, WorldMap self, int x, int y, byte light);
 
 	public override void Load()
 	{
 		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
-		if (growCactus == null)
+		if (growCactus != null)
+		{
+			MonoModHooks.Add(growCactus, new GrowCactusHook(GrowCactusDetour));
+		}
+		else
 		{
 			Mod.Logger.Warn("Could not hook WorldGen.GrowCactus; cactus edge update protection is disabled.");
-			return;
 		}
 
-		MonoModHooks.Add(growCactus, new GrowCactusHook(GrowCactusDetour));
+		MethodInfo updateLighting = typeof(WorldMap).GetMethod(nameof(WorldMap.UpdateLighting), BindingFlags.Public | BindingFlags.Instance);
+		if (updateLighting != null)
+		{
+			MonoModHooks.Add(updateLighting, new UpdateMapLightingHook(UpdateMapLightingDetour));
+		}
+		else
+		{
+			Mod.Logger.Warn("Could not hook WorldMap.UpdateLighting; per-window map persistence is disabled.");
+		}
 	}
 
 	public override void ClearWorld()
@@ -56,7 +74,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
+		lock (_pendingMapChunksLock)
+		{
+			_pendingMapChunks.Clear();
+		}
+
 		_initialized = false;
+		_suppressMapDirtyTracking = false;
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
@@ -173,6 +197,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_autosaveTimer = 0;
 			FlushActiveWindow();
 		}
+	}
+
+	public override void PostUpdateEverything()
+	{
+		FlushPendingMapChunks();
+	}
+
+	public override void PostDrawInterface(SpriteBatch spriteBatch)
+	{
+		FlushPendingMapChunks();
 	}
 
 	private void MarkActivePlayerAreasDirty()
@@ -512,6 +546,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		MapHelper.numUpdateTile = 0;
 		Main.clearMap = true;
 		Main.refreshMap = Main.sectionManager != null;
 		Main.updateMap = true;
@@ -595,6 +630,65 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private static bool UpdateMapLightingDetour(UpdateMapLightingOrig orig, WorldMap self, int x, int y, byte light)
+	{
+		bool changed = orig(self, x, y, light);
+		if (changed)
+		{
+			ModContent.GetInstance<InfiniteWorldSystem>().QueueMapTileCapture(x, y);
+		}
+
+		return changed;
+	}
+
+	private void QueueMapTileCapture(int localX, int tileY)
+	{
+		if (_suppressMapDirtyTracking || !_initialized || _window == null || _store == null || Main.dedServ || !Main.mapEnabled || Main.Map == null || !_window.ContainsLocal(localX, tileY))
+		{
+			return;
+		}
+
+		long globalX = _window.ToGlobalX(localX);
+		ChunkCoord coord = _geometry.GetChunkCoord(globalX, tileY);
+		lock (_pendingMapChunksLock)
+		{
+			_pendingMapChunks.Add(coord);
+		}
+	}
+
+	private void FlushPendingMapChunks()
+	{
+		if (!_initialized || _window == null || _store == null || Main.dedServ || !Main.mapEnabled || Main.Map == null)
+		{
+			lock (_pendingMapChunksLock)
+			{
+				_pendingMapChunks.Clear();
+			}
+
+			return;
+		}
+
+		ChunkCoord[] pending;
+		lock (_pendingMapChunksLock)
+		{
+			if (_pendingMapChunks.Count == 0)
+			{
+				return;
+			}
+
+			pending = new ChunkCoord[_pendingMapChunks.Count];
+			_pendingMapChunks.CopyTo(pending);
+			_pendingMapChunks.Clear();
+		}
+
+		foreach (ChunkCoord coord in pending)
+		{
+			ChunkData chunk = _store.Load(coord) ?? CaptureChunk(coord);
+			VanillaPersistenceAdapter.CaptureMapTiles(chunk, _geometry, _window);
+			SaveChunk(chunk);
+		}
+	}
+
 	private void SaveChunk(ChunkData chunk)
 	{
 		_store!.Save(chunk);
@@ -603,24 +697,32 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void ApplyChunk(ChunkData chunk)
 	{
-		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!);
-		for (int x = 0; x < chunk.Width; x++)
+		_suppressMapDirtyTracking = true;
+		try
 		{
-			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
-			int localX = _window!.ToLocalX(globalX);
-			for (int y = 0; y < chunk.Height; y++)
+			VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!);
+			for (int x = 0; x < chunk.Width; x++)
 			{
-				int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
-				if (!_window.ContainsLocal(localX, localY))
+				long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
+				int localX = _window!.ToLocalX(globalX);
+				for (int y = 0; y < chunk.Height; y++)
 				{
-					continue;
+					int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
+					if (!_window.ContainsLocal(localX, localY))
+					{
+						continue;
+					}
+
+					TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
 				}
-
-				TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
 			}
-		}
 
-		VanillaPersistenceAdapter.Restore(chunk, _window!);
+			VanillaPersistenceAdapter.Restore(chunk, _window!);
+		}
+		finally
+		{
+			_suppressMapDirtyTracking = false;
+		}
 	}
 
 	private void FrameChunk(ChunkCoord coord)
