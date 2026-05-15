@@ -86,6 +86,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             }
         }
 
+        VanillaSegmentEvilTerrainShaper.Apply(chunk, geometry, _layout, _provider, _evilProvider);
         CopyVanillaPersistenceData(chunk, geometry, templateCache);
         chunk.Dirty = true;
         return chunk;
