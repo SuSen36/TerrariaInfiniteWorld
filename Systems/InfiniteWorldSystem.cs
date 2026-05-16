@@ -36,6 +36,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private bool _initialized;
 	private bool _leftEdgeGenerated;
 	private bool _rightEdgeGenerated;
+	private bool _lastSyncedLeftEdgeGenerated;
+	private bool _lastSyncedRightEdgeGenerated;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
@@ -74,6 +76,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = false;
 		_leftEdgeGenerated = false;
 		_rightEdgeGenerated = false;
+		_lastSyncedLeftEdgeGenerated = false;
+		_lastSyncedRightEdgeGenerated = false;
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
@@ -131,15 +135,22 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void NetSend(BinaryWriter writer)
 	{
 		EnsureRuntime();
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			RefreshDynamicBoundaryCoverage();
+		}
+
 		writer.Write(_initialized);
 		writer.Write(_window?.OriginX ?? 0L);
 		writer.Write(_window?.Width ?? Main.maxTilesX);
 		writer.Write(_window?.Height ?? Main.maxTilesY);
+		writer.Write(_leftEdgeGenerated);
+		writer.Write(_rightEdgeGenerated);
 	}
 
 	public override void NetReceive(BinaryReader reader)
 	{
-		ReceiveWindowState(new InfiniteWorldWindowSyncState(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32()));
+		ReceiveWindowState(new InfiniteWorldWindowSyncState(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean()));
 	}
 
 	public override void PreSaveAndQuit()
@@ -329,8 +340,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
-			_leftEdgeGenerated = _initialized;
-			_rightEdgeGenerated = _initialized;
 			return;
 		}
 
@@ -368,7 +377,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		state = new InfiniteWorldWindowSyncState(_initialized, _window.OriginX, _window.Width, _window.Height);
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			RefreshDynamicBoundaryCoverage();
+		}
+
+		state = new InfiniteWorldWindowSyncState(_initialized, _window.OriginX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
 		return true;
 	}
 
@@ -384,7 +398,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
 		_lastSyncedOriginX = state.OriginX;
 		EnsureRuntime();
-		RefreshDynamicBoundaryCoverage();
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			_leftEdgeGenerated = state.LeftEdgeGenerated;
+			_rightEdgeGenerated = state.RightEdgeGenerated;
+		}
+		else
+		{
+			RefreshDynamicBoundaryCoverage();
+		}
+
 		UpdateDynamicWorldBounds();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
@@ -411,7 +434,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_windowSyncTimer++;
-		if (!force && state.OriginX == _lastSyncedOriginX && _windowSyncTimer < WindowSyncIntervalTicks)
+		bool boundaryChanged = state.LeftEdgeGenerated != _lastSyncedLeftEdgeGenerated || state.RightEdgeGenerated != _lastSyncedRightEdgeGenerated;
+		if (!force && state.OriginX == _lastSyncedOriginX && !boundaryChanged && _windowSyncTimer < WindowSyncIntervalTicks)
 		{
 			return;
 		}
@@ -419,6 +443,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		bool resyncSections = force || state.OriginX != _lastSyncedOriginX;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = state.OriginX;
+		_lastSyncedLeftEdgeGenerated = state.LeftEdgeGenerated;
+		_lastSyncedRightEdgeGenerated = state.RightEdgeGenerated;
 		InfiniteWorldNet.SendWindowState(state);
 		if (resyncSections)
 		{

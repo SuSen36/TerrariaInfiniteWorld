@@ -16,7 +16,7 @@ internal enum InfiniteWorldPacketType : byte
 
 internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, double GlobalPixelX, float PixelY);
 
-internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height);
+internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
 internal static class InfiniteWorldNet
 {
@@ -35,6 +35,8 @@ internal static class InfiniteWorldNet
 		packet.Write(state.OriginX);
 		packet.Write(state.Width);
 		packet.Write(state.Height);
+		packet.Write(state.LeftEdgeGenerated);
+		packet.Write(state.RightEdgeGenerated);
 		packet.Send(toClient);
 	}
 
@@ -108,7 +110,7 @@ internal static class InfiniteWorldNet
 
 	private static void ReceiveWindowState(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32());
+		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
