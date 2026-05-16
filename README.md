@@ -38,9 +38,15 @@ Systems/                       tModLoader 系统和图格适配器
 
 ## 构建
 
-把此文件夹克隆或复制到 `Documents/My Games/Terraria/tModLoader/ModSources/TerrariaInfiniteWorld`。
+官方 tModLoader 模组模板默认依赖源码文件夹上一级的 `tModLoader.targets`。最稳妥的做法仍然是把此文件夹克隆或复制到 `Documents/My Games/Terraria/tModLoader/ModSources/TerrariaInfiniteWorld`，保持普通 tModLoader 模组源码目录结构。
 
-预期目录结构与普通 tModLoader 模组源码文件夹一致：`../tModLoader.targets` 必须位于模组文件夹旁边。可以通过 tModLoader 游戏内模组源码菜单构建，也可以在 Visual Studio 中打开 `TerrariaInfiniteWorld.sln`，或在该工作区的本文件夹内运行 `dotnet build TerrariaInfiniteWorld.csproj`。
+如果要把源码放在 `ModSources` 之外，tModLoader 官方支持的做法是创建一个自定义源码根目录，把原 `ModSources` 里的 `tModLoader.targets` 复制到这个根目录，然后把本模组文件夹放在该根目录下。也可以在构建时显式指定 targets 文件位置：
+
+```sh
+dotnet build TerrariaInfiniteWorld.csproj -p:TModLoaderTargetsPath="/path/to/tModLoader.targets"
+```
+
+然后可以通过 tModLoader 游戏内模组源码菜单构建，也可以在 Visual Studio 中打开 `TerrariaInfiniteWorld.sln`，或在该工作区的本文件夹内运行 `dotnet build TerrariaInfiniteWorld.csproj`。
 
 ## 路线图
 
