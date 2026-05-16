@@ -28,6 +28,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
+	private IVanillaSegmentEvilProvider? _evilProvider;
+	private VanillaSegmentEvilWorldgenApplier? _evilTerrainWorldgen;
 	private bool _initialized;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
@@ -54,6 +56,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store = null;
 		_generator = null;
 		_redirectedWorldgen = null;
+		_evilProvider = null;
+		_evilTerrainWorldgen = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_initialized = false;
@@ -324,9 +328,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
 		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
+		_evilTerrainWorldgen ??= new VanillaSegmentEvilWorldgenApplier(_geometry, _segmentSettings, _evilProvider, worldSeed);
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
-			new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson),
+			_evilProvider,
 			new VanillaOreVariantRandomizer(worldSeed),
 			_geometry,
 			_segmentSettings);
@@ -482,6 +488,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+		List<ChunkCoord> generatedChunks = new();
+		HashSet<ChunkCoord> chunksToSave = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			bool loadedFromStore = _store.Exists(coord);
@@ -489,7 +497,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			ApplyChunk(chunk);
 			if (!loadedFromStore && chunk.Dirty)
 			{
-				SaveChunk(chunk);
+				generatedChunks.Add(coord);
+				chunksToSave.Add(coord);
 			}
 			else
 			{
@@ -497,9 +506,15 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
+		_ = _evilTerrainWorldgen?.TryApply(_window, generatedChunks, chunksToSave);
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			FrameChunk(coord);
+		}
+
+		foreach (ChunkCoord coord in chunksToSave)
+		{
+			SaveChunk(CaptureChunk(coord));
 		}
 
 		RequestMapRedraw();
