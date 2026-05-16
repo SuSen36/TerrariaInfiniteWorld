@@ -74,8 +74,12 @@ internal static class GlobalWorldFeatureScanner
 	private static GlobalWorldFeature CreateOcean(string id, GlobalWorldFeatureSide side, int worldWidth, int worldHeight)
 	{
 		int width = Math.Clamp(worldWidth / 8, Math.Min(250, worldWidth), Math.Min(1200, worldWidth));
-		GlobalRange range = BuildSideRange(side, width, worldWidth);
-		return CreateFeature(id, GlobalWorldFeatureKind.Ocean, side == GlobalWorldFeatureSide.Left ? "left-ocean" : "right-ocean", range, range, 0, worldHeight - 1, side, GlobalWorldFeatureStatus.Generated, isSourceIsolated: true, requiresFirstView: false);
+		GlobalRange sourceRange = BuildSideRange(side, width, worldWidth);
+		GlobalRange globalRange = BuildSymmetricOceanRange(side, sourceRange);
+		GlobalWorldFeature feature = CreateFeature(id, GlobalWorldFeatureKind.Ocean, side == GlobalWorldFeatureSide.Left ? "left-ocean" : "right-ocean", globalRange, sourceRange, 0, worldHeight - 1, side, GlobalWorldFeatureStatus.Generated, isSourceIsolated: true, requiresFirstView: false);
+		feature.AnchorX = side == GlobalWorldFeatureSide.Left ? sourceRange.LeftInclusive : sourceRange.RightInclusive;
+		feature.Data = "source=vanilla-edge;mirror=symmetric";
+		return feature;
 	}
 
 	private static GlobalWorldFeature CreateDungeon(int worldSeed, int worldWidth, int worldHeight)
@@ -252,6 +256,17 @@ internal static class GlobalWorldFeatureScanner
 		}
 
 		return new GlobalRange(worldWidth - width, worldWidth - 1L);
+	}
+
+	private static GlobalRange BuildSymmetricOceanRange(GlobalWorldFeatureSide side, GlobalRange sourceRange)
+	{
+		long mirroredWidth = sourceRange.Width - 1L;
+		if (side == GlobalWorldFeatureSide.Left)
+		{
+			return new GlobalRange(sourceRange.LeftInclusive - mirroredWidth, sourceRange.RightInclusive);
+		}
+
+		return new GlobalRange(sourceRange.LeftInclusive, sourceRange.RightInclusive + mirroredWidth);
 	}
 
 	private static long GetSideAnchor(GlobalWorldFeatureSide side, int worldWidth)

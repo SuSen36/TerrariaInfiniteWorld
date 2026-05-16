@@ -528,7 +528,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		bool needsVanillaFeatures = !HasVanillaGlobalWorldFeatures() || !_globalWorldFeatures!.ValidateRequiredFirstViews(Main.maxTilesX);
+		bool needsVanillaFeatures = !HasVanillaGlobalWorldFeatures() || !_globalWorldFeatures!.ValidateVanillaFeatureLayout(Main.maxTilesX);
 		if (!needsVanillaFeatures)
 		{
 			return;
@@ -540,9 +540,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_globalWorldFeatures.AddOrReplace(feature);
 		}
 
-		if (!_globalWorldFeatures.ValidateRequiredFirstViews(Main.maxTilesX))
+		if (!_globalWorldFeatures.ValidateVanillaFeatureLayout(Main.maxTilesX))
 		{
-			Mod.Logger.Warn("Dungeon global world feature first view could not be validated as a far-side feature.");
+			Mod.Logger.Warn("Vanilla global world feature layout could not be validated.");
 		}
 	}
 
