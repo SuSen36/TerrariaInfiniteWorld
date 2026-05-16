@@ -1,3 +1,5 @@
 Prototype infinite horizontal world streaming for tModLoader.
 
-This early version stores the active vanilla world as persistent 200x150 chunks and recenters the active window as the player approaches the left or right edge. Single-player only while the chunk streaming model is stabilized.
+Prototype version of Infinite Horizontal World Streaming for tModLoader.
+
+Break free from Terraria's fixed world boundaries! This mod brings an infinite horizontal exploration experience to Terraria. The world is divided into 200x150 tile "chunks" that dynamically stream in and out as you move. Furthermore, tiles, chests, signs, tile entities, NPCs, and mod data all feature full sidecar persistence. Horizontal streaming is currently fully functional in single-player, while multiplayer remains in an experimental stage.
