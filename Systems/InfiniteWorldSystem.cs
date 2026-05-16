@@ -41,6 +41,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
+	private bool _pendingLoadedWorldChunking;
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -120,6 +121,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
+		_pendingLoadedWorldChunking = false;
 		_boundaries.RestoreFinite();
 	}
 
@@ -130,8 +132,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostWorldLoad()
 	{
-		EnsureRuntime();
-		EnsureLoadedWorldIsChunked();
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			_pendingLoadedWorldChunking = true;
+		}
 	}
 
 	public override void PostWorldGen()
@@ -147,7 +151,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
-		MarkGeneratedWorldDataReadyForWorldLoadedHooks();
 	}
 
 	public override void LoadWorldData(TagCompound tag)
@@ -162,6 +165,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
 		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
@@ -209,6 +213,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void OnWorldUnload()
 	{
+		_pendingLoadedWorldChunking = false;
 		if (_store != null)
 		{
 			FlushActiveWindow();
@@ -230,6 +235,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PreUpdateWorld()
 	{
 		_boundaries.RestoreFinite();
+		CompletePendingLoadedWorldChunking();
 		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
 	}
 
@@ -719,28 +725,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private void MarkGeneratedWorldDataReadyForWorldLoadedHooks()
+	private void CompletePendingLoadedWorldChunking()
 	{
-		try
+		if (!_pendingLoadedWorldChunking || Main.netMode == NetmodeID.MultiplayerClient)
 		{
-			if (!ModLoader.TryGetMod("InnoVault", out Mod innoVault) || innoVault.Code == null)
-			{
-				return;
-			}
-
-			Type? vaultSaveType = innoVault.Code.GetType("InnoVault.GameSystem.VaultSave");
-			PropertyInfo? loadenWorldProperty = vaultSaveType?.GetProperty("LoadenWorld", BindingFlags.Public | BindingFlags.Static);
-			if (loadenWorldProperty?.CanWrite != true || loadenWorldProperty.GetValue(null) is not bool loadenWorld || loadenWorld)
-			{
-				return;
-			}
-
-			loadenWorldProperty.SetValue(null, true);
+			return;
 		}
-		catch (Exception ex)
-		{
-			Mod.Logger.Warn($"Could not mark generated world data as ready for world-loaded hooks: {ex.Message}");
-		}
+
+		_pendingLoadedWorldChunking = false;
+		EnsureRuntime();
+		EnsureLoadedWorldIsChunked();
 	}
 
 	private void EnsureLoadedWorldIsChunked()
