@@ -42,6 +42,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 	private bool _pendingLoadedWorldChunking;
+	private readonly bool[] _pendingSectionSyncClients = new bool[Main.maxPlayers];
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -121,6 +122,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
 		_pendingLoadedWorldChunking = false;
+		Array.Clear(_pendingSectionSyncClients, 0, _pendingSectionSyncClients.Length);
 		_boundaries.RestoreFinite();
 	}
 
@@ -845,8 +847,34 @@ public sealed class InfiniteWorldSystem : ModSystem
 		InfiniteWorldNet.SendWindowState(state);
 		if (resyncSections)
 		{
-			SyncPlayerSectionsAfterWindowChange();
+			QueuePlayerSectionSyncsAfterWindowChange();
 		}
+	}
+
+	internal void ReceiveWindowStateAck(int playerId, InfiniteWorldWindowSyncState state)
+	{
+		if (Main.netMode != NetmodeID.Server || playerId < 0 || playerId >= _pendingSectionSyncClients.Length || !_pendingSectionSyncClients[playerId])
+		{
+			return;
+		}
+
+		if (!TryGetWindowState(out InfiniteWorldWindowSyncState currentState) || !IsSameWindowState(currentState, state))
+		{
+			return;
+		}
+
+		_pendingSectionSyncClients[playerId] = false;
+		SyncPlayerSectionsAfterWindowChange(playerId);
+	}
+
+	private static bool IsSameWindowState(InfiniteWorldWindowSyncState left, InfiniteWorldWindowSyncState right)
+	{
+		return left.Initialized == right.Initialized
+			&& left.OriginX == right.OriginX
+			&& left.Width == right.Width
+			&& left.Height == right.Height
+			&& left.LeftEdgeGenerated == right.LeftEdgeGenerated
+			&& left.RightEdgeGenerated == right.RightEdgeGenerated;
 	}
 
 	private void CompletePendingLoadedWorldChunking()
@@ -1323,25 +1351,48 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return _window.ContainsGlobal(globalTileX, 0);
 	}
 
-	private static void SyncPlayerSectionsAfterWindowChange()
+	private void QueuePlayerSectionSyncsAfterWindowChange()
 	{
 		if (Main.netMode != NetmodeID.Server)
 		{
 			return;
 		}
 
-		Netplay.ResetSections();
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
 			RemoteClient client = Netplay.Clients[i];
-			if (player == null || !player.active || client == null || !client.IsConnected())
-			{
-				continue;
-			}
+			_pendingSectionSyncClients[i] = player != null && player.active && client != null && client.IsConnected();
+		}
+	}
 
-			RemoteClient.CheckSection(i, player.position, fluff: 2);
-			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
+	private static void SyncPlayerSectionsAfterWindowChange(int playerId)
+	{
+		if (Main.netMode != NetmodeID.Server || playerId < 0 || playerId >= Main.maxPlayers)
+		{
+			return;
+		}
+
+		Player player = Main.player[playerId];
+		RemoteClient client = Netplay.Clients[playerId];
+		if (player == null || !player.active || client == null || !client.IsConnected())
+		{
+			return;
+		}
+
+		ResetClientSections(client);
+		RemoteClient.CheckSection(playerId, player.position, fluff: 2);
+		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
+	}
+
+	private static void ResetClientSections(RemoteClient client)
+	{
+		for (int x = 0; x < Main.maxSectionsX; x++)
+		{
+			for (int y = 0; y < Main.maxSectionsY; y++)
+			{
+				client.TileSections[x, y] = false;
+			}
 		}
 	}
 

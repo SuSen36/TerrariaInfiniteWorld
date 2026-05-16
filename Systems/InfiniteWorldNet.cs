@@ -10,6 +10,7 @@ namespace TerrariaInfiniteWorld.Systems;
 internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
+	WindowStateAck,
 	PlayerGlobalPosition,
 	PlayerRestorePosition
 }
@@ -38,6 +39,24 @@ internal static class InfiniteWorldNet
 		packet.Write(state.LeftEdgeGenerated);
 		packet.Write(state.RightEdgeGenerated);
 		packet.Send(toClient);
+	}
+
+	public static void SendWindowStateAck(InfiniteWorldWindowSyncState state)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		packet.Write((byte)InfiniteWorldPacketType.WindowStateAck);
+		packet.Write(state.Initialized);
+		packet.Write(state.OriginX);
+		packet.Write(state.Width);
+		packet.Write(state.Height);
+		packet.Write(state.LeftEdgeGenerated);
+		packet.Write(state.RightEdgeGenerated);
+		packet.Send();
 	}
 
 	public static void SendPlayerPosition(int playerId, InfiniteWorldPlayerSyncState state, int toClient = -1, int ignoreClient = -1)
@@ -99,6 +118,9 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.WindowState:
 				ReceiveWindowState(reader);
 				break;
+			case InfiniteWorldPacketType.WindowStateAck:
+				ReceiveWindowStateAck(reader, whoAmI);
+				break;
 			case InfiniteWorldPacketType.PlayerGlobalPosition:
 				ReceivePlayerGlobalPosition(reader, whoAmI);
 				break;
@@ -110,11 +132,26 @@ internal static class InfiniteWorldNet
 
 	private static void ReceiveWindowState(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		InfiniteWorldWindowSyncState state = ReadWindowState(reader);
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
+			SendWindowStateAck(state);
 		}
+	}
+
+	private static void ReceiveWindowStateAck(BinaryReader reader, int whoAmI)
+	{
+		InfiniteWorldWindowSyncState state = ReadWindowState(reader);
+		if (Main.netMode == NetmodeID.Server)
+		{
+			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowStateAck(whoAmI, state);
+		}
+	}
+
+	private static InfiniteWorldWindowSyncState ReadWindowState(BinaryReader reader)
+	{
+		return new InfiniteWorldWindowSyncState(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 	}
 
 	private static void ReceivePlayerGlobalPosition(BinaryReader reader, int whoAmI)
