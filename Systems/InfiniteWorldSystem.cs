@@ -304,6 +304,33 @@ public sealed class InfiniteWorldSystem : ModSystem
 		MarkLocalAreaDirty(left, top, right, bottom);
 	}
 
+	private void MarkActiveNpcAreasDirty()
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active || !NPCLoader.SavesAndLoads(npc))
+			{
+				continue;
+			}
+
+			int tileX = (int)(npc.position.X / 16f);
+			int tileY = (int)(npc.position.Y / 16f);
+			if (!_window.ContainsLocal(tileX, tileY))
+			{
+				continue;
+			}
+
+			ChunkCoord coord = _geometry.GetChunkCoord(_window.ToGlobalX(tileX), tileY);
+			_dirtyChunks.MarkDirty(coord);
+		}
+	}
+
 	public bool TryCapturePlayerPosition(Player player, out double globalPixelX, out float pixelY)
 	{
 		globalPixelX = 0d;
@@ -472,10 +499,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long oldOriginX = _window.OriginX;
 		long newOriginX = globalTileX - _window.Width / 2L;
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		_window.MoveOrigin(newOriginX);
-		RestoreActiveWindow();
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
+		RestoreActiveWindow(carriedNpcs);
 		RestorePlayerAnchors(playerAnchors);
 		SyncWindowStateIfNeeded(force: true);
 		return _window.ContainsGlobal(globalTileX, 0);
@@ -1285,12 +1313,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		int shiftTiles = GetRecenterShiftTiles();
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
 		_window.MoveOrigin(newOriginX);
-		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
+		RestoreActiveWindow(carriedNpcs);
 		RestorePlayerAnchors(playerAnchors);
 		SyncWindowStateIfNeeded(force: true);
 	}
@@ -1315,10 +1344,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long oldOriginX = _window.OriginX;
 		long newOriginX = globalTileX - _window.Width / 2L;
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		_window.MoveOrigin(newOriginX);
-		RestoreActiveWindow();
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
+		RestoreActiveWindow(carriedNpcs);
 		RestorePlayerAnchors(playerAnchors);
 		return _window.ContainsGlobal(globalTileX, 0);
 	}
@@ -1343,6 +1373,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 			RemoteClient.CheckSection(i, player.position, fluff: 2);
 			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
 		}
+
+		for (int i = 0; i < Main.maxNPCs; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (npc == null || !npc.active)
+			{
+				continue;
+			}
+
+			NetMessage.SendData(MessageID.SyncNPC, remoteClient: -1, ignoreClient: -1, number: i);
+		}
 	}
 
 	private void FlushActiveWindow()
@@ -1352,6 +1393,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)
 		{
@@ -1371,7 +1413,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		RefreshDynamicBoundaryCoverage();
 	}
 
-	private void RestoreActiveWindow()
+	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
 		if (_window == null || _store == null || _generator == null)
 		{
@@ -1384,7 +1426,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			bool loadedFromStore = _store.Exists(coord);
 			ChunkData chunk = _store.Load(coord) ?? _generator.Generate(coord, _geometry);
-			ApplyChunk(chunk);
+			ApplyChunk(chunk, carriedNpcs);
 			if (!loadedFromStore && chunk.Dirty)
 			{
 				chunksToSave.Add(coord);
@@ -1532,9 +1574,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_dirtyChunks.MarkClean(chunk.Coord);
 	}
 
-	private void ApplyChunk(ChunkData chunk)
+	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
-		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!);
+		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
 		for (int x = 0; x < chunk.Width; x++)
 		{
 			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
@@ -1551,7 +1593,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		VanillaPersistenceAdapter.Restore(chunk, _window!);
+		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
 	}
 
 	private void FrameChunk(ChunkCoord coord)

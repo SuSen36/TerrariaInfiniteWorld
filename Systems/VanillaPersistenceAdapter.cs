@@ -17,6 +17,8 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+internal readonly record struct NpcPersistenceKey(string Mod, string Name, int NetId, long GlobalTileX, int TileY);
+
 internal static class VanillaPersistenceAdapter
 {
 	private const int LiquidUpdatePadding = 5;
@@ -52,7 +54,7 @@ internal static class VanillaPersistenceAdapter
 		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight);
 	}
 
-	public static void ClearLocalRange(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
+	public static void ClearLocalRange(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
 		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
 		long chunkRight = chunkLeft + geometry.Width - 1L;
@@ -60,20 +62,20 @@ internal static class VanillaPersistenceAdapter
 		ClearSigns(window, chunkLeft, chunkRight);
 		ClearTileEntities(window, chunkLeft, chunkRight);
 		ClearPressurePlates(window, chunkLeft, chunkRight);
-		ClearNpcs(window, chunkLeft, chunkRight);
+		ClearNpcs(window, chunkLeft, chunkRight, carriedNpcs);
 		ClearMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		ClearModTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		ClearLiquids(window, chunkLeft, chunkRight);
 		ClearLiquidBuffers(window, chunkLeft, chunkRight);
 	}
 
-	public static void Restore(ChunkData chunk, ActiveWindow window)
+	public static void Restore(ChunkData chunk, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
 		RestoreChests(chunk, window);
 		RestoreSigns(chunk, window);
 		RestoreTileEntities(chunk, window);
 		RestorePressurePlates(chunk, window);
-		RestoreNpcs(chunk, window);
+		RestoreNpcs(chunk, window, carriedNpcs);
 		RestoreMapTiles(chunk, window);
 		RestoreModTiles(chunk, window);
 		RestoreModContainers(chunk, window);
@@ -100,6 +102,30 @@ internal static class VanillaPersistenceAdapter
 				RemoveLiquidBufferAt(i);
 			}
 		}
+	}
+
+	public static HashSet<NpcPersistenceKey> CaptureActiveNpcKeys(ActiveWindow window)
+	{
+		HashSet<NpcPersistenceKey> keys = new();
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active || !NPCLoader.SavesAndLoads(npc))
+			{
+				continue;
+			}
+
+			int tileX = (int)(npc.position.X / 16f);
+			int tileY = (int)(npc.position.Y / 16f);
+			if (!window.ContainsLocal(tileX, tileY))
+			{
+				continue;
+			}
+
+			keys.Add(CreateNpcKey(npc, window.ToGlobalX(tileX), tileY));
+		}
+
+		return keys;
 	}
 
 	private static void CaptureChests(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -557,6 +583,23 @@ internal static class VanillaPersistenceAdapter
 		return tag;
 	}
 
+	private static NpcPersistenceKey CreateNpcKey(NPC npc, long globalTileX, int tileY)
+	{
+		if (npc.ModNPC != null)
+		{
+			return new NpcPersistenceKey(npc.ModNPC.Mod.Name, npc.ModNPC.Name, 0, globalTileX, tileY);
+		}
+
+		return new NpcPersistenceKey("Terraria", NPCID.Search.GetName(npc.type), npc.netID, globalTileX, tileY);
+	}
+
+	private static NpcPersistenceKey CreateNpcKey(TagCompound tag)
+	{
+		string mod = tag.GetString("mod");
+		int netId = mod == "Terraria" && tag.ContainsKey("netID") ? tag.GetInt("netID") : 0;
+		return new NpcPersistenceKey(mod, tag.GetString("name"), netId, tag.GetLong("globalTileX"), tag.GetInt("tileY"));
+	}
+
 	private static List<TagCompound> SaveNpcGlobals(NPC npc)
 	{
 		List<TagCompound> globalData = new();
@@ -787,7 +830,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void ClearNpcs(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearNpcs(ActiveWindow window, long chunkLeft, long chunkRight, IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
 	{
 		for (int i = 0; i < Main.npc.Length; i++)
 		{
@@ -807,6 +850,11 @@ internal static class VanillaPersistenceAdapter
 			long globalX = window.ToGlobalX(tileX);
 			if (globalX >= chunkLeft && globalX <= chunkRight)
 			{
+				if (carriedNpcs?.Contains(CreateNpcKey(npc, globalX, tileY)) == true)
+				{
+					continue;
+				}
+
 				npc.active = false;
 			}
 		}
@@ -1032,7 +1080,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void RestoreNpcs(ChunkData chunk, ActiveWindow window)
+	private static void RestoreNpcs(ChunkData chunk, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
 	{
 		foreach (StoredNpc storedNpc in chunk.Npcs)
 		{
@@ -1041,6 +1089,11 @@ internal static class VanillaPersistenceAdapter
 			int tileY = tag.GetInt("tileY");
 			int localTileX = window.ToLocalX(globalTileX);
 			if (!window.ContainsLocal(localTileX, tileY))
+			{
+				continue;
+			}
+
+			if (carriedNpcs?.Contains(CreateNpcKey(tag)) == true)
 			{
 				continue;
 			}
