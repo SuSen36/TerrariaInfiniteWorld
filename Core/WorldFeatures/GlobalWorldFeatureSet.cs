@@ -95,21 +95,47 @@ public sealed class GlobalWorldFeatureSet
 		return false;
 	}
 
-	public bool TryMapFeatureColumn(long globalX, out int sourceX)
+	public bool TryMapFeatureColumn(long globalX, int sourceWorldWidth, int overlapWidth, int coreWidth, out int sourceX)
 	{
 		foreach (GlobalWorldFeature feature in _features)
 		{
-			if (!feature.IsSourceIsolated || !feature.ContainsGlobalX(globalX))
+			if (!feature.IsSourceIsolated)
 			{
 				continue;
 			}
 
-			sourceX = MapFeatureColumn(feature, globalX);
-			return true;
+			if (feature.ContainsGlobalX(globalX))
+			{
+				sourceX = MapFeatureColumn(feature, globalX);
+				return true;
+			}
+
+			if (TryMapRepeatedFeatureColumn(feature, globalX, sourceWorldWidth, overlapWidth, coreWidth, out sourceX))
+			{
+				return true;
+			}
 		}
 
 		sourceX = 0;
 		return false;
+	}
+
+	private static bool TryMapRepeatedFeatureColumn(GlobalWorldFeature feature, long globalX, int sourceWorldWidth, int overlapWidth, int coreWidth, out int sourceX)
+	{
+		sourceX = 0;
+		if (sourceWorldWidth <= 0 || coreWidth <= 0 || feature.GlobalRange.Width <= 0 || feature.SourceRange.Width <= 0)
+		{
+			return false;
+		}
+
+		long repeatedSourceX = overlapWidth + ChunkGeometry.FloorMod(globalX, coreWidth);
+		if (repeatedSourceX < 0 || repeatedSourceX >= sourceWorldWidth || !feature.ContainsGlobalX(repeatedSourceX))
+		{
+			return false;
+		}
+
+		sourceX = MapFeatureColumn(feature, repeatedSourceX);
+		return true;
 	}
 
 	private static int MapFeatureColumn(GlobalWorldFeature feature, long globalX)
