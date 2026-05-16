@@ -165,7 +165,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 
     private VanillaSegmentColumn MapSegmentSource(long globalX)
     {
-        if (_features.TryMapFeatureColumn(globalX, out int featureSourceX))
+        if (_features.TryMapFeatureColumn(globalX, _settings.WorldWidth, _settings.OverlapWidth, _settings.CoreWidth, out int featureSourceX))
         {
             return new VanillaSegmentColumn(0, featureSourceX);
         }
