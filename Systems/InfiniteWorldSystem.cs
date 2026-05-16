@@ -368,6 +368,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
+		long previousOriginX = _window?.OriginX ?? state.OriginX;
+		bool shouldShiftClientEntities = Main.netMode == NetmodeID.MultiplayerClient
+			&& _initialized
+			&& _window != null
+			&& previousOriginX != state.OriginX;
+
 		_initialized = state.Initialized;
 		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
 		_lastSyncedOriginX = state.OriginX;
@@ -376,6 +382,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		UpdateDynamicWorldBounds();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
+			if (shouldShiftClientEntities)
+			{
+				ShiftEntities((previousOriginX - state.OriginX) * 16f);
+			}
+
 			RequestMapRedraw();
 			return;
 		}
