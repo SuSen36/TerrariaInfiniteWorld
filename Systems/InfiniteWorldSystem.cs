@@ -614,29 +614,69 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		_leftEdgeGenerated = IsWindowEdgeGenerated(-1);
-		_rightEdgeGenerated = IsWindowEdgeGenerated(1);
+		_leftEdgeGenerated = IsRecenterTargetWindowReady(-1);
+		_rightEdgeGenerated = IsRecenterTargetWindowReady(1);
 	}
 
-	private bool IsWindowEdgeGenerated(int direction)
+	private bool IsRecenterTargetWindowReady(int direction)
+	{
+		return TryEnsureRecenterTargetWindowReady(direction, generateMissing: false);
+	}
+
+	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
 	{
 		if (_window == null || _store == null)
 		{
 			return false;
 		}
 
-		long globalX = direction < 0 ? _window.OriginX : _window.RightExclusive - 1;
-		ChunkCoord top = _geometry.GetChunkCoord(globalX, 0);
-		ChunkCoord bottom = _geometry.GetChunkCoord(globalX, _window.Height - 1);
-		for (int y = top.Y; y <= bottom.Y; y++)
+		long originX = GetRecenterTargetOriginX(direction);
+		List<ChunkCoord> targetChunks = new(EnumerateWindowChunks(originX, _window.Width, _window.Height));
+		bool prepared = false;
+		foreach (ChunkCoord coord in targetChunks)
 		{
-			if (!_store.Exists(new ChunkCoord(top.X, y)))
+			if (IsChunkGenerated(coord))
+			{
+				continue;
+			}
+
+			if (!generateMissing || _generator == null)
 			{
 				return false;
 			}
+
+			if (!prepared && _generator is IChunkGeneratorPreloader preloader)
+			{
+				preloader.Prepare(targetChunks, _geometry);
+				prepared = true;
+			}
+
+			ChunkData chunk = _generator.Generate(coord, _geometry);
+			if (!chunk.Generated)
+			{
+				return false;
+			}
+
+			SaveChunk(chunk);
 		}
 
 		return true;
+	}
+
+	private bool IsChunkGenerated(ChunkCoord coord)
+	{
+		return _store?.Load(coord)?.Generated == true;
+	}
+
+	private long GetRecenterTargetOriginX(int direction)
+	{
+		int normalizedDirection = direction < 0 ? -1 : 1;
+		return _window!.OriginX + normalizedDirection * (long)GetRecenterShiftTiles();
+	}
+
+	private int GetRecenterShiftTiles()
+	{
+		return Math.Min(_config.RecenterShiftTiles, _window!.Width / 3);
 	}
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
@@ -935,7 +975,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		if (player.ZoneCorrupt)
 		{
-			return SceneMetrics.BloodTileCount <= SceneMetrics.EvilTileCount ? SurfaceBackgroundID.Corruption : SurfaceBackgroundID.Crimson;
+			return Main.SceneMetrics.BloodTileCount <= Main.SceneMetrics.EvilTileCount ? SurfaceBackgroundID.Corruption : SurfaceBackgroundID.Crimson;
 		}
 
 		if (player.ZoneCrimson)
@@ -943,7 +983,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return SurfaceBackgroundID.Crimson;
 		}
 
-		return SceneMetrics.HoneyBlockCount <= 400 ? SurfaceBackgroundID.Ocean : SurfaceBackgroundID.Jungle;
+		return Main.SceneMetrics.HoneyBlockCount <= 400 ? SurfaceBackgroundID.Ocean : SurfaceBackgroundID.Jungle;
 	}
 
 	private static bool IsForestSurfaceBackgroundStyle(int style)
@@ -1115,7 +1155,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			direction = 1;
 		}
 
-		if (direction != 0)
+		if (direction != 0 && TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
 		{
 			Recenter(direction);
 			return true;
@@ -1144,7 +1184,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			direction = 1;
 		}
 
-		if (direction != 0)
+		if (direction != 0 && TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
 		{
 			Recenter(direction);
 			return true;
@@ -1162,7 +1202,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
 		FlushActiveWindow();
-		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
+		int shiftTiles = GetRecenterShiftTiles();
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
@@ -1305,8 +1345,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 			yield break;
 		}
 
-		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.OriginX, 0);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.RightExclusive - 1, _window.Height - 1);
+		foreach (ChunkCoord coord in EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height))
+		{
+			yield return coord;
+		}
+	}
+
+	private IEnumerable<ChunkCoord> EnumerateWindowChunks(long originX, int width, int height)
+	{
+		ChunkCoord topLeft = _geometry.GetChunkCoord(originX, 0);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(originX + width - 1L, height - 1);
 		for (long x = topLeft.X; x <= bottomRight.X; x++)
 		{
 			for (int y = topLeft.Y; y <= bottomRight.Y; y++)

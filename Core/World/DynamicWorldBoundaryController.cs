@@ -7,6 +7,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 public sealed class DynamicWorldBoundaryController
 {
 	private const float TileSizeInPixels = 16f;
+	private const float VanillaBoundaryPaddingPixels = 640f;
 	private readonly InfiniteWorldConfig _config;
 
 	public DynamicWorldBoundaryController(InfiniteWorldConfig config)
@@ -23,8 +24,10 @@ public sealed class DynamicWorldBoundaryController
 		}
 
 		int paddingTiles = GetPaddingTiles();
-		Main.leftWorld = leftEdgeGenerated ? -paddingTiles * TileSizeInPixels : 0f;
-		Main.rightWorld = (window.Width + (rightEdgeGenerated ? paddingTiles : 0)) * TileSizeInPixels;
+		float lockedLeftWorld = Math.Max(0f, _config.RecenterThresholdTiles * TileSizeInPixels - VanillaBoundaryPaddingPixels);
+		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _config.RecenterThresholdTiles) * TileSizeInPixels + VanillaBoundaryPaddingPixels);
+		Main.leftWorld = leftEdgeGenerated ? -paddingTiles * TileSizeInPixels : lockedLeftWorld;
+		Main.rightWorld = rightEdgeGenerated ? (window.Width + paddingTiles) * TileSizeInPixels : lockedRightWorld;
 	}
 
 	public void RestoreFinite()
