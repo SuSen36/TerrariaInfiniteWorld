@@ -13,17 +13,4 @@ public sealed class StoredMapTile
 	public byte Color { get; set; }
 
 	public byte[] Data { get; set; } = System.Array.Empty<byte>();
-
-	public StoredMapTile CopyTo(long globalX)
-	{
-		return new StoredMapTile
-		{
-			GlobalX = globalX,
-			Y = Y,
-			Type = Type,
-			Light = Light,
-			Color = Color,
-			Data = Data
-		};
-	}
 }

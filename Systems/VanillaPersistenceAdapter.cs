@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
@@ -241,31 +242,19 @@ internal static class VanillaPersistenceAdapter
 
 	private static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
 	{
-		if (Main.Map == null)
+		if (Main.Map == null ||
+			!TryGetChunkLocalMapBounds(chunk, geometry, window, chunkLeft, chunkRight, out int left, out int right, out int top, out int bottom))
 		{
 			return;
 		}
 
-		int left = window.ToLocalX(chunkLeft);
-		int right = window.ToLocalX(chunkRight);
 		for (int x = left; x <= right; x++)
 		{
-			if (x < 0 || x >= Main.maxTilesX)
-			{
-				continue;
-			}
-
 			long globalX = window.ToGlobalX(x);
-			for (int y = 0; y < geometry.Height; y++)
+			for (int localY = top; localY <= bottom; localY++)
 			{
-				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
-				if (!window.ContainsLocal(x, localY))
-				{
-					continue;
-				}
-
 				MapTile mapTile = Main.Map[x, localY];
-				if (mapTile.Light <= 18)
+				if (mapTile.Light == 0)
 				{
 					continue;
 				}
@@ -281,6 +270,26 @@ internal static class VanillaPersistenceAdapter
 				});
 			}
 		}
+	}
+
+	private static bool TryGetChunkLocalMapBounds(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight, out int left, out int right, out int top, out int bottom)
+	{
+		long clippedLeft = Math.Max(chunkLeft, window.OriginX);
+		long clippedRight = Math.Min(chunkRight, window.RightExclusive - 1L);
+		int chunkTop = geometry.GetChunkStartY(chunk.Coord);
+		int chunkBottom = chunkTop + geometry.Height - 1;
+
+		left = right = top = bottom = 0;
+		if (clippedLeft > clippedRight || chunkTop >= window.Height || chunkBottom < 0)
+		{
+			return false;
+		}
+
+		left = window.ToLocalX(clippedLeft);
+		right = window.ToLocalX(clippedRight);
+		top = Math.Max(chunkTop, 0);
+		bottom = Math.Min(chunkBottom, window.Height - 1);
+		return true;
 	}
 
 	private static void CaptureModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -805,32 +814,24 @@ internal static class VanillaPersistenceAdapter
 
 	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
 	{
-		if (Main.Map == null)
+		if (Main.Map == null || chunk.MapTiles.Count == 0)
 		{
 			return;
 		}
 
-		int left = window.ToLocalX(chunkLeft);
-		int right = window.ToLocalX(chunkRight);
-		for (int x = left; x <= right; x++)
+		foreach (StoredMapTile storedMapTile in chunk.MapTiles)
 		{
-			if (x < 0 || x >= Main.maxTilesX)
+			if (storedMapTile.GlobalX < chunkLeft ||
+				storedMapTile.GlobalX > chunkRight ||
+				!window.ContainsGlobal(storedMapTile.GlobalX, storedMapTile.Y))
 			{
 				continue;
 			}
 
-			for (int y = 0; y < geometry.Height; y++)
-			{
-				int localY = geometry.GetChunkStartY(chunk.Coord) + y;
-				if (!window.ContainsLocal(x, localY))
-				{
-					continue;
-				}
-
-				MapTile mapTile = Main.Map[x, localY];
-				mapTile.Clear();
-				Main.Map.SetTile(x, localY, ref mapTile);
-			}
+			int localX = window.ToLocalX(storedMapTile.GlobalX);
+			MapTile mapTile = Main.Map[localX, storedMapTile.Y];
+			mapTile.Clear();
+			Main.Map.SetTile(localX, storedMapTile.Y, ref mapTile);
 		}
 	}
 
