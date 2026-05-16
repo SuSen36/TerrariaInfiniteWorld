@@ -50,19 +50,7 @@ internal static class GlobalWorldFeatureScanner
 			features[2].Side,
 			isSourceIsolated: true));
 
-		features.Add(CreateScannedOrReserved(
-			"terraria:evil:primary",
-			GlobalWorldFeatureKind.EvilBiome,
-			WorldGen.crimson ? "crimson" : "corruption",
-			worldWidth,
-			worldHeight,
-			0,
-			worldHeight - 1,
-			12,
-			8,
-			IsEvilTile,
-			GlobalWorldFeatureSide.Center,
-			isSourceIsolated: false));
+		features.Add(CreateEvilBiome(worldWidth, worldHeight));
 
 		features.Add(CreateScannedOrReserved(
 			"terraria:meteor:first",
@@ -86,8 +74,12 @@ internal static class GlobalWorldFeatureScanner
 	private static GlobalWorldFeature CreateOcean(string id, GlobalWorldFeatureSide side, int worldWidth, int worldHeight)
 	{
 		int width = Math.Clamp(worldWidth / 8, Math.Min(250, worldWidth), Math.Min(1200, worldWidth));
-		GlobalRange range = BuildSideRange(side, width, worldWidth);
-		return CreateFeature(id, GlobalWorldFeatureKind.Ocean, side == GlobalWorldFeatureSide.Left ? "left-ocean" : "right-ocean", range, range, 0, worldHeight - 1, side, GlobalWorldFeatureStatus.Generated, isSourceIsolated: true, requiresFirstView: false);
+		GlobalRange sourceRange = BuildSideRange(side, width, worldWidth);
+		GlobalRange globalRange = BuildSymmetricOceanRange(side, sourceRange);
+		GlobalWorldFeature feature = CreateFeature(id, GlobalWorldFeatureKind.Ocean, side == GlobalWorldFeatureSide.Left ? "left-ocean" : "right-ocean", globalRange, sourceRange, 0, worldHeight - 1, side, GlobalWorldFeatureStatus.Generated, isSourceIsolated: true, requiresFirstView: false);
+		feature.AnchorX = side == GlobalWorldFeatureSide.Left ? sourceRange.LeftInclusive : sourceRange.RightInclusive;
+		feature.Data = "source=vanilla-edge;mirror=symmetric";
+		return feature;
 	}
 
 	private static GlobalWorldFeature CreateDungeon(int worldSeed, int worldWidth, int worldHeight)
@@ -113,6 +105,26 @@ internal static class GlobalWorldFeatureScanner
 		int minY = Math.Clamp(Main.UnderworldLayer, 0, worldHeight - 1);
 		GlobalRange range = new(0, worldWidth - 1L);
 		return CreateFeature("terraria:underworld:structures", GlobalWorldFeatureKind.Underworld, "underworld", range, range, minY, worldHeight - 1, GlobalWorldFeatureSide.Both, GlobalWorldFeatureStatus.Generated, isSourceIsolated: false, requiresFirstView: false);
+	}
+
+	private static GlobalWorldFeature CreateEvilBiome(int worldWidth, int worldHeight)
+	{
+		string variant = WorldGen.crimson ? "crimson" : "corruption";
+		Func<Tile, bool> predicate = WorldGen.crimson ? new Func<Tile, bool>(IsCrimsonTile) : new Func<Tile, bool>(IsCorruptionTile);
+		if (TryScanFootprint(0, worldHeight - 1, 12, 8, predicate, out FeatureFootprint footprint) ||
+			TryScanFootprint(0, worldHeight - 1, 1, 1, predicate, out footprint))
+		{
+			GlobalRange range = new(footprint.Left, footprint.Right);
+			GlobalWorldFeature feature = CreateFeature("terraria:evil:primary", GlobalWorldFeatureKind.EvilBiome, variant, range, range, 0, worldHeight - 1, GetSide(footprint.AnchorX, worldWidth), GlobalWorldFeatureStatus.Generated, isSourceIsolated: false, requiresFirstView: false);
+			feature.AnchorX = footprint.AnchorX;
+			feature.AnchorY = footprint.AnchorY;
+			feature.Data = "source=vanilla-scan;firstViewRequired=true";
+			return feature;
+		}
+
+		GlobalWorldFeature reserved = CreateScannedOrReserved("terraria:evil:primary", GlobalWorldFeatureKind.EvilBiome, variant, worldWidth, worldHeight, 0, worldHeight - 1, 1, 1, predicate, GlobalWorldFeatureSide.Center, isSourceIsolated: false);
+		reserved.Data = "source=reserved-fallback;firstViewRequired=true";
+		return reserved;
 	}
 
 	private static GlobalWorldFeature CreateHardmodeV(int worldWidth, int worldHeight)
@@ -246,6 +258,17 @@ internal static class GlobalWorldFeatureScanner
 		return new GlobalRange(worldWidth - width, worldWidth - 1L);
 	}
 
+	private static GlobalRange BuildSymmetricOceanRange(GlobalWorldFeatureSide side, GlobalRange sourceRange)
+	{
+		long mirroredWidth = sourceRange.Width - 1L;
+		if (side == GlobalWorldFeatureSide.Left)
+		{
+			return new GlobalRange(sourceRange.LeftInclusive - mirroredWidth, sourceRange.RightInclusive);
+		}
+
+		return new GlobalRange(sourceRange.LeftInclusive, sourceRange.RightInclusive + mirroredWidth);
+	}
+
 	private static long GetSideAnchor(GlobalWorldFeatureSide side, int worldWidth)
 	{
 		return side == GlobalWorldFeatureSide.Left ? Math.Min(250, worldWidth - 1) : Math.Max(0, worldWidth - 250);
@@ -291,14 +314,24 @@ internal static class GlobalWorldFeatureScanner
 		return tile.HasTile && tile.TileType == TileID.Meteorite;
 	}
 
-	private static bool IsEvilTile(Tile tile)
+	private static bool IsCorruptionTile(Tile tile)
 	{
 		if (!tile.HasTile)
 		{
 			return false;
 		}
 
-		return tile.TileType is TileID.Ebonstone or TileID.CorruptGrass or TileID.CorruptPlants or TileID.CorruptThorns or TileID.Ebonsand or TileID.EbonstoneBrick or TileID.Ebonwood or TileID.CorruptIce or TileID.CorruptHardenedSand or TileID.CorruptSandstone or TileID.LesionBlock or TileID.CorruptVines or TileID.CorruptJungleGrass or TileID.Crimstone or TileID.CrimsonGrass or TileID.CrimsonPlants or TileID.CrimsonThorns or TileID.Crimsand or TileID.CrimstoneBrick or TileID.Shadewood or TileID.FleshIce or TileID.CrimsonHardenedSand or TileID.CrimsonSandstone or TileID.FleshBlock or TileID.CrimsonVines or TileID.CrimsonJungleGrass;
+		return tile.TileType is TileID.Ebonstone or TileID.CorruptGrass or TileID.CorruptPlants or TileID.CorruptThorns or TileID.Ebonsand or TileID.EbonstoneBrick or TileID.Ebonwood or TileID.CorruptIce or TileID.CorruptHardenedSand or TileID.CorruptSandstone or TileID.LesionBlock or TileID.CorruptVines or TileID.CorruptJungleGrass;
+	}
+
+	private static bool IsCrimsonTile(Tile tile)
+	{
+		if (!tile.HasTile)
+		{
+			return false;
+		}
+
+		return tile.TileType is TileID.Crimstone or TileID.CrimsonGrass or TileID.CrimsonPlants or TileID.CrimsonThorns or TileID.Crimsand or TileID.CrimstoneBrick or TileID.Shadewood or TileID.FleshIce or TileID.CrimsonHardenedSand or TileID.CrimsonSandstone or TileID.FleshBlock or TileID.CrimsonVines or TileID.CrimsonJungleGrass;
 	}
 
 	private readonly record struct FeatureFootprint(int Left, int Right, long AnchorX, int AnchorY);

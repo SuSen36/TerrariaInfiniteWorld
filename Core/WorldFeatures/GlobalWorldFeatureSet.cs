@@ -70,14 +70,46 @@ public sealed class GlobalWorldFeatureSet
 				continue;
 			}
 
-			int sourceWidth = checked((int)feature.SourceRange.Width);
-			long relativeX = globalX - feature.GlobalRange.LeftInclusive;
-			sourceX = checked((int)(feature.SourceRange.LeftInclusive + ChunkGeometry.FloorMod(relativeX, sourceWidth)));
+			sourceX = MapFeatureColumn(feature, globalX);
 			return true;
 		}
 
 		sourceX = 0;
 		return false;
+	}
+
+	private static int MapFeatureColumn(GlobalWorldFeature feature, long globalX)
+	{
+		if (feature.Kind == GlobalWorldFeatureKind.Ocean)
+		{
+			return MapOceanFeatureColumn(feature, globalX);
+		}
+
+		return MapRepeatingFeatureColumn(feature, globalX);
+	}
+
+	private static int MapOceanFeatureColumn(GlobalWorldFeature feature, long globalX)
+	{
+		if (feature.Side == GlobalWorldFeatureSide.Left)
+		{
+			long distanceFromEdge = Math.Abs(globalX - feature.SourceRange.LeftInclusive);
+			return checked((int)Math.Min(feature.SourceRange.RightInclusive, feature.SourceRange.LeftInclusive + distanceFromEdge));
+		}
+
+		if (feature.Side == GlobalWorldFeatureSide.Right)
+		{
+			long distanceFromEdge = Math.Abs(feature.SourceRange.RightInclusive - globalX);
+			return checked((int)Math.Max(feature.SourceRange.LeftInclusive, feature.SourceRange.RightInclusive - distanceFromEdge));
+		}
+
+		return MapRepeatingFeatureColumn(feature, globalX);
+	}
+
+	private static int MapRepeatingFeatureColumn(GlobalWorldFeature feature, long globalX)
+	{
+		int sourceWidth = checked((int)feature.SourceRange.Width);
+		long relativeX = globalX - feature.GlobalRange.LeftInclusive;
+		return checked((int)(feature.SourceRange.LeftInclusive + ChunkGeometry.FloorMod(relativeX, sourceWidth)));
 	}
 
 	public bool IsIsolatedSourceColumn(int sourceX)
@@ -140,6 +172,57 @@ public sealed class GlobalWorldFeatureSet
 		}
 
 		return true;
+	}
+
+	public bool ValidateVanillaFeatureLayout(int sourceWorldWidth)
+	{
+		return ValidateRequiredFirstViews(sourceWorldWidth) && ValidateSymmetricOceans(sourceWorldWidth);
+	}
+
+	private bool ValidateSymmetricOceans(int sourceWorldWidth)
+	{
+		return IsSymmetricOcean(FindFeature("terraria:ocean:left"), GlobalWorldFeatureSide.Left, sourceWorldWidth) &&
+			IsSymmetricOcean(FindFeature("terraria:ocean:right"), GlobalWorldFeatureSide.Right, sourceWorldWidth);
+	}
+
+	private GlobalWorldFeature? FindFeature(string id)
+	{
+		foreach (GlobalWorldFeature feature in _features)
+		{
+			if (feature.Id == id)
+			{
+				return feature;
+			}
+		}
+
+		return null;
+	}
+
+	private static bool IsSymmetricOcean(GlobalWorldFeature? feature, GlobalWorldFeatureSide side, int sourceWorldWidth)
+	{
+		if (feature == null || sourceWorldWidth <= 0 || feature.Kind != GlobalWorldFeatureKind.Ocean || feature.Side != side || !feature.IsSourceIsolated || feature.Status != GlobalWorldFeatureStatus.Generated)
+		{
+			return false;
+		}
+
+		long sourceWidth = feature.SourceRange.Width;
+		if (sourceWidth <= 0 || sourceWidth > sourceWorldWidth || feature.GlobalRange.Width != sourceWidth * 2L - 1L)
+		{
+			return false;
+		}
+
+		if (side == GlobalWorldFeatureSide.Left)
+		{
+			return feature.SourceRange.LeftInclusive == 0 &&
+				feature.SourceRange.RightInclusive == sourceWidth - 1L &&
+				feature.GlobalRange.LeftInclusive == -(sourceWidth - 1L) &&
+				feature.GlobalRange.RightInclusive == sourceWidth - 1L;
+		}
+
+		return feature.SourceRange.RightInclusive == sourceWorldWidth - 1L &&
+			feature.SourceRange.LeftInclusive == sourceWorldWidth - sourceWidth &&
+			feature.GlobalRange.LeftInclusive == feature.SourceRange.LeftInclusive &&
+			feature.GlobalRange.RightInclusive == sourceWorldWidth + sourceWidth - 2L;
 	}
 
 	private static bool IsFarSide(GlobalRange range, int sourceWorldWidth)
