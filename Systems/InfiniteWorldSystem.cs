@@ -22,6 +22,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;
 	private const int WindowSyncIntervalTicks = 300;
+	private const int DeferredInnoVaultWorldLoadMaxTicks = 1800;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DynamicWorldBoundaryController _boundaries;
@@ -40,7 +41,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private bool _lastSyncedRightEdgeGenerated;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
+	private int _deferredLoadedWorldChunkingTicks;
 	private long _lastSyncedOriginX;
+	private bool _deferredLoadedWorldChunking;
+	private bool _deferredInnoVaultTileProcessorReload;
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -119,7 +123,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_lastSyncedRightEdgeGenerated = false;
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
+		_deferredLoadedWorldChunkingTicks = 0;
 		_lastSyncedOriginX = 0L;
+		_deferredLoadedWorldChunking = false;
+		_deferredInnoVaultTileProcessorReload = false;
 		_boundaries.RestoreFinite();
 	}
 
@@ -131,6 +138,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PostWorldLoad()
 	{
 		EnsureRuntime();
+		if (TryDeferLoadedWorldChunkingForInnoVault())
+		{
+			return;
+		}
+
 		EnsureLoadedWorldIsChunked();
 	}
 
@@ -208,6 +220,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void OnWorldUnload()
 	{
+		_deferredLoadedWorldChunking = false;
+		_deferredInnoVaultTileProcessorReload = false;
+		_deferredLoadedWorldChunkingTicks = 0;
 		if (_store != null)
 		{
 			FlushActiveWindow();
@@ -229,6 +244,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PreUpdateWorld()
 	{
 		_boundaries.RestoreFinite();
+		if (Main.netMode != NetmodeID.MultiplayerClient && !TryCompleteDeferredLoadedWorldChunking())
+		{
+			return;
+		}
+
 		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
 	}
 
@@ -240,6 +260,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureRuntime();
+		if (!TryCompleteDeferredLoadedWorldChunking())
+		{
+			return;
+		}
+
 		EnsureDungeonOldManUsesFeatureAnchor();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -715,6 +740,118 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (resyncSections)
 		{
 			SyncPlayerSectionsAfterWindowChange();
+		}
+	}
+
+	private bool TryDeferLoadedWorldChunkingForInnoVault()
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient || !IsInnoVaultWorldLoadStillRunning())
+		{
+			return false;
+		}
+
+		_deferredLoadedWorldChunking = true;
+		_deferredInnoVaultTileProcessorReload = true;
+		_deferredLoadedWorldChunkingTicks = 0;
+		Mod.Logger.Info("Deferring infinite-world chunk restore until InnoVault finishes its world tile-processor load.");
+		return true;
+	}
+
+	private bool TryCompleteDeferredLoadedWorldChunking()
+	{
+		if (!_deferredLoadedWorldChunking)
+		{
+			return true;
+		}
+
+		bool innoVaultStillLoading = IsInnoVaultWorldLoadStillRunning();
+		if (innoVaultStillLoading && _deferredLoadedWorldChunkingTicks < DeferredInnoVaultWorldLoadMaxTicks)
+		{
+			_deferredLoadedWorldChunkingTicks++;
+			return false;
+		}
+
+		if (innoVaultStillLoading)
+		{
+			Mod.Logger.Warn("InnoVault world tile-processor load did not finish before the deferred chunk restore timeout; restoring the active window now.");
+		}
+
+		bool reloadInnoVaultTileProcessors = _deferredInnoVaultTileProcessorReload;
+		_deferredLoadedWorldChunking = false;
+		_deferredInnoVaultTileProcessorReload = false;
+		_deferredLoadedWorldChunkingTicks = 0;
+		EnsureLoadedWorldIsChunked();
+		if (reloadInnoVaultTileProcessors)
+		{
+			TryReloadInnoVaultTileProcessors();
+		}
+
+		return true;
+	}
+
+	private static bool IsInnoVaultWorldLoadStillRunning()
+	{
+		return TryGetInnoVaultLoadState(out bool loadenWorld, out bool loadenTP) && (!loadenWorld || !loadenTP);
+	}
+
+	private static bool TryGetInnoVaultLoadState(out bool loadenWorld, out bool loadenTP)
+	{
+		loadenWorld = true;
+		loadenTP = true;
+		if (!TryGetInnoVaultType("InnoVault.GameSystem.VaultSave", out Type? vaultSaveType) || !TryGetInnoVaultType("InnoVault.TileProcessors.TileProcessorLoader", out Type? tileProcessorLoaderType))
+		{
+			return false;
+		}
+
+		PropertyInfo? loadenWorldProperty = vaultSaveType.GetProperty("LoadenWorld", BindingFlags.Public | BindingFlags.Static);
+		PropertyInfo? loadenTPProperty = tileProcessorLoaderType.GetProperty("LoadenTP", BindingFlags.Public | BindingFlags.Static);
+		if (loadenWorldProperty?.GetValue(null) is not bool currentLoadenWorld || loadenTPProperty?.GetValue(null) is not bool currentLoadenTP)
+		{
+			return false;
+		}
+
+		loadenWorld = currentLoadenWorld;
+		loadenTP = currentLoadenTP;
+		return true;
+	}
+
+	private static bool TryGetInnoVaultType(string typeName, out Type? type)
+	{
+		type = null;
+		if (!ModLoader.TryGetMod("InnoVault", out Mod innoVault) || innoVault.Code == null)
+		{
+			return false;
+		}
+
+		type = innoVault.Code.GetType(typeName);
+		return type != null;
+	}
+
+	private void TryReloadInnoVaultTileProcessors()
+	{
+		if (!TryGetInnoVaultType("InnoVault.TileProcessors.TileProcessorLoader", out Type? tileProcessorLoaderType))
+		{
+			return;
+		}
+
+		MethodInfo? loadWorldTileProcessor = tileProcessorLoaderType.GetMethod("LoadWorldTileProcessor", BindingFlags.Public | BindingFlags.Static);
+		if (loadWorldTileProcessor == null)
+		{
+			return;
+		}
+
+		try
+		{
+			loadWorldTileProcessor.Invoke(null, null);
+			Mod.Logger.Info("Reloaded InnoVault tile processors after infinite-world chunk restore.");
+		}
+		catch (TargetInvocationException ex)
+		{
+			Mod.Logger.Warn($"Could not reload InnoVault tile processors after chunk restore: {ex.InnerException?.Message ?? ex.Message}");
+		}
+		catch (Exception ex)
+		{
+			Mod.Logger.Warn($"Could not reload InnoVault tile processors after chunk restore: {ex.Message}");
 		}
 	}
 
