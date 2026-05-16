@@ -962,7 +962,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 					Framing.WallFrame(localX, localY);
 				}
 
-				if (tile.HasTile && !Main.tileFrameImportant[tile.TileType])
+				if (tile.HasTile && tile.TileType < TileID.Count && !Main.tileFrameImportant[tile.TileType])
 				{
 					WorldUtils.TileFrame(localX, localY);
 				}
