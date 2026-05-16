@@ -777,7 +777,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static float GetNpcSpawnSlots(NPC npc)
 	{
 		float slots = npc.npcSlots;
-		if (Main.slimeRain && npc.type >= 0 && npc.type < Main.slimeRainNPC.Length && Main.slimeRainNPC[npc.type])
+		if (Main.slimeRain && npc.type >= NPCID.None && npc.type < Main.slimeRainNPC.Length && Main.slimeRainNPC[npc.type])
 		{
 			slots *= Main.slimeRainNPCSlots;
 		}
