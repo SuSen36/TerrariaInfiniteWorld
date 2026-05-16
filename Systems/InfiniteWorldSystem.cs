@@ -48,6 +48,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
 	private delegate void CheckModTileOrig(int i, int j, int type);
 	private delegate void CheckModTileHook(CheckModTileOrig orig, int i, int j, int type);
+	private delegate void TeleportationPotionOrig(Player self);
+	private delegate void TeleportationPotionHook(TeleportationPotionOrig orig, Player self);
+	private delegate void ShellphoneSpawnOrig(Player self);
+	private delegate void ShellphoneSpawnHook(ShellphoneSpawnOrig orig, Player self);
 
 	public InfiniteWorldSystem()
 	{
@@ -74,6 +78,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(checkModTile, new CheckModTileHook(CheckModTileDetour));
+		}
+
+		MethodInfo teleportationPotion = typeof(Player).GetMethod(nameof(Player.TeleportationPotion), BindingFlags.Public | BindingFlags.Instance);
+		if (teleportationPotion == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.TeleportationPotion; loaded-view teleport limiting is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(teleportationPotion, new TeleportationPotionHook(TeleportationPotionDetour));
+		}
+
+		MethodInfo shellphoneSpawn = typeof(Player).GetMethod(nameof(Player.Shellphone_Spawn), BindingFlags.Public | BindingFlags.Instance);
+		if (shellphoneSpawn == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.Shellphone_Spawn; infinite-world Shellphone spawn correction is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(shellphoneSpawn, new ShellphoneSpawnHook(ShellphoneSpawnDetour));
 		}
 	}
 
@@ -329,6 +353,198 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return true;
 	}
 
+	public bool TryTeleportationPotionWithinLoadedView(Player player)
+	{
+		if (!CanOverridePlayerTeleport(player))
+		{
+			return false;
+		}
+
+		int safePadding = Math.Max(100, _config.RecenterThresholdTiles + 16);
+		int startX = Math.Max(5, safePadding);
+		int endExclusive = Math.Min(_window!.Width - 5, _window.Width - safePadding);
+		if (endExclusive <= startX)
+		{
+			return false;
+		}
+
+		int rangeX = endExclusive - startX;
+		int rangeY = Math.Max(1, Main.UnderworldLayer - 100);
+		bool canSpawn = false;
+		Vector2 target = player.CheckForGoodTeleportationSpot(ref canSpawn, startX, rangeX, 100, rangeY, new Player.RandomTeleportationAttemptSettings
+		{
+			avoidLava = true,
+			avoidHurtTiles = true,
+			maximumFallDistanceFromOrignalPoint = 100,
+			attemptsBeforeGivingUp = 1000
+		});
+		TeleportPlayer(player, canSpawn ? target : player.position, TeleportationStyleID.TeleportationPotion, !canSpawn);
+		return true;
+	}
+
+	public bool TryShellphoneSpawnAtWorldSpawn(Player player)
+	{
+		if (!CanOverridePlayerTeleport(player))
+		{
+			return false;
+		}
+
+		long globalSpawnX = Main.spawnTileX;
+		if (!MoveWindowToLoadedTeleportView(globalSpawnX))
+		{
+			return false;
+		}
+
+		int localSpawnX = _window!.ToLocalX(globalSpawnX);
+		int floorY = FindWorldSpawnFloorY(localSpawnX, Main.spawnTileY);
+		if (Main.netMode != NetmodeID.MultiplayerClient && !IsWorldSpawnAreaClear(localSpawnX, floorY))
+		{
+			ForceClearSpawnArea(localSpawnX, floorY);
+		}
+
+		Vector2 target = new(localSpawnX * 16f + 8f - player.width / 2f, floorY * 16f - player.height);
+		TeleportPlayer(player, target, TeleportationStyleID.ShellphoneSpawn, failed: false);
+		return true;
+	}
+
+	private bool CanOverridePlayerTeleport(Player player)
+	{
+		return _initialized && _window != null && !Main.gameMenu && player.active && !player.dead;
+	}
+
+	private static void TeleportPlayer(Player player, Vector2 position, int style, bool failed)
+	{
+		player.Teleport(position, style);
+		player.velocity = Vector2.Zero;
+		if (Main.netMode == NetmodeID.Server)
+		{
+			RemoteClient.CheckSection(player.whoAmI, player.position);
+			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, position.X, position.Y, style, failed ? 1 : 0);
+		}
+	}
+
+	private bool MoveWindowToLoadedTeleportView(long globalTileX)
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return _window?.ContainsGlobal(globalTileX, 0) == true;
+		}
+
+		if (_window == null)
+		{
+			return false;
+		}
+
+		if (_window.ContainsGlobal(globalTileX, 0))
+		{
+			return true;
+		}
+
+		long oldOriginX = _window.OriginX;
+		long newOriginX = globalTileX - _window.Width / 2L;
+		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
+		FlushActiveWindow();
+		_window.MoveOrigin(newOriginX);
+		RestoreActiveWindow();
+		ShiftEntities((oldOriginX - newOriginX) * 16f);
+		RestorePlayerAnchors(playerAnchors);
+		SyncWindowStateIfNeeded(force: true);
+		return _window.ContainsGlobal(globalTileX, 0);
+	}
+
+	private static int FindWorldSpawnFloorY(int floorX, int floorY)
+	{
+		if (!IsWorldSpawnAreaClear(floorX, floorY))
+		{
+			for (int offsetY = 0; offsetY < 30; offsetY++)
+			{
+				if (IsWorldSpawnAreaClear(floorX, floorY - offsetY))
+				{
+					return floorY - offsetY;
+				}
+			}
+
+			return floorY;
+		}
+
+		return DescendFromDefaultSpawnSpace(floorX, floorY);
+	}
+
+	private static int DescendFromDefaultSpawnSpace(int x, int y)
+	{
+		for (int offsetY = 0; offsetY < 50; offsetY++)
+		{
+			for (int offsetX = -1; offsetX <= 1; offsetX++)
+			{
+				if (IsSolidSpawnTile(x + offsetX, y + offsetY))
+				{
+					return y + offsetY;
+				}
+			}
+		}
+
+		return y;
+	}
+
+	private static bool IsWorldSpawnAreaClear(int floorX, int floorY)
+	{
+		for (int x = floorX - 1; x < floorX + 2; x++)
+		{
+			for (int y = floorY - 3; y < floorY; y++)
+			{
+				if (!WorldGen.InWorld(x, y, 0))
+				{
+					return false;
+				}
+
+				Tile tile = Main.tile[x, y];
+				if ((tile.HasTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType]) || tile.LiquidAmount > 0)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	private static bool IsSolidSpawnTile(int x, int y)
+	{
+		if (!WorldGen.InWorld(x, y, 0))
+		{
+			return false;
+		}
+
+		Tile tile = Main.tile[x, y];
+		return tile.HasTile && (Main.tileSolid[tile.TileType] || !Main.tileSolidTop[tile.TileType]);
+	}
+
+	private static void ForceClearSpawnArea(int floorX, int floorY)
+	{
+		for (int x = floorX - 1; x < floorX + 2; x++)
+		{
+			for (int y = floorY - 3; y < floorY; y++)
+			{
+				if (!WorldGen.InWorld(x, y, 0))
+				{
+					continue;
+				}
+
+				Tile tile = Main.tile[x, y];
+				if (tile.HasTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType])
+				{
+					WorldGen.KillTile(x, y);
+				}
+
+				if (tile.LiquidAmount > 0)
+				{
+					tile.LiquidAmount = 0;
+					WorldGen.SquareTileFrame(x, y);
+				}
+			}
+		}
+	}
+
 	private static void GrowCactusDetour(GrowCactusOrig orig, int i, int j)
 	{
 		if (!IsSafeCactusGrowthLocation(i, j))
@@ -354,6 +570,22 @@ public sealed class InfiniteWorldSystem : ModSystem
 		finally
 		{
 			_modTileCheckDepth--;
+		}
+	}
+
+	private static void TeleportationPotionDetour(TeleportationPotionOrig orig, Player self)
+	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().TryTeleportationPotionWithinLoadedView(self))
+		{
+			orig(self);
+		}
+	}
+
+	private static void ShellphoneSpawnDetour(ShellphoneSpawnOrig orig, Player self)
+	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().TryShellphoneSpawnAtWorldSpawn(self))
+		{
+			orig(self);
 		}
 	}
 
