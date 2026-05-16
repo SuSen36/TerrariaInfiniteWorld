@@ -22,6 +22,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;
 	private const int WindowSyncIntervalTicks = 300;
+	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DynamicWorldBoundaryController _boundaries;
@@ -177,7 +178,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void NetSend(BinaryWriter writer)
 	{
 		EnsureRuntime();
-		if (Main.netMode != NetmodeID.MultiplayerClient)
+		if (!UsesRemoteWindowState)
 		{
 			RefreshDynamicBoundaryCoverage();
 		}
@@ -367,7 +368,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return true;
 		}
@@ -401,7 +402,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return true;
 		}
@@ -619,18 +620,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void RefreshDynamicBoundaryCoverage()
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return;
 		}
 
-		_leftEdgeGenerated = IsRecenterTargetWindowReady(-1);
-		_rightEdgeGenerated = IsRecenterTargetWindowReady(1);
-	}
-
-	private bool IsRecenterTargetWindowReady(int direction)
-	{
-		return TryEnsureRecenterTargetWindowReady(direction, generateMissing: false);
+		_leftEdgeGenerated = TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
+		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
 	}
 
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
@@ -640,7 +636,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (generateMissing && Main.netMode == NetmodeID.MultiplayerClient)
+		if (generateMissing && UsesRemoteWindowState)
 		{
 			return false;
 		}
@@ -703,7 +699,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (Main.netMode != NetmodeID.MultiplayerClient)
+		if (!UsesRemoteWindowState)
 		{
 			RefreshDynamicBoundaryCoverage();
 		}
@@ -715,7 +711,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
 		long previousOriginX = _window?.OriginX ?? state.OriginX;
-		bool shouldShiftClientEntities = Main.netMode == NetmodeID.MultiplayerClient
+		bool shouldShiftClientEntities = UsesRemoteWindowState
 			&& _initialized
 			&& _window != null
 			&& previousOriginX != state.OriginX;
@@ -1149,7 +1145,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool TryRecenterAroundPlayer(Player player)
 	{
-		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
 		{
 			return false;
 		}
@@ -1160,57 +1156,45 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		int playerTileX = (int)(player.Center.X / 16f);
-		int direction = 0;
-		if (playerTileX < _config.RecenterThresholdTiles)
-		{
-			direction = -1;
-		}
-		else if (playerTileX > _window.Width - _config.RecenterThresholdTiles)
-		{
-			direction = 1;
-		}
-
-		if (direction != 0 && TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
-		{
-			Recenter(direction);
-			return true;
-		}
-
-		return false;
+		return TryRecenterInDirection(GetRecenterDirection(playerTileX, playerTileX));
 	}
 
 	private bool TryRecenterAroundScreen()
 	{
-		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
 		{
 			return false;
 		}
 
-		// Terraria still clamps camera/player movement to the finite Main.leftWorld/rightWorld buffer; screen-based recentering keeps alternate views away from that vanilla boundary.
 		int screenLeftTile = (int)(Main.screenPosition.X / 16f);
 		int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
-		int direction = 0;
-		if (screenLeftTile < _config.RecenterThresholdTiles)
+		return TryRecenterInDirection(GetRecenterDirection(screenLeftTile, screenRightTile));
+	}
+
+	private int GetRecenterDirection(int leftTile, int rightTile)
+	{
+		if (leftTile < _config.RecenterThresholdTiles)
 		{
-			direction = -1;
-		}
-		else if (screenRightTile > _window.Width - _config.RecenterThresholdTiles)
-		{
-			direction = 1;
+			return -1;
 		}
 
-		if (direction != 0 && TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
+		return rightTile > _window!.Width - _config.RecenterThresholdTiles ? 1 : 0;
+	}
+
+	private bool TryRecenterInDirection(int direction)
+	{
+		if (direction == 0 || !TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
 		{
-			Recenter(direction);
-			return true;
+			return false;
 		}
 
-		return false;
+		Recenter(direction);
+		return true;
 	}
 
 	private void Recenter(int direction)
 	{
-		if (_window == null || Main.netMode == NetmodeID.MultiplayerClient)
+		if (_window == null || UsesRemoteWindowState)
 		{
 			return;
 		}
