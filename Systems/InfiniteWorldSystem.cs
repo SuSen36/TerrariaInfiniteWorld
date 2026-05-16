@@ -22,6 +22,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;
 	private const int WindowSyncIntervalTicks = 300;
+	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DynamicWorldBoundaryController _boundaries;
@@ -177,7 +178,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void NetSend(BinaryWriter writer)
 	{
 		EnsureRuntime();
-		if (Main.netMode != NetmodeID.MultiplayerClient)
+		if (!UsesRemoteWindowState)
 		{
 			RefreshDynamicBoundaryCoverage();
 		}
@@ -367,6 +368,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
+		if (UsesRemoteWindowState)
+		{
+			return true;
+		}
+
 		int safePadding = Math.Max(100, _config.RecenterThresholdTiles + 16);
 		int startX = Math.Max(5, safePadding);
 		int endExclusive = Math.Min(_window!.Width - 5, _window.Width - safePadding);
@@ -394,6 +400,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (!CanOverridePlayerTeleport(player))
 		{
 			return false;
+		}
+
+		if (UsesRemoteWindowState)
+		{
+			return true;
 		}
 
 		long globalSpawnX = Main.spawnTileX;
@@ -609,34 +620,74 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void RefreshDynamicBoundaryCoverage()
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return;
 		}
 
-		_leftEdgeGenerated = IsWindowEdgeGenerated(-1);
-		_rightEdgeGenerated = IsWindowEdgeGenerated(1);
+		_leftEdgeGenerated = TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
+		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
 	}
 
-	private bool IsWindowEdgeGenerated(int direction)
+	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
 	{
 		if (_window == null || _store == null)
 		{
 			return false;
 		}
 
-		long globalX = direction < 0 ? _window.OriginX : _window.RightExclusive - 1;
-		ChunkCoord top = _geometry.GetChunkCoord(globalX, 0);
-		ChunkCoord bottom = _geometry.GetChunkCoord(globalX, _window.Height - 1);
-		for (int y = top.Y; y <= bottom.Y; y++)
+		if (generateMissing && UsesRemoteWindowState)
 		{
-			if (!_store.Exists(new ChunkCoord(top.X, y)))
+			return false;
+		}
+
+		long originX = GetRecenterTargetOriginX(direction);
+		List<ChunkCoord> targetChunks = new(EnumerateWindowChunks(originX, _window.Width, _window.Height));
+		bool prepared = false;
+		foreach (ChunkCoord coord in targetChunks)
+		{
+			if (IsChunkGenerated(coord))
+			{
+				continue;
+			}
+
+			if (!generateMissing || _generator == null)
 			{
 				return false;
 			}
+
+			if (!prepared && _generator is IChunkGeneratorPreloader preloader)
+			{
+				preloader.Prepare(targetChunks, _geometry);
+				prepared = true;
+			}
+
+			ChunkData chunk = _generator.Generate(coord, _geometry);
+			if (!chunk.Generated)
+			{
+				return false;
+			}
+
+			SaveChunk(chunk);
 		}
 
 		return true;
+	}
+
+	private bool IsChunkGenerated(ChunkCoord coord)
+	{
+		return _store?.Load(coord)?.Generated == true;
+	}
+
+	private long GetRecenterTargetOriginX(int direction)
+	{
+		int normalizedDirection = direction < 0 ? -1 : 1;
+		return _window!.OriginX + normalizedDirection * (long)GetRecenterShiftTiles();
+	}
+
+	private int GetRecenterShiftTiles()
+	{
+		return Math.Min(_config.RecenterShiftTiles, _window!.Width / 3);
 	}
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
@@ -648,7 +699,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (Main.netMode != NetmodeID.MultiplayerClient)
+		if (!UsesRemoteWindowState)
 		{
 			RefreshDynamicBoundaryCoverage();
 		}
@@ -660,7 +711,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
 		long previousOriginX = _window?.OriginX ?? state.OriginX;
-		bool shouldShiftClientEntities = Main.netMode == NetmodeID.MultiplayerClient
+		bool shouldShiftClientEntities = UsesRemoteWindowState
 			&& _initialized
 			&& _window != null
 			&& previousOriginX != state.OriginX;
@@ -935,7 +986,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		if (player.ZoneCorrupt)
 		{
-			return SceneMetrics.BloodTileCount <= SceneMetrics.EvilTileCount ? SurfaceBackgroundID.Corruption : SurfaceBackgroundID.Crimson;
+			return Main.SceneMetrics.BloodTileCount <= Main.SceneMetrics.EvilTileCount ? SurfaceBackgroundID.Corruption : SurfaceBackgroundID.Crimson;
 		}
 
 		if (player.ZoneCrimson)
@@ -943,7 +994,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return SurfaceBackgroundID.Crimson;
 		}
 
-		return SceneMetrics.HoneyBlockCount <= 400 ? SurfaceBackgroundID.Ocean : SurfaceBackgroundID.Jungle;
+		return Main.SceneMetrics.HoneyBlockCount <= 400 ? SurfaceBackgroundID.Ocean : SurfaceBackgroundID.Jungle;
 	}
 
 	private static bool IsForestSurfaceBackgroundStyle(int style)
@@ -1094,7 +1145,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool TryRecenterAroundPlayer(Player player)
 	{
-		if (_window == null || Main.gameMenu)
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
 		{
 			return false;
 		}
@@ -1105,64 +1156,52 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		int playerTileX = (int)(player.Center.X / 16f);
-		int direction = 0;
-		if (playerTileX < _config.RecenterThresholdTiles)
-		{
-			direction = -1;
-		}
-		else if (playerTileX > _window.Width - _config.RecenterThresholdTiles)
-		{
-			direction = 1;
-		}
-
-		if (direction != 0)
-		{
-			Recenter(direction);
-			return true;
-		}
-
-		return false;
+		return TryRecenterInDirection(GetRecenterDirection(playerTileX, playerTileX));
 	}
 
 	private bool TryRecenterAroundScreen()
 	{
-		if (_window == null || Main.gameMenu)
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
 		{
 			return false;
 		}
 
-		// Terraria still clamps camera/player movement to the finite Main.leftWorld/rightWorld buffer; screen-based recentering keeps alternate views away from that vanilla boundary.
 		int screenLeftTile = (int)(Main.screenPosition.X / 16f);
 		int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
-		int direction = 0;
-		if (screenLeftTile < _config.RecenterThresholdTiles)
+		return TryRecenterInDirection(GetRecenterDirection(screenLeftTile, screenRightTile));
+	}
+
+	private int GetRecenterDirection(int leftTile, int rightTile)
+	{
+		if (leftTile < _config.RecenterThresholdTiles)
 		{
-			direction = -1;
-		}
-		else if (screenRightTile > _window.Width - _config.RecenterThresholdTiles)
-		{
-			direction = 1;
+			return -1;
 		}
 
-		if (direction != 0)
+		return rightTile > _window!.Width - _config.RecenterThresholdTiles ? 1 : 0;
+	}
+
+	private bool TryRecenterInDirection(int direction)
+	{
+		if (direction == 0 || !TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
 		{
-			Recenter(direction);
-			return true;
+			return false;
 		}
 
-		return false;
+		Recenter(direction);
+		return true;
 	}
 
 	private void Recenter(int direction)
 	{
-		if (_window == null)
+		if (_window == null || UsesRemoteWindowState)
 		{
 			return;
 		}
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
 		FlushActiveWindow();
-		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
+		int shiftTiles = GetRecenterShiftTiles();
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
@@ -1305,8 +1344,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 			yield break;
 		}
 
-		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.OriginX, 0);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.RightExclusive - 1, _window.Height - 1);
+		foreach (ChunkCoord coord in EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height))
+		{
+			yield return coord;
+		}
+	}
+
+	private IEnumerable<ChunkCoord> EnumerateWindowChunks(long originX, int width, int height)
+	{
+		ChunkCoord topLeft = _geometry.GetChunkCoord(originX, 0);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(originX + width - 1L, height - 1);
 		for (long x = topLeft.X; x <= bottomRight.X; x++)
 		{
 			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
