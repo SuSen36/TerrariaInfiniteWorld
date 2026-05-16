@@ -30,6 +30,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
+	private FileChunkStore? _templateStore;
 	private IChunkGenerator? _generator;
 	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
@@ -107,6 +108,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window = null;
 		_store = null;
+		_templateStore = null;
 		_generator = null;
 		_globalWorldFeatures = null;
 		_evilProvider = null;
@@ -900,6 +902,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (!_initialized)
 		{
 			EnsureGlobalWorldFeatures();
+			SeedTemplateChunksFromActiveWindow();
 			_initialized = true;
 			FlushActiveWindow();
 			RefreshDynamicBoundaryCoverage();
@@ -923,10 +926,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_store ??= new FileChunkStore(GetChunkStorePath());
+		_templateStore ??= new FileChunkStore(GetTemplateChunkStorePath());
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
 		_generator ??= new VanillaSegmentChunkGenerator(
-			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
+			new OriginalWorldSegmentProvider(_templateStore, _store, _geometry, Main.maxTilesX, worldSeed),
 			_evilProvider,
 			new VanillaOreVariantRandomizer(worldSeed),
 			_geometry,
@@ -1413,6 +1417,22 @@ public sealed class InfiniteWorldSystem : ModSystem
 		RefreshDynamicBoundaryCoverage();
 	}
 
+	private void SeedTemplateChunksFromActiveWindow()
+	{
+		if (_window == null || _templateStore == null)
+		{
+			return;
+		}
+
+		foreach (ChunkCoord coord in EnumerateActiveChunks())
+		{
+			if (!_templateStore.Exists(coord))
+			{
+				_templateStore.Save(CaptureChunk(coord));
+			}
+		}
+	}
+
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
 		if (_window == null || _store == null || _generator == null)
@@ -1652,6 +1672,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
+			if (!ShouldCarryNpcAcrossWindow(npc))
+			{
+				npc.active = false;
+				continue;
+			}
+
 			npc.position += offset;
 			npc.oldPosition += offset;
 		}
@@ -1678,6 +1704,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		Main.screenPosition += offset;
+	}
+
+	private static bool ShouldCarryNpcAcrossWindow(NPC npc)
+	{
+		return npc.boss || NPCLoader.SavesAndLoads(npc);
 	}
 
 	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
@@ -1714,6 +1745,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			player.fallStart = (int)(player.position.Y / 16f);
 			player.fallStart2 = player.fallStart;
 		}
+	}
+
+	private static string GetTemplateChunkStorePath()
+	{
+		return Path.Combine(GetChunkStorePath(), "templates");
 	}
 
 	private static string GetChunkStorePath()

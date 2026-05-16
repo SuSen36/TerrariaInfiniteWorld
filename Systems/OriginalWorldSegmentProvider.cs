@@ -9,11 +9,17 @@ namespace TerrariaInfiniteWorld.Systems;
 public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 {
 	private readonly IChunkStore _store;
+	private readonly IChunkStore? _fallbackStore;
 	private readonly int _worldSeed;
 	private readonly int _sourceChunkCount;
 	private readonly HashSet<long> _preparedSegments = new();
 
 	public OriginalWorldSegmentProvider(IChunkStore store, ChunkGeometry geometry, int sourceWorldWidth, int worldSeed)
+		: this(store, null, geometry, sourceWorldWidth, worldSeed)
+	{
+	}
+
+	public OriginalWorldSegmentProvider(IChunkStore store, IChunkStore? fallbackStore, ChunkGeometry geometry, int sourceWorldWidth, int worldSeed)
 	{
 		if (sourceWorldWidth <= 0)
 		{
@@ -21,6 +27,7 @@ public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 		}
 
 		_store = store;
+		_fallbackStore = fallbackStore;
 		_worldSeed = worldSeed;
 		_sourceChunkCount = ChunkGeometry.FloorDiv(sourceWorldWidth - 1, geometry.Width) + 1;
 	}
@@ -55,6 +62,19 @@ public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 		}
 
 		int sourceChunkX = ChunkGeometry.FloorMod(sourceCoord.X, _sourceChunkCount);
-		return _store.Load(new ChunkCoord(sourceChunkX, sourceCoord.Y));
+		ChunkCoord templateCoord = new(sourceChunkX, sourceCoord.Y);
+		ChunkData? template = _store.Load(templateCoord);
+		if (template != null || _fallbackStore == null)
+		{
+			return template;
+		}
+
+		template = _fallbackStore.Load(templateCoord)?.CloneClean();
+		if (template != null)
+		{
+			_store.Save(template);
+		}
+
+		return template;
 	}
 }

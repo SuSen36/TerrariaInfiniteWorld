@@ -862,24 +862,20 @@ internal static class VanillaPersistenceAdapter
 
 	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
 	{
-		if (Main.Map == null || chunk.MapTiles.Count == 0)
+		if (Main.Map == null ||
+			!TryGetChunkLocalMapBounds(chunk, geometry, window, chunkLeft, chunkRight, out int left, out int right, out int top, out int bottom))
 		{
 			return;
 		}
 
-		foreach (StoredMapTile storedMapTile in chunk.MapTiles)
+		for (int x = left; x <= right; x++)
 		{
-			if (storedMapTile.GlobalX < chunkLeft ||
-				storedMapTile.GlobalX > chunkRight ||
-				!window.ContainsGlobal(storedMapTile.GlobalX, storedMapTile.Y))
+			for (int y = top; y <= bottom; y++)
 			{
-				continue;
+				MapTile mapTile = Main.Map[x, y];
+				mapTile.Clear();
+				Main.Map.SetTile(x, y, ref mapTile);
 			}
-
-			int localX = window.ToLocalX(storedMapTile.GlobalX);
-			MapTile mapTile = Main.Map[localX, storedMapTile.Y];
-			mapTile.Clear();
-			Main.Map.SetTile(localX, storedMapTile.Y, ref mapTile);
 		}
 	}
 
