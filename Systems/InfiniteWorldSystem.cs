@@ -30,7 +30,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
-	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
 	private bool _initialized;
@@ -108,7 +107,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = null;
 		_store = null;
 		_generator = null;
-		_redirectedWorldgen = null;
 		_globalWorldFeatures = null;
 		_evilProvider = null;
 		_segmentSettings = null;
@@ -771,7 +769,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
 		_generator ??= new VanillaSegmentChunkGenerator(
@@ -859,6 +856,134 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static InfiniteWorldModConfig GetStructureConfig()
 	{
 		return ModContent.GetInstance<InfiniteWorldModConfig>();
+	}
+
+	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
+	{
+		style = currentStyle;
+		if (!CanChooseWindowBackground() || currentStyle > SurfaceBackgroundID.Empty)
+		{
+			return false;
+		}
+
+		int sourceX = GetScreenCenterBackgroundSourceX();
+		int sourceY = (int)((Main.screenPosition.Y + Main.screenHeight / 2f) / 16f);
+		if (WorldGen.oceanDepths(sourceX, sourceY))
+		{
+			style = GetOceanSurfaceBackgroundStyle();
+			return true;
+		}
+
+		if (IsForestSurfaceBackgroundStyle(currentStyle))
+		{
+			style = GetForestSurfaceBackgroundStyle(sourceX);
+			return true;
+		}
+
+		return false;
+	}
+
+	public bool TryChooseUndergroundBackgroundStyle(int currentStyle, out int style)
+	{
+		style = currentStyle;
+		if (!CanChooseWindowBackground() || currentStyle >= UndergroundBackgroundStylesLoader.VanillaUndergroundBackgroundStylesCount)
+		{
+			return false;
+		}
+
+		int sourceX = GetScreenCenterBackgroundSourceX();
+		int sourceY = (int)((Main.screenPosition.Y + Main.screenHeight / 2f) / 16f);
+		if (WorldGen.oceanDepths(sourceX, sourceY))
+		{
+			style = Main.LocalPlayer.ZoneCorrupt ? 19 : Main.LocalPlayer.ZoneCrimson ? 21 : Main.LocalPlayer.ZoneHallow ? 20 : 18;
+			return true;
+		}
+
+		if (currentStyle >= 3 && currentStyle <= 6)
+		{
+			style = GetCaveBackgroundStyle(sourceX);
+			return true;
+		}
+
+		return false;
+	}
+
+	private bool CanChooseWindowBackground()
+	{
+		return _window != null && _segmentSettings != null && !Main.dedServ && !Main.gameMenu;
+	}
+
+	private int GetScreenCenterBackgroundSourceX()
+	{
+		long globalX = _window!.OriginX + (long)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f);
+		if (_globalWorldFeatures?.TryMapFeatureColumn(globalX, _segmentSettings!.WorldWidth, _segmentSettings.OverlapWidth, _segmentSettings.CoreWidth, out int featureSourceX) == true)
+		{
+			return Math.Clamp(featureSourceX, 0, Main.maxTilesX - 1);
+		}
+
+		VanillaSegmentColumn source = new VanillaSegmentLayout(_segmentSettings!).MapGlobalX(globalX);
+		return Math.Clamp(source.SourceX, 0, Main.maxTilesX - 1);
+	}
+
+	private static int GetOceanSurfaceBackgroundStyle()
+	{
+		Player player = Main.LocalPlayer;
+		if (player.ZoneHallow)
+		{
+			return SurfaceBackgroundID.Hallow;
+		}
+
+		if (player.ZoneCorrupt)
+		{
+			return SceneMetrics.BloodTileCount <= SceneMetrics.EvilTileCount ? SurfaceBackgroundID.Corruption : SurfaceBackgroundID.Crimson;
+		}
+
+		if (player.ZoneCrimson)
+		{
+			return SurfaceBackgroundID.Crimson;
+		}
+
+		return SceneMetrics.HoneyBlockCount <= 400 ? SurfaceBackgroundID.Ocean : SurfaceBackgroundID.Jungle;
+	}
+
+	private static bool IsForestSurfaceBackgroundStyle(int style)
+	{
+		return style == SurfaceBackgroundID.Forest1 || style == SurfaceBackgroundID.Forest2 || style == SurfaceBackgroundID.Forest3 || style == SurfaceBackgroundID.Forest4;
+	}
+
+	private static int GetForestSurfaceBackgroundStyle(int sourceX)
+	{
+		if (sourceX < Main.treeX[0])
+		{
+			return SurfaceBackgroundID.Forest1;
+		}
+
+		if (WorldGen.treeBG1 != WorldGen.treeBG2 && sourceX < Main.treeX[1])
+		{
+			return SurfaceBackgroundID.Forest2;
+		}
+
+		if (WorldGen.treeBG1 != WorldGen.treeBG3 && sourceX < Main.treeX[2])
+		{
+			return SurfaceBackgroundID.Forest3;
+		}
+
+		return WorldGen.treeBG1 != WorldGen.treeBG4 ? SurfaceBackgroundID.Forest4 : SurfaceBackgroundID.Forest1;
+	}
+
+	private static int GetCaveBackgroundStyle(int sourceX)
+	{
+		if (sourceX <= Main.caveBackX[0])
+		{
+			return Main.caveBackStyle[0] + 3;
+		}
+
+		if (sourceX <= Main.caveBackX[1])
+		{
+			return Main.caveBackStyle[1] + 3;
+		}
+
+		return sourceX > Main.caveBackX[2] ? Main.caveBackStyle[3] + 3 : Main.caveBackStyle[2] + 3;
 	}
 
 	private void EnsureDungeonOldManUsesFeatureAnchor()
@@ -1039,7 +1164,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		FlushActiveWindow();
 		int shiftTiles = Math.Min(_config.RecenterShiftTiles, _window.Width / 3);
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
-		TryGenerateExposedRange(_window.OriginX, newOriginX);
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities(-direction * shiftTiles * 16f);
@@ -1068,7 +1192,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long newOriginX = globalTileX - _window.Width / 2L;
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
 		FlushActiveWindow();
-		TryGenerateExposedRange(oldOriginX, newOriginX);
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
@@ -1095,71 +1218,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 			RemoteClient.CheckSection(i, player.position, fluff: 2);
 			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
-		}
-	}
-
-	private void TryGenerateExposedRange(long oldOriginX, long newOriginX)
-	{
-		if (_window == null || _store == null || _redirectedWorldgen == null || _evilProvider == null || _segmentSettings == null || oldOriginX == newOriginX)
-		{
-			return;
-		}
-
-		long left;
-		long right;
-		if (newOriginX > oldOriginX)
-		{
-			left = oldOriginX + _window.Width;
-			right = newOriginX + _window.Width - 1;
-		}
-		else
-		{
-			left = newOriginX;
-			right = oldOriginX - 1;
-		}
-
-		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		GlobalRange exposedRange = new(left, right);
-		foreach (RedirectedSegmentRange segmentRange in EnumerateRedirectedSegmentRanges(exposedRange))
-		{
-			VanillaSegmentEvil targetEvil = _evilProvider.GetSegmentEvil(segmentRange.SegmentIndex);
-			RedirectedWorldgenContext context = new(newOriginX, _window.Width, _window.Height, segmentRange.Range, _segmentSettings.OverlapWidth, worldSeed, segmentRange.SegmentIndex, targetEvil);
-			if (_redirectedWorldgen.TryGenerate(context))
-			{
-				SaveRedirectedGeneratedChunks(context);
-			}
-		}
-	}
-
-	private IEnumerable<RedirectedSegmentRange> EnumerateRedirectedSegmentRanges(GlobalRange range)
-	{
-		int coreWidth = _segmentSettings!.CoreWidth;
-		long firstSegment = ChunkGeometry.FloorDiv(range.LeftInclusive, coreWidth);
-		long lastSegment = ChunkGeometry.FloorDiv(range.RightInclusive, coreWidth);
-		for (long segmentIndex = firstSegment; segmentIndex <= lastSegment; segmentIndex++)
-		{
-			long segmentLeft = segmentIndex * (long)coreWidth;
-			long segmentRight = segmentLeft + coreWidth - 1L;
-			long left = Math.Max(range.LeftInclusive, segmentLeft);
-			long right = Math.Min(range.RightInclusive, segmentRight);
-			if (left <= right)
-			{
-				yield return new RedirectedSegmentRange(segmentIndex, new GlobalRange(left, right));
-			}
-		}
-	}
-
-	private void SaveRedirectedGeneratedChunks(RedirectedWorldgenContext context)
-	{
-		ChunkCoord topLeft = _geometry.GetChunkCoord(context.GenerationRange.LeftInclusive, 0);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(context.GenerationRange.RightInclusive, context.WorldHeight - 1);
-		for (long x = topLeft.X; x <= bottomRight.X; x++)
-		{
-			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
-			{
-				ChunkCoord coord = new(x, y);
-				SaveChunk(CaptureChunk(coord, context.WindowOriginX, context.GenerationRange));
-			}
 		}
 	}
 
@@ -1447,8 +1505,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		Main.screenPosition += offset;
 	}
-
-	private readonly record struct RedirectedSegmentRange(long SegmentIndex, GlobalRange Range);
 
 	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
 
