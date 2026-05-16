@@ -600,10 +600,9 @@ internal static class VanillaPersistenceAdapter
 	private static TagCompound SaveCurrentModTile(Tile tile)
 	{
 		TagCompound tag = new();
-		if (IsModTile(tile))
+		if (TryGetModTile(tile, out ModTile modTile))
 		{
-			ModTile modTile = ModContent.GetModTile(tile.TileType);
-			bool frameImportant = Main.tileFrameImportant[tile.TileType];
+			bool frameImportant = IsTileSetEnabled(Main.tileFrameImportant, tile.TileType);
 			tag["tile"] = new TagCompound
 			{
 				["mod"] = modTile.Mod.Name,
@@ -622,9 +621,8 @@ internal static class VanillaPersistenceAdapter
 			}
 		}
 
-		if (IsModWall(tile))
+		if (TryGetModWall(tile, out ModWall modWall))
 		{
-			ModWall modWall = ModContent.GetModWall(tile.WallType);
 			tag["wall"] = new TagCompound
 			{
 				["mod"] = modWall.Mod.Name,
@@ -1518,30 +1516,27 @@ internal static class VanillaPersistenceAdapter
 
 	private static string GetUnloadedTilePlaceholderFullName(ushort type)
 	{
-		if (TileID.Sets.BasicChest[type])
+		if (IsTileSetEnabled(TileID.Sets.BasicChest, type))
 		{
 			return ModContent.GetInstance<UnloadedChest>().FullName;
 		}
 
-		if (TileID.Sets.BasicDresser[type])
+		if (IsTileSetEnabled(TileID.Sets.BasicDresser, type))
 		{
 			return ModContent.GetInstance<UnloadedDresser>().FullName;
 		}
 
-		if (TileID.Sets.RoomNeeds.CountsAsChair[type] != 0 ||
-			TileID.Sets.RoomNeeds.CountsAsDoor[type] != 0 ||
-			TileID.Sets.RoomNeeds.CountsAsTable[type] != 0 ||
-			TileID.Sets.RoomNeeds.CountsAsTorch[type] != 0)
+		if (IsRoomNeedTile(type))
 		{
 			return ModContent.GetInstance<UnloadedSupremeFurniture>().FullName;
 		}
 
-		if (Main.tileSolidTop[type])
+		if (IsTileSetEnabled(Main.tileSolidTop, type))
 		{
 			return ModContent.GetInstance<UnloadedSemiSolidTile>().FullName;
 		}
 
-		if (!Main.tileSolid[type])
+		if (!IsTileSetEnabled(Main.tileSolid, type))
 		{
 			return ModContent.GetInstance<UnloadedNonSolidTile>().FullName;
 		}
@@ -1614,13 +1609,63 @@ internal static class VanillaPersistenceAdapter
 		};
 	}
 
+	private static bool IsRoomNeedTile(ushort type)
+	{
+		return ContainsTileId(TileID.Sets.RoomNeeds.CountsAsChair, type) ||
+			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsDoor, type) ||
+			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsTable, type) ||
+			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsTorch, type);
+	}
+
+	private static bool ContainsTileId(IReadOnlyList<int> types, ushort type)
+	{
+		for (int i = 0; i < types.Count; i++)
+		{
+			if (types[i] == type)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool IsTileSetEnabled(IReadOnlyList<bool> values, ushort type)
+	{
+		return type < values.Count && values[type];
+	}
+
 	private static bool IsModTile(Tile tile)
 	{
-		return tile.HasTile && tile.TileType >= TileID.Count;
+		return TryGetModTile(tile, out _);
 	}
 
 	private static bool IsModWall(Tile tile)
 	{
-		return tile.WallType >= WallID.Count;
+		return TryGetModWall(tile, out _);
+	}
+
+	private static bool TryGetModTile(Tile tile, out ModTile modTile)
+	{
+		modTile = null;
+		if (!tile.HasTile || tile.TileType < TileID.Count)
+		{
+			return false;
+		}
+
+		modTile = TileLoader.GetTile(tile.TileType);
+		return modTile != null;
+	}
+
+	private static bool TryGetModWall(Tile tile, out ModWall modWall)
+	{
+		modWall = null;
+		if (tile.WallType < WallID.Count)
+		{
+			return false;
+		}
+
+		modWall = WallLoader.GetWall(tile.WallType);
+		return modWall != null;
 	}
 }
