@@ -69,10 +69,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void OnWorldLoad()
 	{
 		EnsureRuntime();
-		if (_initialized && Main.netMode != NetmodeID.MultiplayerClient)
-		{
-			RestoreActiveWindow();
-		}
+	}
+
+	public override void PostWorldLoad()
+	{
+		EnsureRuntime();
+		EnsureLoadedWorldIsChunked();
 	}
 
 	public override void PostWorldGen()
@@ -95,10 +97,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
-		if (_initialized && Main.netMode != NetmodeID.MultiplayerClient)
-		{
-			RestoreActiveWindow();
-		}
 	}
 
 	public override void SaveWorldData(TagCompound tag)
@@ -167,7 +165,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 		else if (!Main.dedServ)
 		{
-			TryRecenterAroundPlayer(Main.LocalPlayer);
+			if (!TryRecenterAroundPlayer(Main.LocalPlayer))
+			{
+				TryRecenterAroundScreen();
+			}
+
 			MarkActivePlayerAreaDirty(Main.LocalPlayer);
 		}
 
@@ -332,6 +334,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private void EnsureLoadedWorldIsChunked()
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		// PostWorldLoad runs after tModLoader has loaded tiles and mod data; seed sidecar chunks before restore so missing templates are not treated as empty generated terrain.
+		if (!_initialized)
+		{
+			_initialized = true;
+			FlushActiveWindow();
+			_lastSyncedOriginX = _window?.OriginX ?? 0L;
+			return;
+		}
+
+		FlushActiveWindow();
+		RestoreActiveWindow();
+	}
+
 	private void EnsureRuntime()
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
@@ -389,6 +411,35 @@ public sealed class InfiniteWorldSystem : ModSystem
 			direction = -1;
 		}
 		else if (playerTileX > _window.Width - _config.RecenterThresholdTiles)
+		{
+			direction = 1;
+		}
+
+		if (direction != 0)
+		{
+			Recenter(direction);
+			return true;
+		}
+
+		return false;
+	}
+
+	private bool TryRecenterAroundScreen()
+	{
+		if (_window == null || Main.gameMenu)
+		{
+			return false;
+		}
+
+		// Terraria still clamps camera/player movement to the finite Main.leftWorld/rightWorld buffer; screen-based recentering keeps alternate views away from that vanilla boundary.
+		int screenLeftTile = (int)(Main.screenPosition.X / 16f);
+		int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
+		int direction = 0;
+		if (screenLeftTile < _config.RecenterThresholdTiles)
+		{
+			direction = -1;
+		}
+		else if (screenRightTile > _window.Width - _config.RecenterThresholdTiles)
 		{
 			direction = 1;
 		}
