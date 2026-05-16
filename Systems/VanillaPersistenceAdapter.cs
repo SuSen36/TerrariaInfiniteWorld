@@ -1101,6 +1101,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			LoadNpcGlobals(npc, tag.GetList<TagCompound>("globalData"));
+			InfiniteWorldSystem.AssignNpcCurrentView(npc);
 		}
 	}
 

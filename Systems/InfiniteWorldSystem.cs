@@ -22,6 +22,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;
 	private const int WindowSyncIntervalTicks = 300;
+	private const long UnassignedNpcSpawnLimitView = long.MinValue;
+	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();
 	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
@@ -55,6 +57,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void TeleportationPotionHook(TeleportationPotionOrig orig, Player self);
 	private delegate void ShellphoneSpawnOrig(Player self);
 	private delegate void ShellphoneSpawnHook(ShellphoneSpawnOrig orig, Player self);
+	private delegate void SpawnNPCOrig();
+	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
 
 	public InfiniteWorldSystem()
 	{
@@ -102,6 +106,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			MonoModHooks.Add(shellphoneSpawn, new ShellphoneSpawnHook(ShellphoneSpawnDetour));
 		}
+
+		MethodInfo spawnNPC = typeof(NPC).GetMethod(nameof(NPC.SpawnNPC), BindingFlags.Public | BindingFlags.Static);
+		if (spawnNPC == null)
+		{
+			Mod.Logger.Warn("Could not hook NPC.SpawnNPC; per-view NPC spawn limits are disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(spawnNPC, new SpawnNPCHook(SpawnNPCDetour));
+		}
 	}
 
 	public override void ClearWorld()
@@ -110,6 +124,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store = null;
 		_templateStore = null;
 		_generator = null;
+		ResetNpcSpawnLimitViews();
 		_globalWorldFeatures = null;
 		_evilProvider = null;
 		_segmentSettings = null;
@@ -648,6 +663,222 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private static void SpawnNPCDetour(SpawnNPCOrig orig)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.TryApplyPerViewNearbyNpcCounts(out float[] originalNearbyNpcCounts, out bool[] activeBeforeSpawn))
+		{
+			orig();
+			return;
+		}
+
+		try
+		{
+			orig();
+		}
+		finally
+		{
+			system.AssignNewNpcSpawnLimitViews(activeBeforeSpawn);
+			RestoreNearbyNpcCounts(originalNearbyNpcCounts);
+		}
+	}
+
+	private bool TryApplyPerViewNearbyNpcCounts(out float[] originalNearbyNpcCounts, out bool[] activeBeforeSpawn)
+	{
+		originalNearbyNpcCounts = Array.Empty<float>();
+		activeBeforeSpawn = Array.Empty<bool>();
+		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return false;
+		}
+
+		EnsureNpcSpawnLimitViews();
+		ClearInactiveNpcSpawnLimitViews();
+		originalNearbyNpcCounts = new float[Main.maxPlayers];
+		activeBeforeSpawn = CaptureActiveNpcSlots();
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (player == null)
+			{
+				continue;
+			}
+
+			originalNearbyNpcCounts[i] = player.nearbyActiveNPCs;
+			if (player.active && !player.dead)
+			{
+				player.nearbyActiveNPCs = CountNearbyNpcsInCurrentSpawnLimitView(player);
+			}
+		}
+
+		return true;
+	}
+
+	private static void RestoreNearbyNpcCounts(float[] originalNearbyNpcCounts)
+	{
+		for (int i = 0; i < originalNearbyNpcCounts.Length && i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (player != null)
+			{
+				player.nearbyActiveNPCs = originalNearbyNpcCounts[i];
+			}
+		}
+	}
+
+	private static bool[] CaptureActiveNpcSlots()
+	{
+		bool[] activeSlots = new bool[Main.npc.Length];
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			activeSlots[i] = npc != null && npc.active;
+		}
+
+		return activeSlots;
+	}
+
+	private float CountNearbyNpcsInCurrentSpawnLimitView(Player player)
+	{
+		Rectangle activeRange = GetNpcActiveRange(player);
+		float nearbyNpcSlots = 0f;
+		for (int i = 0; i < Main.npc.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!CountsTowardSpawnLimit(npc) || !IsNpcInCurrentSpawnLimitView(i) || !activeRange.Intersects(npc.Hitbox))
+			{
+				continue;
+			}
+
+			nearbyNpcSlots += GetNpcSpawnSlots(npc);
+		}
+
+		return nearbyNpcSlots;
+	}
+
+	private static Rectangle GetNpcActiveRange(Player player)
+	{
+		int activeRangeX = (int)(NPC.sWidth * 2.1);
+		int activeRangeY = (int)(NPC.sHeight * 2.1);
+		return new Rectangle((int)(player.Center.X - activeRangeX), (int)(player.Center.Y - activeRangeY), activeRangeX * 2, activeRangeY * 2);
+	}
+
+	private static bool CountsTowardSpawnLimit(NPC npc)
+	{
+		return npc != null && npc.active && !npc.townNPC && npc.type != NPCID.BoundGoblin && npc.type != NPCID.BoundWizard && npc.type != NPCID.BoundMechanic && npc.releaseOwner == byte.MaxValue && npc.lifeMax > 0;
+	}
+
+	private bool IsNpcInCurrentSpawnLimitView(int npcIndex)
+	{
+		long originX = npcIndex >= 0 && npcIndex < _npcSpawnLimitViewOrigins.Length ? _npcSpawnLimitViewOrigins[npcIndex] : UnassignedNpcSpawnLimitView;
+		return originX == UnassignedNpcSpawnLimitView || (_window != null && originX == _window.OriginX);
+	}
+
+	private static float GetNpcSpawnSlots(NPC npc)
+	{
+		float slots = npc.npcSlots;
+		if (Main.slimeRain && npc.type >= 0 && npc.type < Main.slimeRainNPC.Length && Main.slimeRainNPC[npc.type])
+		{
+			slots *= Main.slimeRainNPCSlots;
+		}
+
+		return slots;
+	}
+
+	private void AssignNewNpcSpawnLimitViews(bool[] activeBeforeSpawn)
+	{
+		if (!TryGetWindowOrigin(out long originX))
+		{
+			return;
+		}
+
+		EnsureNpcSpawnLimitViews();
+		for (int i = 0; i < Main.npc.Length && i < activeBeforeSpawn.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (npc != null && npc.active && !activeBeforeSpawn[i])
+			{
+				_npcSpawnLimitViewOrigins[i] = originX;
+			}
+		}
+	}
+
+	private void AssignUntrackedNpcSpawnLimitViews()
+	{
+		if (!TryGetWindowOrigin(out long originX))
+		{
+			return;
+		}
+
+		EnsureNpcSpawnLimitViews();
+		for (int i = 0; i < Main.npc.Length && i < _npcSpawnLimitViewOrigins.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (npc == null || !npc.active || _npcSpawnLimitViewOrigins[i] != UnassignedNpcSpawnLimitView)
+			{
+				continue;
+			}
+
+			int tileX = (int)(npc.position.X / 16f);
+			int tileY = (int)(npc.position.Y / 16f);
+			if (_window?.ContainsLocal(tileX, tileY) == true)
+			{
+				_npcSpawnLimitViewOrigins[i] = originX;
+			}
+		}
+	}
+
+	internal static void AssignNpcCurrentView(NPC npc)
+	{
+		if (npc == null || !ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowOrigin(out long originX))
+		{
+			return;
+		}
+
+		EnsureNpcSpawnLimitViews();
+		int npcIndex = npc.whoAmI;
+		if (npcIndex >= 0 && npcIndex < _npcSpawnLimitViewOrigins.Length)
+		{
+			_npcSpawnLimitViewOrigins[npcIndex] = originX;
+		}
+	}
+
+	private bool TryGetWindowOrigin(out long originX)
+	{
+		originX = _window?.OriginX ?? 0L;
+		return _window != null;
+	}
+
+	private static void EnsureNpcSpawnLimitViews()
+	{
+		if (_npcSpawnLimitViewOrigins.Length == Main.npc.Length)
+		{
+			return;
+		}
+
+		_npcSpawnLimitViewOrigins = new long[Main.npc.Length];
+		ResetNpcSpawnLimitViews();
+	}
+
+	private static void ResetNpcSpawnLimitViews()
+	{
+		EnsureNpcSpawnLimitViews();
+		Array.Fill(_npcSpawnLimitViewOrigins, UnassignedNpcSpawnLimitView);
+	}
+
+	private static void ClearInactiveNpcSpawnLimitViews()
+	{
+		EnsureNpcSpawnLimitViews();
+		for (int i = 0; i < Main.npc.Length && i < _npcSpawnLimitViewOrigins.Length; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (npc == null || !npc.active)
+			{
+				_npcSpawnLimitViewOrigins[i] = UnassignedNpcSpawnLimitView;
+			}
+		}
+	}
+
 	private static bool IsSafeCactusGrowthLocation(int i, int j)
 	{
 		return WorldGen.InWorld(i, j, Math.Max(WorldGen.cactusWaterWidth, WorldGen.cactusWaterHeight));
@@ -904,6 +1135,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			EnsureGlobalWorldFeatures();
 			SeedTemplateChunksFromActiveWindow();
 			_initialized = true;
+			AssignUntrackedNpcSpawnLimitViews();
 			FlushActiveWindow();
 			RefreshDynamicBoundaryCoverage();
 			_lastSyncedOriginX = _window?.OriginX ?? 0L;
@@ -1672,12 +1904,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			if (!ShouldCarryNpcAcrossWindow(npc))
-			{
-				npc.active = false;
-				continue;
-			}
-
 			npc.position += offset;
 			npc.oldPosition += offset;
 		}
@@ -1704,11 +1930,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		Main.screenPosition += offset;
-	}
-
-	private static bool ShouldCarryNpcAcrossWindow(NPC npc)
-	{
-		return npc.boss || NPCLoader.SavesAndLoads(npc);
 	}
 
 	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
