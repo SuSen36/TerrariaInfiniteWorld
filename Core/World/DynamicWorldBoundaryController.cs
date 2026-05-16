@@ -16,11 +16,6 @@ public sealed class DynamicWorldBoundaryController
 
 	public void Apply(ActiveWindow? window, bool generated, bool leftEdgeGenerated, bool rightEdgeGenerated)
 	{
-		if (Main.dedServ)
-		{
-			return;
-		}
-
 		if (!generated || window == null || Main.gameMenu)
 		{
 			RestoreFinite();
