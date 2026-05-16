@@ -33,7 +33,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
-	private VanillaSegmentEvilWorldgenApplier? _evilTerrainWorldgen;
 	private bool _initialized;
 	private bool _leftEdgeGenerated;
 	private bool _rightEdgeGenerated;
@@ -111,7 +110,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen = null;
 		_globalWorldFeatures = null;
 		_evilProvider = null;
-		_evilTerrainWorldgen = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_initialized = false;
@@ -757,7 +755,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
-		_evilTerrainWorldgen ??= new VanillaSegmentEvilWorldgenApplier(_geometry, _segmentSettings, _evilProvider, worldSeed);
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
 			_evilProvider,
@@ -1084,7 +1081,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void TryGenerateExposedRange(long oldOriginX, long newOriginX)
 	{
-		if (_window == null || _redirectedWorldgen == null || oldOriginX == newOriginX)
+		if (_window == null || _store == null || _redirectedWorldgen == null || _evilProvider == null || _segmentSettings == null || oldOriginX == newOriginX)
 		{
 			return;
 		}
@@ -1102,9 +1099,49 @@ public sealed class InfiniteWorldSystem : ModSystem
 			right = oldOriginX - 1;
 		}
 
-		long contextOriginX = Math.Min(oldOriginX, newOriginX);
-		RedirectedWorldgenContext context = new(contextOriginX, _window.Width, _window.Height, new GlobalRange(left, right), _segmentSettings?.OverlapWidth ?? 0, Main.ActiveWorldFileData?.Seed ?? Main.worldID);
-		_ = _redirectedWorldgen.TryGenerate(context);
+		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		GlobalRange exposedRange = new(left, right);
+		foreach (RedirectedSegmentRange segmentRange in EnumerateRedirectedSegmentRanges(exposedRange))
+		{
+			VanillaSegmentEvil targetEvil = _evilProvider.GetSegmentEvil(segmentRange.SegmentIndex);
+			RedirectedWorldgenContext context = new(newOriginX, _window.Width, _window.Height, segmentRange.Range, _segmentSettings.OverlapWidth, worldSeed, segmentRange.SegmentIndex, targetEvil);
+			if (_redirectedWorldgen.TryGenerate(context))
+			{
+				SaveRedirectedGeneratedChunks(context);
+			}
+		}
+	}
+
+	private IEnumerable<RedirectedSegmentRange> EnumerateRedirectedSegmentRanges(GlobalRange range)
+	{
+		int coreWidth = _segmentSettings!.CoreWidth;
+		long firstSegment = ChunkGeometry.FloorDiv(range.LeftInclusive, coreWidth);
+		long lastSegment = ChunkGeometry.FloorDiv(range.RightInclusive, coreWidth);
+		for (long segmentIndex = firstSegment; segmentIndex <= lastSegment; segmentIndex++)
+		{
+			long segmentLeft = segmentIndex * (long)coreWidth;
+			long segmentRight = segmentLeft + coreWidth - 1L;
+			long left = Math.Max(range.LeftInclusive, segmentLeft);
+			long right = Math.Min(range.RightInclusive, segmentRight);
+			if (left <= right)
+			{
+				yield return new RedirectedSegmentRange(segmentIndex, new GlobalRange(left, right));
+			}
+		}
+	}
+
+	private void SaveRedirectedGeneratedChunks(RedirectedWorldgenContext context)
+	{
+		ChunkCoord topLeft = _geometry.GetChunkCoord(context.GenerationRange.LeftInclusive, 0);
+		ChunkCoord bottomRight = _geometry.GetChunkCoord(context.GenerationRange.RightInclusive, context.WorldHeight - 1);
+		for (long x = topLeft.X; x <= bottomRight.X; x++)
+		{
+			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
+			{
+				ChunkCoord coord = new(x, y);
+				SaveChunk(CaptureChunk(coord, context.WindowOriginX, context.GenerationRange));
+			}
+		}
 	}
 
 	private void FlushActiveWindow()
@@ -1141,7 +1178,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
-		List<ChunkCoord> generatedChunks = new();
 		HashSet<ChunkCoord> chunksToSave = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
@@ -1150,7 +1186,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			ApplyChunk(chunk);
 			if (!loadedFromStore && chunk.Dirty)
 			{
-				generatedChunks.Add(coord);
 				chunksToSave.Add(coord);
 			}
 			else
@@ -1159,7 +1194,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		_ = _evilTerrainWorldgen?.TryApply(_window, generatedChunks, chunksToSave);
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			FrameChunk(coord);
@@ -1207,19 +1241,36 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private ChunkData CaptureChunk(ChunkCoord coord)
 	{
-		ChunkData chunk = new(coord, _geometry.Width, _geometry.Height)
+		return CaptureChunk(coord, _window!.OriginX, null);
+	}
+
+	private ChunkData CaptureChunk(ChunkCoord coord, long windowOriginX, GlobalRange? captureRange)
+	{
+		ChunkData chunk = _store?.Load(coord)?.CloneClean() ?? new ChunkData(coord, _geometry.Width, _geometry.Height)
 		{
 			Generated = true
 		};
+		chunk.Generated = true;
 
 		for (int x = 0; x < _geometry.Width; x++)
 		{
 			long globalX = _geometry.GetChunkStartX(coord) + x;
-			int localX = _window!.ToLocalX(globalX);
+			if (captureRange.HasValue && !captureRange.Value.Contains(globalX))
+			{
+				continue;
+			}
+
+			long localXLong = globalX - windowOriginX;
+			if (localXLong < 0 || localXLong >= _window!.Width)
+			{
+				continue;
+			}
+
+			int localX = checked((int)localXLong);
 			for (int y = 0; y < _geometry.Height; y++)
 			{
 				int localY = _geometry.GetChunkStartY(coord) + y;
-				if (!_window.ContainsLocal(localX, localY))
+				if (localY < 0 || localY >= _window.Height)
 				{
 					continue;
 				}
@@ -1229,7 +1280,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		chunk.Dirty = true;
-		VanillaPersistenceAdapter.Capture(chunk, _geometry, _window!);
+		ActiveWindow captureWindow = captureRange.HasValue ? new ActiveWindow(windowOriginX, _window!.Width, _window.Height) : _window!;
+		VanillaPersistenceAdapter.Capture(chunk, _geometry, captureWindow);
 		return chunk;
 	}
 
@@ -1376,6 +1428,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		Main.screenPosition += offset;
 	}
+
+	private readonly record struct RedirectedSegmentRange(long SegmentIndex, GlobalRange Range);
 
 	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
 
