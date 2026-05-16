@@ -3,6 +3,7 @@ using System.IO;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
+using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
@@ -13,15 +14,17 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
     private readonly VanillaOreVariantRandomizer _oreRandomizer;
     private readonly VanillaSegmentLayout _layout;
     private readonly VanillaSegmentSettings _settings;
+    private readonly GlobalWorldFeatureSet _features;
     private readonly int _chunkWidth;
     private readonly int _chunkHeight;
 
-    public VanillaSegmentChunkGenerator(IVanillaSegmentProvider provider, IVanillaSegmentEvilProvider evilProvider, VanillaOreVariantRandomizer oreRandomizer, ChunkGeometry geometry, VanillaSegmentSettings settings)
+    public VanillaSegmentChunkGenerator(IVanillaSegmentProvider provider, IVanillaSegmentEvilProvider evilProvider, VanillaOreVariantRandomizer oreRandomizer, ChunkGeometry geometry, VanillaSegmentSettings settings, GlobalWorldFeatureSet features)
     {
         _provider = provider;
         _evilProvider = evilProvider;
         _oreRandomizer = oreRandomizer;
         _settings = settings;
+        _features = features;
         _layout = new VanillaSegmentLayout(settings);
         _chunkWidth = geometry.Width;
         _chunkHeight = geometry.Height;
@@ -161,16 +164,27 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 
     private VanillaSegmentColumn MapSegmentSource(long globalX)
     {
+        if (_features.TryMapFeatureColumn(globalX, out int featureSourceX))
+        {
+            return new VanillaSegmentColumn(0, featureSourceX);
+        }
+
         VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
         int offset = GetSegmentSourceOffset(source.SegmentIndex);
         if (offset == 0)
         {
-            return source;
+            return MapAwayFromIsolatedSource(source, globalX);
         }
 
         int coreLocalX = source.SourceX - _settings.OverlapWidth;
         int shiftedCoreLocalX = ChunkGeometry.FloorMod(coreLocalX + offset, _settings.CoreWidth);
-        return new VanillaSegmentColumn(source.SegmentIndex, _settings.OverlapWidth + shiftedCoreLocalX);
+        return MapAwayFromIsolatedSource(new VanillaSegmentColumn(source.SegmentIndex, _settings.OverlapWidth + shiftedCoreLocalX), globalX);
+    }
+
+    private VanillaSegmentColumn MapAwayFromIsolatedSource(VanillaSegmentColumn source, long globalX)
+    {
+        int remappedSourceX = _features.RemapAwayFromIsolatedSourceColumn(source.SourceX, _settings.WorldWidth, globalX);
+        return remappedSourceX == source.SourceX ? source : new VanillaSegmentColumn(source.SegmentIndex, remappedSourceX);
     }
 
     private int GetSegmentSourceOffset(long segmentIndex)

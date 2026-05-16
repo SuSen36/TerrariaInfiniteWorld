@@ -12,13 +12,14 @@ using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
+using TerrariaInfiniteWorld.Core.WorldFeatures;
 using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
 public sealed class InfiniteWorldSystem : ModSystem
 {
-	private const int DataVersion = 1;
+	private const int DataVersion = 2;
 	private const int WindowSyncIntervalTicks = 300;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
@@ -28,6 +29,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
+	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
 	private VanillaSegmentEvilWorldgenApplier? _evilTerrainWorldgen;
 	private bool _initialized;
@@ -56,6 +58,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store = null;
 		_generator = null;
 		_redirectedWorldgen = null;
+		_globalWorldFeatures = null;
 		_evilProvider = null;
 		_evilTerrainWorldgen = null;
 		_segmentSettings = null;
@@ -85,6 +88,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		EnsureGlobalWorldFeatures();
 		_initialized = true;
 		FlushActiveWindow();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
@@ -95,6 +99,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		_globalWorldFeatures = GlobalWorldFeaturePersistence.Load(tag);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
 	}
@@ -102,10 +107,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void SaveWorldData(TagCompound tag)
 	{
 		EnsureRuntime();
+		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
+		GlobalWorldFeaturePersistence.Save(tag, _globalWorldFeatures!);
 	}
 
 	public override void NetSend(BinaryWriter writer)
@@ -344,12 +351,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 		// PostWorldLoad runs after tModLoader has loaded tiles and mod data; seed sidecar chunks before restore so missing templates are not treated as empty generated terrain.
 		if (!_initialized)
 		{
+			EnsureGlobalWorldFeatures();
 			_initialized = true;
 			FlushActiveWindow();
 			_lastSyncedOriginX = _window?.OriginX ?? 0L;
 			return;
 		}
 
+		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
 		RestoreActiveWindow();
 	}
@@ -358,6 +367,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
+		_globalWorldFeatures ??= new GlobalWorldFeatureSet();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
@@ -373,7 +383,71 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_evilProvider,
 			new VanillaOreVariantRandomizer(worldSeed),
 			_geometry,
-			_segmentSettings);
+			_segmentSettings,
+			_globalWorldFeatures);
+	}
+
+	public IReadOnlyList<GlobalWorldFeature> GetGlobalWorldFeatures()
+	{
+		EnsureRuntime();
+		return _globalWorldFeatures!.Features;
+	}
+
+	public bool RegisterGlobalWorldFeature(GlobalWorldFeature feature)
+	{
+		if (string.IsNullOrWhiteSpace(feature.Id))
+		{
+			throw new ArgumentException("Global world features must have a stable id.", nameof(feature));
+		}
+
+		EnsureRuntime();
+		_globalWorldFeatures!.AddOrReplace(feature);
+		return true;
+	}
+
+	public bool RemoveGlobalWorldFeature(string id)
+	{
+		EnsureRuntime();
+		return _globalWorldFeatures!.Remove(id);
+	}
+
+	private void EnsureGlobalWorldFeatures()
+	{
+		EnsureRuntime();
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		bool needsVanillaFeatures = !HasVanillaGlobalWorldFeatures() || !_globalWorldFeatures!.ValidateRequiredFirstViews(Main.maxTilesX);
+		if (!needsVanillaFeatures)
+		{
+			return;
+		}
+
+		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateInitial(worldSeed).Features)
+		{
+			_globalWorldFeatures.AddOrReplace(feature);
+		}
+
+		if (!_globalWorldFeatures.ValidateRequiredFirstViews(Main.maxTilesX))
+		{
+			Mod.Logger.Warn("Dungeon global world feature first view could not be validated as a far-side feature.");
+		}
+	}
+
+	private bool HasVanillaGlobalWorldFeatures()
+	{
+		return _globalWorldFeatures!.Contains("terraria:ocean:left") &&
+			_globalWorldFeatures.Contains("terraria:ocean:right") &&
+			_globalWorldFeatures.Contains("terraria:dungeon:first-view") &&
+			_globalWorldFeatures.Contains("terraria:jungle-temple:first") &&
+			_globalWorldFeatures.Contains("terraria:shimmer:first") &&
+			_globalWorldFeatures.Contains("terraria:underworld:structures") &&
+			_globalWorldFeatures.Contains("terraria:evil:primary") &&
+			_globalWorldFeatures.Contains("terraria:meteor:first") &&
+			_globalWorldFeatures.Contains("terraria:hardmode-v:conversion");
 	}
 
 	private void TryRecenterAroundPlayers()
