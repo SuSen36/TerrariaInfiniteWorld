@@ -10,5 +10,6 @@ public enum GlobalWorldFeatureKind
 	EvilBiome,
 	Meteor,
 	HardmodeVConversion,
+	ModStructure,
 	Custom
 }
