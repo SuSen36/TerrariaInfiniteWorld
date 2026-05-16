@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -170,13 +171,13 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         }
 
         VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
-        int offset = GetSegmentSourceOffset(source.SegmentIndex);
+        int coreLocalX = source.SourceX - _settings.OverlapWidth;
+        int offset = GetBlendedSegmentSourceOffset(source.SegmentIndex, coreLocalX);
         if (offset == 0)
         {
             return MapAwayFromIsolatedSource(source, globalX);
         }
 
-        int coreLocalX = source.SourceX - _settings.OverlapWidth;
         int shiftedCoreLocalX = ChunkGeometry.FloorMod(coreLocalX + offset, _settings.CoreWidth);
         return MapAwayFromIsolatedSource(new VanillaSegmentColumn(source.SegmentIndex, _settings.OverlapWidth + shiftedCoreLocalX), globalX);
     }
@@ -187,6 +188,33 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         return remappedSourceX == source.SourceX ? source : new VanillaSegmentColumn(source.SegmentIndex, remappedSourceX);
     }
 
+    private int GetBlendedSegmentSourceOffset(long segmentIndex, int coreLocalX)
+    {
+        int offset = GetSegmentSourceOffset(segmentIndex);
+        int transitionWidth = GetTransitionWidth();
+        if (transitionWidth <= 1)
+        {
+            return offset;
+        }
+
+        if (coreLocalX < transitionWidth)
+        {
+            int seamOffset = GetSeamSourceOffset(GetSegmentSourceOffset(segmentIndex - 1), offset);
+            double amount = SmoothStep((double)coreLocalX / (transitionWidth - 1));
+            return BlendSourceOffset(seamOffset, offset, amount);
+        }
+
+        int rightTransitionStart = _settings.CoreWidth - transitionWidth;
+        if (coreLocalX >= rightTransitionStart)
+        {
+            int seamOffset = GetSeamSourceOffset(offset, GetSegmentSourceOffset(segmentIndex + 1));
+            double amount = SmoothStep((double)(coreLocalX - rightTransitionStart) / (transitionWidth - 1));
+            return BlendSourceOffset(offset, seamOffset, amount);
+        }
+
+        return offset;
+    }
+
     private int GetSegmentSourceOffset(long segmentIndex)
     {
         if (segmentIndex == 0 || _settings.CoreWidth <= 1)
@@ -194,13 +222,42 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             return 0;
         }
 
-        int offset = ChunkGeometry.FloorMod(_provider.GetSegmentSeed(segmentIndex), _settings.CoreWidth);
-        if (offset == 0)
+        int maxOffset = Math.Min(_settings.OverlapWidth / 8, _settings.CoreWidth / 64);
+        if (maxOffset <= 0)
         {
-            return segmentIndex > 0 ? 1 : _settings.CoreWidth - 1;
+            return 0;
         }
 
-        return offset;
+        int signedOffset = ChunkGeometry.FloorMod(_provider.GetSegmentSeed(segmentIndex), maxOffset * 2 + 1) - maxOffset;
+        return ChunkGeometry.FloorMod(signedOffset, _settings.CoreWidth);
+    }
+
+    private int GetTransitionWidth()
+    {
+        return Math.Min(_settings.OverlapWidth, _settings.CoreWidth / 4);
+    }
+
+    private int GetSeamSourceOffset(int leftOffset, int rightOffset)
+    {
+        return BlendSourceOffset(leftOffset, rightOffset, 0.5d);
+    }
+
+    private int BlendSourceOffset(int fromOffset, int toOffset, double amount)
+    {
+        int delta = GetShortestSourceOffsetDelta(fromOffset, toOffset);
+        return ChunkGeometry.FloorMod(fromOffset + (int)Math.Round(delta * amount), _settings.CoreWidth);
+    }
+
+    private int GetShortestSourceOffsetDelta(int fromOffset, int toOffset)
+    {
+        int half = _settings.CoreWidth / 2;
+        return ChunkGeometry.FloorMod(toOffset - fromOffset + half, _settings.CoreWidth) - half;
+    }
+
+    private static double SmoothStep(double amount)
+    {
+        amount = Math.Clamp(amount, 0d, 1d);
+        return amount * amount * (3d - 2d * amount);
     }
 
     private static void CopyChests(ChunkData chunk, ChunkColumnRange range, long chunkLeft, long chunkRight)
