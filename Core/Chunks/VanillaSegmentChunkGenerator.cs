@@ -178,7 +178,13 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
             return MapAwayFromIsolatedSource(source, globalX);
         }
 
-        int shiftedCoreLocalX = ChunkGeometry.FloorMod(coreLocalX + offset, _settings.CoreWidth);
+        int signedOffset = GetSignedSourceOffset(offset);
+        int shiftedCoreLocalX = Math.Clamp(coreLocalX + signedOffset, 0, _settings.CoreWidth - 1);
+        if (shiftedCoreLocalX == coreLocalX)
+        {
+            return MapAwayFromIsolatedSource(source, globalX);
+        }
+
         return MapAwayFromIsolatedSource(new VanillaSegmentColumn(source.SegmentIndex, _settings.OverlapWidth + shiftedCoreLocalX), globalX);
     }
 
@@ -252,6 +258,11 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
     {
         int half = _settings.CoreWidth / 2;
         return ChunkGeometry.FloorMod(toOffset - fromOffset + half, _settings.CoreWidth) - half;
+    }
+
+    private int GetSignedSourceOffset(int offset)
+    {
+        return GetShortestSourceOffsetDelta(0, offset);
     }
 
     private static double SmoothStep(double amount)
