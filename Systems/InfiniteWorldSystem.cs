@@ -147,7 +147,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
-		MarkInnoVaultGeneratedWorldLoaded();
+		MarkGeneratedWorldDataReadyForWorldLoadedHooks();
 	}
 
 	public override void LoadWorldData(TagCompound tag)
@@ -719,7 +719,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private void MarkInnoVaultGeneratedWorldLoaded()
+	private void MarkGeneratedWorldDataReadyForWorldLoadedHooks()
 	{
 		try
 		{
@@ -739,7 +739,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 		catch (Exception ex)
 		{
-			Mod.Logger.Warn($"Could not mark InnoVault generated world as loaded: {ex.Message}");
+			Mod.Logger.Warn($"Could not mark generated world data as ready for world-loaded hooks: {ex.Message}");
 		}
 	}
 
