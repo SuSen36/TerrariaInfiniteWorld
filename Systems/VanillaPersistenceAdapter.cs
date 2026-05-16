@@ -20,6 +20,9 @@ internal static class VanillaPersistenceAdapter
 {
 	private const int LiquidUpdatePadding = 5;
 	private static readonly Dictionary<GlobalTilePosition, StoredUnloadedBlockData> UnloadedModBlockData = new();
+	private static readonly Dictionary<ushort, string> UnloadedTilePlaceholderFullNames = new();
+	private static HashSet<int>? RoomNeedTileIds;
+	private static string? UnloadedWallFullName;
 
 	public static void Capture(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
 	{
@@ -301,7 +304,13 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				Tile tile = Main.tile[x, localY];
-				if (tile == null || (!IsModTile(tile) && !IsModWall(tile)))
+				if (tile == null || !ContainsModBlockId(tile))
+				{
+					continue;
+				}
+
+				TagCompound tag = SaveModTile(tile, globalX, localY);
+				if (tag.Count == 0)
 				{
 					continue;
 				}
@@ -310,7 +319,7 @@ internal static class VanillaPersistenceAdapter
 				{
 					GlobalX = globalX,
 					Y = localY,
-					Data = WriteTag(SaveModTile(tile, globalX, localY))
+					Data = WriteTag(tag)
 				});
 			}
 		}
@@ -629,7 +638,7 @@ internal static class VanillaPersistenceAdapter
 				["name"] = modWall.Name,
 				["type"] = (int)tile.WallType,
 				["fallbackID"] = (int)modWall.VanillaFallbackOnModDeletion,
-				["unloadedType"] = ModContent.GetInstance<UnloadedWall>().FullName,
+				["unloadedType"] = GetUnloadedWallFullName(),
 				["color"] = tile.WallColor
 			};
 		}
@@ -1516,32 +1525,43 @@ internal static class VanillaPersistenceAdapter
 
 	private static string GetUnloadedTilePlaceholderFullName(ushort type)
 	{
+		if (UnloadedTilePlaceholderFullNames.TryGetValue(type, out string fullName))
+		{
+			return fullName;
+		}
+
 		if (IsTileSetEnabled(TileID.Sets.BasicChest, type))
 		{
-			return ModContent.GetInstance<UnloadedChest>().FullName;
+			fullName = ModContent.GetInstance<UnloadedChest>().FullName;
 		}
-
-		if (IsTileSetEnabled(TileID.Sets.BasicDresser, type))
+		else if (IsTileSetEnabled(TileID.Sets.BasicDresser, type))
 		{
-			return ModContent.GetInstance<UnloadedDresser>().FullName;
+			fullName = ModContent.GetInstance<UnloadedDresser>().FullName;
 		}
-
-		if (IsRoomNeedTile(type))
+		else if (IsRoomNeedTile(type))
 		{
-			return ModContent.GetInstance<UnloadedSupremeFurniture>().FullName;
+			fullName = ModContent.GetInstance<UnloadedSupremeFurniture>().FullName;
 		}
-
-		if (IsTileSetEnabled(Main.tileSolidTop, type))
+		else if (IsTileSetEnabled(Main.tileSolidTop, type))
 		{
-			return ModContent.GetInstance<UnloadedSemiSolidTile>().FullName;
+			fullName = ModContent.GetInstance<UnloadedSemiSolidTile>().FullName;
 		}
-
-		if (!IsTileSetEnabled(Main.tileSolid, type))
+		else if (!IsTileSetEnabled(Main.tileSolid, type))
 		{
-			return ModContent.GetInstance<UnloadedNonSolidTile>().FullName;
+			fullName = ModContent.GetInstance<UnloadedNonSolidTile>().FullName;
+		}
+		else
+		{
+			fullName = ModContent.GetInstance<UnloadedSolidTile>().FullName;
 		}
 
-		return ModContent.GetInstance<UnloadedSolidTile>().FullName;
+		UnloadedTilePlaceholderFullNames[type] = fullName;
+		return fullName;
+	}
+
+	private static string GetUnloadedWallFullName()
+	{
+		return UnloadedWallFullName ??= ModContent.GetInstance<UnloadedWall>().FullName;
 	}
 
 	private static bool TryGetUnloadedModBlockData(Tile tile, GlobalTilePosition position, out StoredUnloadedBlockData data)
@@ -1611,23 +1631,31 @@ internal static class VanillaPersistenceAdapter
 
 	private static bool IsRoomNeedTile(ushort type)
 	{
-		return ContainsTileId(TileID.Sets.RoomNeeds.CountsAsChair, type) ||
-			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsDoor, type) ||
-			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsTable, type) ||
-			ContainsTileId(TileID.Sets.RoomNeeds.CountsAsTorch, type);
+		return GetRoomNeedTileIds().Contains(type);
 	}
 
-	private static bool ContainsTileId(IReadOnlyList<int> types, ushort type)
+	private static HashSet<int> GetRoomNeedTileIds()
 	{
-		for (int i = 0; i < types.Count; i++)
+		if (RoomNeedTileIds != null)
 		{
-			if (types[i] == type)
-			{
-				return true;
-			}
+			return RoomNeedTileIds;
 		}
 
-		return false;
+		HashSet<int> types = new();
+		AddTileIds(types, TileID.Sets.RoomNeeds.CountsAsChair);
+		AddTileIds(types, TileID.Sets.RoomNeeds.CountsAsDoor);
+		AddTileIds(types, TileID.Sets.RoomNeeds.CountsAsTable);
+		AddTileIds(types, TileID.Sets.RoomNeeds.CountsAsTorch);
+		RoomNeedTileIds = types;
+		return types;
+	}
+
+	private static void AddTileIds(HashSet<int> target, IReadOnlyList<int> source)
+	{
+		for (int i = 0; i < source.Count; i++)
+		{
+			target.Add(source[i]);
+		}
 	}
 
 	private static bool IsTileSetEnabled(IReadOnlyList<bool> values, ushort type)
@@ -1643,6 +1671,11 @@ internal static class VanillaPersistenceAdapter
 	private static bool IsModWall(Tile tile)
 	{
 		return TryGetModWall(tile, out _);
+	}
+
+	private static bool ContainsModBlockId(Tile tile)
+	{
+		return (tile.HasTile && tile.TileType >= TileID.Count) || tile.WallType >= WallID.Count;
 	}
 
 	private static bool TryGetModTile(Tile tile, out ModTile modTile)
