@@ -526,7 +526,7 @@ internal static class VanillaPersistenceAdapter
 			tag["homeless"] = npc.homeless;
 			tag["homeGlobalX"] = npc.homeTileX >= 0 ? npc.homeTileX + (long)(globalTileX - (int)(npc.position.X / 16f)) : -1L;
 			tag["homeTileY"] = npc.homeTileY;
-			tag["isShimmered"] = npc.type >= 0 && npc.type < NPC.ShimmeredTownNPCs.Length && NPC.ShimmeredTownNPCs[npc.type];
+			tag["isShimmered"] = npc.type >= NPCID.None && npc.type < NPC.ShimmeredTownNPCs.Length && NPC.ShimmeredTownNPCs[npc.type];
 			tag["npcTownVariationIndex"] = npc.townNpcVariationIndex;
 		}
 
@@ -857,7 +857,7 @@ internal static class VanillaPersistenceAdapter
 
 				if (IsModWall(tile))
 				{
-					tile.WallType = 0;
+					tile.WallType = WallID.None;
 				}
 			}
 		}
@@ -1250,7 +1250,7 @@ internal static class VanillaPersistenceAdapter
 			long homeLocalX = homeGlobalX - (tag.GetLong("globalTileX") - localTileX);
 			npc.homeTileX = homeGlobalX >= 0 && homeLocalX >= int.MinValue && homeLocalX <= int.MaxValue ? (int)homeLocalX : -1;
 			npc.homeTileY = tag.GetInt("homeTileY");
-			if (npc.type >= 0 && npc.type < NPC.ShimmeredTownNPCs.Length)
+			if (npc.type >= NPCID.None && npc.type < NPC.ShimmeredTownNPCs.Length)
 			{
 				NPC.ShimmeredTownNPCs[npc.type] = tag.GetBool("isShimmered");
 			}

@@ -133,7 +133,9 @@ internal static class GlobalWorldFeatureScanner
 		List<GlobalWorldFeature> features = new();
 		int worldWidth = Math.Max(1, Main.maxTilesX);
 		int worldHeight = Math.Max(1, Main.maxTilesY);
-		IReadOnlyList<ManualGlobalWorldFeatureCalibration> calibrations = config.ManualGlobalWorldFeatureCalibrations ?? Array.Empty<ManualGlobalWorldFeatureCalibration>();
+		IReadOnlyList<ManualGlobalWorldFeatureCalibration> calibrations = config.ManualGlobalWorldFeatureCalibrations is { } manualCalibrations
+			? manualCalibrations
+			: Array.Empty<ManualGlobalWorldFeatureCalibration>();
 		foreach (ManualGlobalWorldFeatureCalibration calibration in calibrations)
 		{
 			if (!calibration.Enabled || calibration.GlobalRight < calibration.GlobalLeft)
