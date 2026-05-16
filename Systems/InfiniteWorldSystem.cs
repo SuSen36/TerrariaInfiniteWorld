@@ -23,6 +23,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private const int WindowSyncIntervalTicks = 300;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly InfiniteWorldConfig _config = new();
+	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
@@ -33,12 +34,19 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IVanillaSegmentEvilProvider? _evilProvider;
 	private VanillaSegmentEvilWorldgenApplier? _evilTerrainWorldgen;
 	private bool _initialized;
+	private bool _leftEdgeGenerated;
+	private bool _rightEdgeGenerated;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 
 	private delegate void GrowCactusOrig(int i, int j);
 	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
+
+	public InfiniteWorldSystem()
+	{
+		_boundaries = new DynamicWorldBoundaryController(_config);
+	}
 
 	public override void Load()
 	{
@@ -64,9 +72,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_initialized = false;
+		_leftEdgeGenerated = false;
+		_rightEdgeGenerated = false;
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
+		_boundaries.RestoreFinite();
 	}
 
 	public override void OnWorldLoad()
@@ -91,6 +102,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		EnsureGlobalWorldFeatures();
 		_initialized = true;
 		FlushActiveWindow();
+		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
 	}
 
@@ -109,6 +121,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		EnsureRuntime();
 		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
+		RefreshDynamicBoundaryCoverage();
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
@@ -149,10 +162,23 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			FlushActiveWindow();
 		}
+
+		_boundaries.RestoreFinite();
+	}
+
+	public override void PreUpdatePlayers()
+	{
+		UpdateDynamicWorldBounds();
+	}
+
+	public override void ModifyScreenPosition()
+	{
+		UpdateDynamicWorldBounds();
 	}
 
 	public override void PreUpdateWorld()
 	{
+		_boundaries.RestoreFinite();
 		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
 	}
 
@@ -287,6 +313,46 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return WorldGen.InWorld(i, j, Math.Max(WorldGen.cactusWaterWidth, WorldGen.cactusWaterHeight));
 	}
 
+	private void UpdateDynamicWorldBounds()
+	{
+		bool generated = _initialized && (Main.netMode == NetmodeID.MultiplayerClient || _store != null);
+		_boundaries.Apply(_window, generated, _leftEdgeGenerated, _rightEdgeGenerated);
+	}
+
+	private void RefreshDynamicBoundaryCoverage()
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			_leftEdgeGenerated = _initialized;
+			_rightEdgeGenerated = _initialized;
+			return;
+		}
+
+		_leftEdgeGenerated = IsWindowEdgeGenerated(-1);
+		_rightEdgeGenerated = IsWindowEdgeGenerated(1);
+	}
+
+	private bool IsWindowEdgeGenerated(int direction)
+	{
+		if (_window == null || _store == null)
+		{
+			return false;
+		}
+
+		long globalX = direction < 0 ? _window.OriginX : _window.RightExclusive - 1;
+		ChunkCoord top = _geometry.GetChunkCoord(globalX, 0);
+		ChunkCoord bottom = _geometry.GetChunkCoord(globalX, _window.Height - 1);
+		for (int y = top.Y; y <= bottom.Y; y++)
+		{
+			if (!_store.Exists(new ChunkCoord(top.X, y)))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
 	{
 		EnsureRuntime();
@@ -306,6 +372,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
 		_lastSyncedOriginX = state.OriginX;
 		EnsureRuntime();
+		RefreshDynamicBoundaryCoverage();
+		UpdateDynamicWorldBounds();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			RequestMapRedraw();
@@ -354,6 +422,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			EnsureGlobalWorldFeatures();
 			_initialized = true;
 			FlushActiveWindow();
+			RefreshDynamicBoundaryCoverage();
 			_lastSyncedOriginX = _window?.OriginX ?? 0L;
 			return;
 		}
@@ -641,6 +710,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 			SaveChunk(CaptureChunk(coord));
 		}
+
+		RefreshDynamicBoundaryCoverage();
 	}
 
 	private void RestoreActiveWindow()
@@ -680,6 +751,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			SaveChunk(CaptureChunk(coord));
 		}
 
+		RefreshDynamicBoundaryCoverage();
+		UpdateDynamicWorldBounds();
 		RequestMapRedraw();
 	}
 
