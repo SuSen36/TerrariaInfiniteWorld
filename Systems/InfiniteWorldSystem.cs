@@ -41,8 +41,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 
+	[ThreadStatic]
+	private static int _modTileCheckDepth;
+
 	private delegate void GrowCactusOrig(int i, int j);
 	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
+	private delegate void CheckModTileOrig(int i, int j, int type);
+	private delegate void CheckModTileHook(CheckModTileOrig orig, int i, int j, int type);
 
 	public InfiniteWorldSystem()
 	{
@@ -55,10 +60,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (growCactus == null)
 		{
 			Mod.Logger.Warn("Could not hook WorldGen.GrowCactus; cactus edge update protection is disabled.");
-			return;
+		}
+		else
+		{
+			MonoModHooks.Add(growCactus, new GrowCactusHook(GrowCactusDetour));
 		}
 
-		MonoModHooks.Add(growCactus, new GrowCactusHook(GrowCactusDetour));
+		MethodInfo checkModTile = typeof(TileLoader).GetMethod(nameof(TileLoader.CheckModTile), BindingFlags.Public | BindingFlags.Static);
+		if (checkModTile == null)
+		{
+			Mod.Logger.Warn("Could not hook TileLoader.CheckModTile; mod tile frame recursion protection is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(checkModTile, new CheckModTileHook(CheckModTileDetour));
+		}
 	}
 
 	public override void ClearWorld()
@@ -321,6 +337,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		orig(i, j);
+	}
+
+	private static void CheckModTileDetour(CheckModTileOrig orig, int i, int j, int type)
+	{
+		if (_modTileCheckDepth > 0)
+		{
+			return;
+		}
+
+		_modTileCheckDepth++;
+		try
+		{
+			orig(i, j, type);
+		}
+		finally
+		{
+			_modTileCheckDepth--;
+		}
 	}
 
 	private static bool IsSafeCactusGrowthLocation(int i, int j)
@@ -962,7 +996,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 					Framing.WallFrame(localX, localY);
 				}
 
-				if (tile.HasTile && tile.TileType < TileID.Count && !Main.tileFrameImportant[tile.TileType])
+				if (tile.HasTile && tile.TileType < Main.tileFrameImportant.Length && !Main.tileFrameImportant[tile.TileType])
 				{
 					WorldUtils.TileFrame(localX, localY);
 				}
