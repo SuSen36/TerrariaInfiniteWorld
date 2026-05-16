@@ -52,3 +52,5 @@ Systems/                       tModLoader 系统和图格适配器
 6. M5：脏 chunk 跟踪与返回已访问区域的体验打磨。
 7. M6：更深入的模组内容兼容。
 8. M7：实验性多人。
+
+更细的后续 TODO 见 [TODO.md](TODO.md)。
