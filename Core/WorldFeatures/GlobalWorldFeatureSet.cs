@@ -61,6 +61,40 @@ public sealed class GlobalWorldFeatureSet
 		return false;
 	}
 
+	public int RemoveWhere(Predicate<GlobalWorldFeature> predicate)
+	{
+		int removed = 0;
+		for (int i = _features.Count - 1; i >= 0; i--)
+		{
+			if (!predicate(_features[i]))
+			{
+				continue;
+			}
+
+			_features.RemoveAt(i);
+			removed++;
+		}
+
+		return removed;
+	}
+
+	public bool TryFind(string id, out GlobalWorldFeature feature)
+	{
+		foreach (GlobalWorldFeature candidate in _features)
+		{
+			if (candidate.Id != id)
+			{
+				continue;
+			}
+
+			feature = candidate;
+			return true;
+		}
+
+		feature = null;
+		return false;
+	}
+
 	public bool TryMapFeatureColumn(long globalX, out int sourceX)
 	{
 		foreach (GlobalWorldFeature feature in _features)
@@ -187,15 +221,7 @@ public sealed class GlobalWorldFeatureSet
 
 	private GlobalWorldFeature? FindFeature(string id)
 	{
-		foreach (GlobalWorldFeature feature in _features)
-		{
-			if (feature.Id == id)
-			{
-				return feature;
-			}
-		}
-
-		return null;
+		return TryFind(id, out GlobalWorldFeature feature) ? feature : null;
 	}
 
 	private static bool IsSymmetricOcean(GlobalWorldFeature? feature, GlobalWorldFeatureSide side, int sourceWorldWidth)

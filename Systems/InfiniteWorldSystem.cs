@@ -239,6 +239,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureRuntime();
+		EnsureDungeonOldManUsesFeatureAnchor();
 		if (Main.netMode == NetmodeID.Server)
 		{
 			TryRecenterAroundPlayers();
@@ -794,21 +795,104 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		InfiniteWorldModConfig structureConfig = GetStructureConfig();
 		bool needsVanillaFeatures = !HasVanillaGlobalWorldFeatures() || !_globalWorldFeatures!.ValidateVanillaFeatureLayout(Main.maxTilesX);
-		if (!needsVanillaFeatures)
+		if (needsVanillaFeatures)
+		{
+			int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+			foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateVanillaInitial(worldSeed).Features)
+			{
+				_globalWorldFeatures.AddOrReplace(feature);
+			}
+
+			if (!_globalWorldFeatures.ValidateVanillaFeatureLayout(Main.maxTilesX))
+			{
+				Mod.Logger.Warn("Vanilla global world feature layout could not be validated.");
+			}
+		}
+
+		if (structureConfig.AutoDetectModWorldgenStructures)
+		{
+			bool hasCurrentScan = _globalWorldFeatures.TryFind(GlobalWorldFeatureScanner.AutoModStructureScanMarkerId, out GlobalWorldFeature scanMarker) &&
+				GlobalWorldFeatureScanner.IsCurrentAutomaticModStructureScan(scanMarker, structureConfig);
+			if (!hasCurrentScan)
+			{
+				_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsAutomaticModStructureFeature);
+				foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateAutomaticModStructures(structureConfig))
+				{
+					_globalWorldFeatures.AddOrReplace(feature);
+				}
+			}
+		}
+		else
+		{
+			_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsAutomaticModStructureFeature);
+		}
+
+		_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsManualCalibratedFeature);
+		foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateManualCalibrations(structureConfig))
+		{
+			_globalWorldFeatures.AddOrReplace(feature);
+		}
+	}
+
+	private static InfiniteWorldModConfig GetStructureConfig()
+	{
+		return ModContent.GetInstance<InfiniteWorldModConfig>();
+	}
+
+	private void EnsureDungeonOldManUsesFeatureAnchor()
+	{
+		if (_window == null || _globalWorldFeatures == null || Main.gameMenu || NPC.downedBoss3 || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
 
-		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateInitial(worldSeed).Features)
+		if (!_globalWorldFeatures.TryFind("terraria:dungeon:first-view", out GlobalWorldFeature dungeon) || dungeon.Status == GlobalWorldFeatureStatus.Reserved)
 		{
-			_globalWorldFeatures.AddOrReplace(feature);
+			return;
 		}
 
-		if (!_globalWorldFeatures.ValidateVanillaFeatureLayout(Main.maxTilesX))
+		long globalAnchorX = dungeon.AnchorX;
+		if (globalAnchorX < dungeon.GlobalRange.LeftInclusive || globalAnchorX > dungeon.GlobalRange.RightInclusive)
 		{
-			Mod.Logger.Warn("Vanilla global world feature layout could not be validated.");
+			globalAnchorX = (dungeon.GlobalRange.LeftInclusive + dungeon.GlobalRange.RightInclusive) / 2L;
+		}
+
+		if (globalAnchorX < _window.OriginX || globalAnchorX >= _window.OriginX + _window.Width)
+		{
+			return;
+		}
+
+		int localTileX = (int)(globalAnchorX - _window.OriginX);
+		int localTileY = Math.Clamp(dungeon.AnchorY, 0, Main.maxTilesY - 1);
+		for (int i = 0; i < Main.maxNPC; i++)
+		{
+			NPC npc = Main.npc[i];
+			if (!npc.active || npc.type != NPCID.OldMan)
+			{
+				continue;
+			}
+
+			npc.homeless = false;
+			npc.homeTileX = localTileX;
+			npc.homeTileY = localTileY;
+			return;
+		}
+
+		int npcIndex = NPC.NewNPC(NPC.GetSpawnSourceForTownSpawn(), localTileX * 16 + 8, localTileY * 16, NPCID.OldMan);
+		if (npcIndex < 0 || npcIndex >= Main.maxNPC)
+		{
+			return;
+		}
+
+		NPC oldMan = Main.npc[npcIndex];
+		oldMan.homeless = false;
+		oldMan.homeTileX = localTileX;
+		oldMan.homeTileY = localTileY;
+		if (Main.netMode == NetmodeID.Server)
+		{
+			NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, npcIndex);
 		}
 	}
 
