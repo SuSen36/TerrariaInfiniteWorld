@@ -70,7 +70,7 @@ public sealed class GlobalWorldFeatureSet
 				continue;
 			}
 
-			long sourceWidth = feature.SourceRange.Width;
+			int sourceWidth = checked((int)feature.SourceRange.Width);
 			long relativeX = globalX - feature.GlobalRange.LeftInclusive;
 			sourceX = checked((int)(feature.SourceRange.LeftInclusive + ChunkGeometry.FloorMod(relativeX, sourceWidth)));
 			return true;
