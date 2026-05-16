@@ -32,7 +32,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IRedirectedWorldgenProvider? _redirectedWorldgen;
 	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
-	private VanillaSegmentEvilWorldgenApplier? _evilTerrainWorldgen;
 	private bool _initialized;
 	private bool _leftEdgeGenerated;
 	private bool _rightEdgeGenerated;
@@ -70,7 +69,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen = null;
 		_globalWorldFeatures = null;
 		_evilProvider = null;
-		_evilTerrainWorldgen = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_initialized = false;
@@ -489,7 +487,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
-		_evilTerrainWorldgen ??= new VanillaSegmentEvilWorldgenApplier(_geometry, _segmentSettings, _evilProvider, worldSeed);
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_store, _geometry, Main.maxTilesX, worldSeed),
 			_evilProvider,
@@ -557,9 +554,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_globalWorldFeatures.Contains("terraria:jungle-temple:first") &&
 			_globalWorldFeatures.Contains("terraria:shimmer:first") &&
 			_globalWorldFeatures.Contains("terraria:underworld:structures") &&
-			_globalWorldFeatures.Contains("terraria:evil:primary") &&
+			HasMatchingPrimaryEvilFeature() &&
 			_globalWorldFeatures.Contains("terraria:meteor:first") &&
 			_globalWorldFeatures.Contains("terraria:hardmode-v:conversion");
+	}
+
+	private bool HasMatchingPrimaryEvilFeature()
+	{
+		string expectedVariant = WorldGen.crimson ? "crimson" : "corruption";
+		foreach (GlobalWorldFeature feature in _globalWorldFeatures!.Features)
+		{
+			if (feature.Id != "terraria:evil:primary")
+			{
+				continue;
+			}
+
+			return feature.Kind == GlobalWorldFeatureKind.EvilBiome &&
+				feature.Variant == expectedVariant &&
+				feature.Status == GlobalWorldFeatureStatus.Generated &&
+				feature.GlobalRange.Width > 0 &&
+				feature.SourceRange.Width > 0 &&
+				feature.GlobalRange.LeftInclusive >= 0 &&
+				feature.GlobalRange.RightInclusive < Main.maxTilesX;
+		}
+
+		return false;
 	}
 
 	private void TryRecenterAroundPlayers()
@@ -768,7 +787,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
-		List<ChunkCoord> generatedChunks = new();
 		HashSet<ChunkCoord> chunksToSave = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
@@ -777,7 +795,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			ApplyChunk(chunk);
 			if (!loadedFromStore && chunk.Dirty)
 			{
-				generatedChunks.Add(coord);
 				chunksToSave.Add(coord);
 			}
 			else
@@ -786,7 +803,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		_ = _evilTerrainWorldgen?.TryApply(_window, generatedChunks, chunksToSave);
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			FrameChunk(coord);
