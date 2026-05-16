@@ -32,7 +32,7 @@ public sealed class FileChunkStore : IChunkStore
             return null;
         }
 
-        using FileStream stream = File.OpenRead(path);
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return ChunkSerializer.Read(stream);
     }
 
@@ -50,10 +50,12 @@ public sealed class FileChunkStore : IChunkStore
 
         if (File.Exists(path))
         {
-            File.Delete(path);
+            File.Replace(tempPath, path, null);
         }
-
-        File.Move(tempPath, path);
+        else
+        {
+            File.Move(tempPath, path);
+        }
         chunk.Dirty = false;
     }
 
