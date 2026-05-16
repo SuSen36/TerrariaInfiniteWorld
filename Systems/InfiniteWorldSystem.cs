@@ -164,6 +164,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return;
+		}
+
 		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
 		EnsureGlobalWorldFeatures();
@@ -198,6 +203,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PreSaveAndQuit()
 	{
+		if (UsesRemoteWindowState)
+		{
+			return;
+		}
+
 		EnsureRuntime();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -247,6 +257,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		EnsureRuntime();
 		EnsureDungeonOldManUsesFeatureAnchor();
+		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
 			TryRecenterAroundPlayers();
@@ -629,6 +640,70 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
 	}
 
+	private void PrepareNearbyRecenterTargetWindows()
+	{
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
+		{
+			return;
+		}
+
+		bool prepareLeft = false;
+		bool prepareRight = false;
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (!player.active || player.dead)
+			{
+				continue;
+			}
+
+			int playerTileX = (int)(player.Center.X / 16f);
+			prepareLeft |= IsNearLeftRecenterBoundary(playerTileX);
+			prepareRight |= IsNearRightRecenterBoundary(playerTileX);
+		}
+
+		if (Main.netMode != NetmodeID.Server && !Main.dedServ)
+		{
+			int screenLeftTile = (int)(Main.screenPosition.X / 16f);
+			int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
+			prepareLeft |= IsNearLeftRecenterBoundary(screenLeftTile);
+			prepareRight |= IsNearRightRecenterBoundary(screenRightTile);
+		}
+
+		if (prepareLeft)
+		{
+			TryEnsureRecenterTargetWindowReady(-1, generateMissing: true);
+		}
+
+		if (prepareRight)
+		{
+			TryEnsureRecenterTargetWindowReady(1, generateMissing: true);
+		}
+
+		if (prepareLeft || prepareRight)
+		{
+			RefreshDynamicBoundaryCoverage();
+		}
+	}
+
+	private bool IsNearLeftRecenterBoundary(int tileX)
+	{
+		return tileX < GetRecenterPreloadThresholdTiles();
+	}
+
+	private bool IsNearRightRecenterBoundary(int tileX)
+	{
+		return tileX > _window!.Width - GetRecenterPreloadThresholdTiles();
+	}
+
+	private int GetRecenterPreloadThresholdTiles()
+	{
+		int maxPreloadTiles = Math.Max(0, _config.RecenterThresholdTiles);
+		int minPreloadTiles = Math.Min(64, maxPreloadTiles);
+		int preloadTiles = Math.Clamp(_config.DynamicBoundaryPaddingTiles / 2, minPreloadTiles, maxPreloadTiles);
+		return Math.Min(_window!.Width / 2, _config.RecenterThresholdTiles + preloadTiles);
+	}
+
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
 	{
 		if (_window == null || _store == null)
@@ -839,6 +914,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool RegisterGlobalWorldFeature(GlobalWorldFeature feature)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
 		if (string.IsNullOrWhiteSpace(feature.Id))
 		{
 			throw new ArgumentException("Global world features must have a stable id.", nameof(feature));
@@ -851,6 +931,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool RemoveGlobalWorldFeature(string id)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
 		EnsureRuntime();
 		return _globalWorldFeatures!.Remove(id);
 	}
@@ -1212,7 +1297,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool MoveWindowToContain(long globalTileX)
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return _window?.ContainsGlobal(globalTileX, 0) == true;
 		}
@@ -1411,7 +1496,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public void MarkLocalAreaDirty(int leftTile, int topTile, int rightTile, int bottomTile)
 	{
-		if (_window == null)
+		if (UsesRemoteWindowState || _window == null)
 		{
 			return;
 		}
