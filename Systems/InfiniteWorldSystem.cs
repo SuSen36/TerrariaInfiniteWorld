@@ -41,6 +41,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
+	private bool _pendingLoadedWorldChunking;
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -120,6 +121,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
+		_pendingLoadedWorldChunking = false;
 		_boundaries.RestoreFinite();
 	}
 
@@ -130,8 +132,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostWorldLoad()
 	{
-		EnsureRuntime();
-		EnsureLoadedWorldIsChunked();
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			_pendingLoadedWorldChunking = true;
+		}
 	}
 
 	public override void PostWorldGen()
@@ -161,6 +165,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
 		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
@@ -208,6 +213,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void OnWorldUnload()
 	{
+		_pendingLoadedWorldChunking = false;
 		if (_store != null)
 		{
 			FlushActiveWindow();
@@ -229,6 +235,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PreUpdateWorld()
 	{
 		_boundaries.RestoreFinite();
+		CompletePendingLoadedWorldChunking();
 		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
 	}
 
@@ -716,6 +723,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			SyncPlayerSectionsAfterWindowChange();
 		}
+	}
+
+	private void CompletePendingLoadedWorldChunking()
+	{
+		if (!_pendingLoadedWorldChunking || Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		_pendingLoadedWorldChunking = false;
+		EnsureRuntime();
+		EnsureLoadedWorldIsChunked();
 	}
 
 	private void EnsureLoadedWorldIsChunked()
