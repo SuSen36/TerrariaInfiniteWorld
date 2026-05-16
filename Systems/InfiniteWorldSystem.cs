@@ -164,6 +164,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return;
+		}
+
 		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
 		EnsureGlobalWorldFeatures();
@@ -198,6 +203,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PreSaveAndQuit()
 	{
+		if (UsesRemoteWindowState)
+		{
+			return;
+		}
+
 		EnsureRuntime();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -839,6 +849,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool RegisterGlobalWorldFeature(GlobalWorldFeature feature)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
 		if (string.IsNullOrWhiteSpace(feature.Id))
 		{
 			throw new ArgumentException("Global world features must have a stable id.", nameof(feature));
@@ -851,6 +866,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool RemoveGlobalWorldFeature(string id)
 	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
 		EnsureRuntime();
 		return _globalWorldFeatures!.Remove(id);
 	}
@@ -1212,7 +1232,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool MoveWindowToContain(long globalTileX)
 	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
+		if (UsesRemoteWindowState)
 		{
 			return _window?.ContainsGlobal(globalTileX, 0) == true;
 		}
@@ -1411,7 +1431,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public void MarkLocalAreaDirty(int leftTile, int topTile, int rightTile, int bottomTile)
 	{
-		if (_window == null)
+		if (UsesRemoteWindowState || _window == null)
 		{
 			return;
 		}
