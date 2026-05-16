@@ -1,1 +1,188 @@
+Configs: {
+	InfiniteWorldModConfig: {
+		DisplayName: Infinite World Mod Config
 
+		AutoDetectModWorldgenStructures: {
+			Label: Auto Detect Mod Worldgen Structures
+			Tooltip: ""
+		}
+
+		AutoModStructureMinTilesPerColumn: {
+			Label: Auto Mod Structure Min Tiles Per Column
+			Tooltip: ""
+		}
+
+		AutoModStructureMinWidth: {
+			Label: Auto Mod Structure Min Width
+			Tooltip: ""
+		}
+
+		AutoModStructureMaxWidth: {
+			Label: Auto Mod Structure Max Width
+			Tooltip: ""
+		}
+
+		AutoModStructureMaxColumnGap: {
+			Label: Auto Mod Structure Max Column Gap
+			Tooltip: ""
+		}
+
+		AutoModStructurePadding: {
+			Label: Auto Mod Structure Padding
+			Tooltip: ""
+		}
+
+		ManualGlobalWorldFeatureCalibrations: {
+			Label: Manual Global World Feature Calibrations
+			Tooltip: ""
+		}
+	}
+
+	ManualGlobalWorldFeatureCalibration: {
+		Tooltip: ""
+
+		Enabled: {
+			Label: Enabled
+			Tooltip: ""
+		}
+
+		Id: {
+			Label: Id
+			Tooltip: ""
+		}
+
+		SourceMod: {
+			Label: Source Mod
+			Tooltip: ""
+		}
+
+		FeatureKey: {
+			Label: Feature Key
+			Tooltip: ""
+		}
+
+		Kind: {
+			Label: Kind
+			Tooltip: ""
+		}
+
+		GlobalLeft: {
+			Label: Global Left
+			Tooltip: ""
+		}
+
+		GlobalRight: {
+			Label: Global Right
+			Tooltip: ""
+		}
+
+		UseSeparateSourceRange: {
+			Label: Use Separate Source Range
+			Tooltip: ""
+		}
+
+		SourceLeft: {
+			Label: Source Left
+			Tooltip: ""
+		}
+
+		SourceRight: {
+			Label: Source Right
+			Tooltip: ""
+		}
+
+		MinY: {
+			Label: Min Y
+			Tooltip: ""
+		}
+
+		MaxY: {
+			Label: Max Y
+			Tooltip: ""
+		}
+
+		AnchorX: {
+			Label: Anchor X
+			Tooltip: ""
+		}
+
+		AnchorY: {
+			Label: Anchor Y
+			Tooltip: ""
+		}
+
+		IsSourceIsolated: {
+			Label: Is Source Isolated
+			Tooltip: ""
+		}
+
+		RequiresFirstView: {
+			Label: Requires First View
+			Tooltip: ""
+		}
+
+		Variant: {
+			Label: Variant
+			Tooltip: ""
+		}
+
+		Data: {
+			Label: Data
+			Tooltip: ""
+		}
+	}
+
+	GlobalWorldFeatureKind: {
+		Tooltip: ""
+
+		Ocean: {
+			Label: Ocean
+			Tooltip: ""
+		}
+
+		Dungeon: {
+			Label: Dungeon
+			Tooltip: ""
+		}
+
+		JungleTemple: {
+			Label: Jungle Temple
+			Tooltip: ""
+		}
+
+		Shimmer: {
+			Label: Shimmer
+			Tooltip: ""
+		}
+
+		Underworld: {
+			Label: Underworld
+			Tooltip: ""
+		}
+
+		EvilBiome: {
+			Label: Evil Biome
+			Tooltip: ""
+		}
+
+		Meteor: {
+			Label: Meteor
+			Tooltip: ""
+		}
+
+		HardmodeVConversion: {
+			Label: Hardmode V Conversion
+			Tooltip: ""
+		}
+
+		ModStructure: {
+			Label: Mod Structure
+			Tooltip: ""
+		}
+
+		Custom: {
+			Label: Custom
+			Tooltip: ""
+		}
+	}
+}

@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+	<!-- Import tModLoader mod properties -->
+	<Import Project="..\tModLoader.targets" />
+
 	<PropertyGroup>
 		<DefaultTModLoaderTargetsPath>..\tModLoader.targets</DefaultTModLoaderTargetsPath>
 		<TModLoaderTargetsPath Condition="'$(TModLoaderTargetsPath)' == ''">$(DefaultTModLoaderTargetsPath)</TModLoaderTargetsPath>
 		<TModLoaderTargetsFound Condition="Exists('$(TModLoaderTargetsPath)')">true</TModLoaderTargetsFound>
-		<TargetFramework Condition="'$(TModLoaderTargetsFound)' != 'true' and '$(TargetFramework)' == ''">net8.0</TargetFramework>
 	</PropertyGroup>
 
 	<!-- Import tModLoader mod properties -->
