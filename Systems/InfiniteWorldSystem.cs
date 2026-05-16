@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.WorldBuilding;
 using Terraria.ModLoader;
@@ -866,7 +867,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		int localTileX = (int)(globalAnchorX - _window.OriginX);
 		int localTileY = Math.Clamp(dungeon.AnchorY, 0, Main.maxTilesY - 1);
-		for (int i = 0; i < Main.maxNPC; i++)
+		for (int i = 0; i < Main.maxNPCs; i++)
 		{
 			NPC npc = Main.npc[i];
 			if (!npc.active || npc.type != NPCID.OldMan)
@@ -880,8 +881,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		int npcIndex = NPC.NewNPC(NPC.GetSpawnSourceForTownSpawn(), localTileX * 16 + 8, localTileY * 16, NPCID.OldMan);
-		if (npcIndex < 0 || npcIndex >= Main.maxNPC)
+		int npcIndex = NPC.NewNPC(new EntitySource_SpawnNPC(), localTileX * 16 + 8, localTileY * 16, NPCID.OldMan);
+		if (npcIndex < 0 || npcIndex >= Main.maxNPCs)
 		{
 			return;
 		}
@@ -1307,7 +1308,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 				}
 
 				Tile tile = Main.tile[localX, localY];
-				if (tile.WallType != 0)
+				if (tile.WallType != WallID.None)
 				{
 					Framing.WallFrame(localX, localY);
 				}
