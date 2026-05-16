@@ -19,6 +19,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private float _savedPixelY;
 	private string _savedWorldUniqueId = string.Empty;
 	private bool _restoredPosition;
+	private bool _requestedServerRestore;
 	private InfiniteWorldPlayerSyncState _netState;
 
 	public override void Initialize()
@@ -28,6 +29,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_savedPixelY = 0f;
 		_savedWorldUniqueId = string.Empty;
 		_restoredPosition = false;
+		_requestedServerRestore = false;
 		_netState = default;
 	}
 
@@ -54,6 +56,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			&& tag.TryGet(PixelYKey, out _savedPixelY);
 		_savedWorldUniqueId = tag.ContainsKey(WorldUniqueIdKey) ? tag.GetString(WorldUniqueIdKey) : string.Empty;
 		_restoredPosition = false;
+		_requestedServerRestore = false;
 	}
 
 	public override void SyncPlayer(int toWho, int fromWho, bool newPlayer)
@@ -166,10 +169,27 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (!system.TryRestorePlayerPosition(Player, _savedGlobalPixelX, _savedPixelY))
 		{
+			RequestServerRestore(system);
 			return;
 		}
 
 		_restoredPosition = true;
+	}
+
+	private void RequestServerRestore(InfiniteWorldSystem system)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient || _requestedServerRestore)
+		{
+			return;
+		}
+
+		if (!system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) || !windowState.Initialized)
+		{
+			return;
+		}
+
+		_requestedServerRestore = true;
+		InfiniteWorldNet.SendPlayerRestorePosition(Player.whoAmI, new InfiniteWorldPlayerSyncState(true, _savedGlobalPixelX, _savedPixelY));
 	}
 
 	private static string GetWorldUniqueId()

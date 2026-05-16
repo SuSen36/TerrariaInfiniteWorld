@@ -10,12 +10,13 @@ namespace TerrariaInfiniteWorld.Systems;
 internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
-	PlayerGlobalPosition
+	PlayerGlobalPosition,
+	PlayerRestorePosition
 }
 
 internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, double GlobalPixelX, float PixelY);
 
-internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height);
+internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
 internal static class InfiniteWorldNet
 {
@@ -34,6 +35,8 @@ internal static class InfiniteWorldNet
 		packet.Write(state.OriginX);
 		packet.Write(state.Width);
 		packet.Write(state.Height);
+		packet.Write(state.LeftEdgeGenerated);
+		packet.Write(state.RightEdgeGenerated);
 		packet.Send(toClient);
 	}
 
@@ -55,6 +58,21 @@ internal static class InfiniteWorldNet
 		}
 
 		packet.Send(toClient, ignoreClient);
+	}
+
+	public static void SendPlayerRestorePosition(int playerId, InfiniteWorldPlayerSyncState state)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient || !state.HasPosition)
+		{
+			return;
+		}
+
+		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		packet.Write((byte)InfiniteWorldPacketType.PlayerRestorePosition);
+		packet.Write((byte)playerId);
+		packet.Write(state.GlobalPixelX);
+		packet.Write(state.PixelY);
+		packet.Send();
 	}
 
 	public static bool NeedsPlayerPositionSync(InfiniteWorldPlayerSyncState current, InfiniteWorldPlayerSyncState previous, double pixelTolerance)
@@ -84,12 +102,15 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.PlayerGlobalPosition:
 				ReceivePlayerGlobalPosition(reader, whoAmI);
 				break;
+			case InfiniteWorldPacketType.PlayerRestorePosition:
+				ReceivePlayerRestorePosition(reader, whoAmI);
+				break;
 		}
 	}
 
 	private static void ReceiveWindowState(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32());
+		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
@@ -119,6 +140,31 @@ internal static class InfiniteWorldNet
 		{
 			SendPlayerPosition(playerId, state, ignoreClient: whoAmI);
 		}
+	}
+
+	private static void ReceivePlayerRestorePosition(BinaryReader reader, int whoAmI)
+	{
+		int playerId = reader.ReadByte();
+		double globalPixelX = reader.ReadDouble();
+		float pixelY = reader.ReadSingle();
+		if (Main.netMode != NetmodeID.Server || playerId < 0 || playerId >= Main.maxPlayers || playerId != whoAmI)
+		{
+			return;
+		}
+
+		Player player = Main.player[playerId];
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.TryRestorePlayerPosition(player, globalPixelX, pixelY))
+		{
+			return;
+		}
+
+		if (system.TryCapturePlayerPosition(player, out double syncedGlobalPixelX, out float syncedPixelY))
+		{
+			SendPlayerPosition(playerId, new InfiniteWorldPlayerSyncState(true, syncedGlobalPixelX, syncedPixelY));
+		}
+
+		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
 	}
 
 	public static void ApplyPlayerState(Player player, InfiniteWorldPlayerSyncState state, long originX, int windowWidth, int windowHeight)
