@@ -69,7 +69,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void OnWorldLoad()
 	{
 		EnsureRuntime();
-		if (_initialized)
+		if (_initialized && Main.netMode != NetmodeID.MultiplayerClient)
 		{
 			RestoreActiveWindow();
 		}
@@ -95,7 +95,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
-		if (_initialized)
+		if (_initialized && Main.netMode != NetmodeID.MultiplayerClient)
 		{
 			RestoreActiveWindow();
 		}
@@ -205,7 +205,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		globalPixelX = 0d;
 		pixelY = 0f;
-		if (!_initialized || _window == null || Main.dedServ || !player.active || player.dead)
+		if (!_initialized || _window == null || !player.active || player.dead)
 		{
 			return false;
 		}
@@ -297,7 +297,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
 		_lastSyncedOriginX = state.OriginX;
 		EnsureRuntime();
-		if (_initialized && Main.netMode != NetmodeID.Server)
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			RequestMapRedraw();
+			return;
+		}
+
+		if (_initialized)
 		{
 			RestoreActiveWindow();
 		}
@@ -316,16 +322,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		bool resyncSections = force || state.OriginX != _lastSyncedOriginX;
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = state.OriginX;
 		InfiniteWorldNet.SendWindowState(state);
+		if (resyncSections)
+		{
+			SyncPlayerSectionsAfterWindowChange();
+		}
 	}
 
 	private void EnsureRuntime()
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_store ??= new FileChunkStore(GetChunkStorePath());
 		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		_store ??= new FileChunkStore(GetChunkStorePath());
 		_redirectedWorldgen ??= new RedirectedWorldgenProvider();
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
@@ -429,6 +445,28 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
 		return _window.ContainsGlobal(globalTileX, 0);
+	}
+
+	private static void SyncPlayerSectionsAfterWindowChange()
+	{
+		if (Main.netMode != NetmodeID.Server)
+		{
+			return;
+		}
+
+		Netplay.ResetSections();
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			RemoteClient client = Netplay.Clients[i];
+			if (player == null || !player.active || client == null || !client.IsConnected())
+			{
+				continue;
+			}
+
+			RemoteClient.CheckSection(i, player.position, fluff: 2);
+			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
+		}
 	}
 
 	private void TryGenerateExposedRange(long oldOriginX, long newOriginX)
