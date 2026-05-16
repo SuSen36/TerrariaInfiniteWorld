@@ -1,7 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+	<PropertyGroup>
+		<DefaultTModLoaderTargetsPath>..\tModLoader.targets</DefaultTModLoaderTargetsPath>
+		<TModLoaderTargetsPath Condition="'$(TModLoaderTargetsPath)' == ''">$(DefaultTModLoaderTargetsPath)</TModLoaderTargetsPath>
+		<TModLoaderTargetsFound Condition="Exists('$(TModLoaderTargetsPath)')">true</TModLoaderTargetsFound>
+		<TargetFramework Condition="'$(TModLoaderTargetsFound)' != 'true' and '$(TargetFramework)' == ''">net8.0</TargetFramework>
+	</PropertyGroup>
+
 	<!-- Import tModLoader mod properties -->
-	<Import Project="..\tModLoader.targets" />
+	<Import Project="$(TModLoaderTargetsPath)" Condition="'$(TModLoaderTargetsFound)' == 'true'" />
+
+	<Target Name="ValidateTModLoaderTargets" BeforeTargets="ResolveReferences" Condition="'$(TModLoaderTargetsFound)' != 'true'">
+		<Error Text="tModLoader.targets was not found at '$(TModLoaderTargetsPath)'. Put this mod under a tModLoader ModSources-compatible folder, copy tModLoader.targets next to the source root, or pass -p:TModLoaderTargetsPath=&quot;/path/to/tModLoader.targets&quot;." />
+	</Target>
 
 	<!-- General -->
 	<PropertyGroup>
