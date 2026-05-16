@@ -257,6 +257,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		EnsureRuntime();
 		EnsureDungeonOldManUsesFeatureAnchor();
+		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
 			TryRecenterAroundPlayers();
@@ -637,6 +638,70 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		_leftEdgeGenerated = TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
 		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
+	}
+
+	private void PrepareNearbyRecenterTargetWindows()
+	{
+		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
+		{
+			return;
+		}
+
+		bool prepareLeft = false;
+		bool prepareRight = false;
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (!player.active || player.dead)
+			{
+				continue;
+			}
+
+			int playerTileX = (int)(player.Center.X / 16f);
+			prepareLeft |= IsNearLeftRecenterBoundary(playerTileX);
+			prepareRight |= IsNearRightRecenterBoundary(playerTileX);
+		}
+
+		if (Main.netMode != NetmodeID.Server && !Main.dedServ)
+		{
+			int screenLeftTile = (int)(Main.screenPosition.X / 16f);
+			int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
+			prepareLeft |= IsNearLeftRecenterBoundary(screenLeftTile);
+			prepareRight |= IsNearRightRecenterBoundary(screenRightTile);
+		}
+
+		if (prepareLeft)
+		{
+			TryEnsureRecenterTargetWindowReady(-1, generateMissing: true);
+		}
+
+		if (prepareRight)
+		{
+			TryEnsureRecenterTargetWindowReady(1, generateMissing: true);
+		}
+
+		if (prepareLeft || prepareRight)
+		{
+			RefreshDynamicBoundaryCoverage();
+		}
+	}
+
+	private bool IsNearLeftRecenterBoundary(int tileX)
+	{
+		return tileX < GetRecenterPreloadThresholdTiles();
+	}
+
+	private bool IsNearRightRecenterBoundary(int tileX)
+	{
+		return tileX > _window!.Width - GetRecenterPreloadThresholdTiles();
+	}
+
+	private int GetRecenterPreloadThresholdTiles()
+	{
+		int maxPreloadTiles = Math.Max(0, _config.RecenterThresholdTiles);
+		int minPreloadTiles = Math.Min(64, maxPreloadTiles);
+		int preloadTiles = Math.Clamp(_config.DynamicBoundaryPaddingTiles / 2, minPreloadTiles, maxPreloadTiles);
+		return Math.Min(_window!.Width / 2, _config.RecenterThresholdTiles + preloadTiles);
 	}
 
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
