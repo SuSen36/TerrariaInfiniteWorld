@@ -262,7 +262,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (!_initialized || Main.dedServ || player.dead)
+		if (!_initialized || !player.active || player.dead)
 		{
 			return false;
 		}
@@ -273,10 +273,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
+		long previousOriginX = _window.OriginX;
 		long globalTileX = (long)Math.Floor(globalPixelX / 16d);
 		if (!MoveWindowToContain(globalTileX))
 		{
 			return false;
+		}
+
+		if (Main.netMode == NetmodeID.Server && previousOriginX != _window.OriginX)
+		{
+			SyncWindowStateIfNeeded(force: true);
 		}
 
 		float localPixelX = (float)(globalPixelX - (double)_window.OriginX * 16d);
@@ -645,10 +651,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		long oldOriginX = _window.OriginX;
 		long newOriginX = globalTileX - _window.Width / 2L;
+		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
 		FlushActiveWindow();
 		TryGenerateExposedRange(oldOriginX, newOriginX);
 		_window.MoveOrigin(newOriginX);
 		RestoreActiveWindow();
+		ShiftEntities((oldOriginX - newOriginX) * 16f);
+		RestorePlayerAnchors(playerAnchors);
 		return _window.ContainsGlobal(globalTileX, 0);
 	}
 
