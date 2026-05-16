@@ -367,6 +367,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return true;
+		}
+
 		int safePadding = Math.Max(100, _config.RecenterThresholdTiles + 16);
 		int startX = Math.Max(5, safePadding);
 		int endExclusive = Math.Min(_window!.Width - 5, _window.Width - safePadding);
@@ -394,6 +399,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (!CanOverridePlayerTeleport(player))
 		{
 			return false;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return true;
 		}
 
 		long globalSpawnX = Main.spawnTileX;
@@ -626,6 +636,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
 	{
 		if (_window == null || _store == null)
+		{
+			return false;
+		}
+
+		if (generateMissing && Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return false;
 		}
@@ -1134,7 +1149,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool TryRecenterAroundPlayer(Player player)
 	{
-		if (_window == null || Main.gameMenu)
+		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return false;
 		}
@@ -1166,7 +1181,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool TryRecenterAroundScreen()
 	{
-		if (_window == null || Main.gameMenu)
+		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return false;
 		}
@@ -1195,7 +1210,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void Recenter(int direction)
 	{
-		if (_window == null)
+		if (_window == null || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
