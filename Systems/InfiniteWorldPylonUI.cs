@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using Terraria;
 using Terraria.Audio;
+using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Tile_Entities;
 using Terraria.ID;
@@ -233,7 +234,23 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 		Close();
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system != null)
+		if (system == null || !system.TryGetWindowOrigin(out long originX))
+		{
+			return;
+		}
+
+		bool inView = entry.GlobalX >= originX && entry.GlobalX < originX + Main.maxTilesX;
+		if (inView)
+		{
+			int localX = (int)(entry.GlobalX - originX);
+			TeleportPylonInfo info = new()
+			{
+				PositionInTiles = new Point16(localX, entry.Y),
+				TypeOfPylon = entry.PylonType
+			};
+			Main.PylonSystem.RequestTeleportation(info, Main.LocalPlayer);
+		}
+		else
 		{
 			system.RequestPylonTeleport(Main.LocalPlayer, entry.GlobalX, entry.Y, entry.PylonType);
 		}

@@ -202,7 +202,7 @@ internal static class InfiniteWorldNet
 
 		Player player = Main.player[playerId];
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		system.ExecutePylonTeleport(player, globalTileX, tileY);
+		system.ExecutePylonTeleport(player, globalTileX, tileY, pylonType);
 
 		if (system.TryCapturePlayerPosition(player, out double syncedGlobalPixelX, out float syncedPixelY))
 		{

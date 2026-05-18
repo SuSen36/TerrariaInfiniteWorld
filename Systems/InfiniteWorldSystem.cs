@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.WorldBuilding;
 using Terraria.ModLoader;
@@ -1022,16 +1023,41 @@ public sealed class InfiniteWorldSystem : ModSystem
 		ExecutePylonTeleport(player, globalTileX, tileY);
 	}
 
-	internal void ExecutePylonTeleport(Player player, long globalTileX, int tileY)
+	internal void ExecutePylonTeleport(Player player, long globalTileX, int tileY, TeleportPylonType pylonType)
 	{
 		if (!MoveWindowToLoadedTeleportView(globalTileX))
 		{
 			return;
 		}
 
+		Main.PylonSystem.RequestImmediateUpdate();
+
 		int localX = _window!.ToLocalX(globalTileX);
-		Vector2 target = new((localX + 1.5f) * 16f, (tileY + 2f) * 16f);
-		TeleportPlayer(player, target, TeleportationStyleID.TeleportationPotion, failed: false);
+		TeleportPylonInfo? destInfo = null;
+		foreach (TeleportPylonInfo pylon in Main.PylonSystem.Pylons)
+		{
+			if (pylon.PositionInTiles.X == localX && pylon.PositionInTiles.Y == tileY)
+			{
+				destInfo = pylon;
+				break;
+			}
+		}
+
+		if (destInfo == null)
+		{
+			return;
+		}
+
+		TeleportPylonInfo info = destInfo.Value;
+		Vector2 position = info.PositionInTiles.ToWorldCoordinates() - new Vector2(0f, player.HeightOffsetBoost);
+		info.ModPylon?.ModifyTeleportationPosition(info, ref position);
+		player.Teleport(position, 9, (int)info.TypeOfPylon);
+		player.velocity = Vector2.Zero;
+		if (Main.netMode == NetmodeID.Server)
+		{
+			RemoteClient.CheckSection(player.whoAmI, player.position);
+			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, position.X, position.Y, 9, 0, (int)info.TypeOfPylon);
+		}
 	}
 
 	private static void EnsureNpcSpawnLimitViews()

@@ -8,7 +8,7 @@ public sealed class InfiniteWorldPylonTile : GlobalTile
 {
 	public override bool RightClick(int i, int j, int type)
 	{
-		if (type != TileID.TeleportationPylon)
+		if (type < 0 || type >= TileID.Sets.CountsAsPylon.Length || !TileID.Sets.CountsAsPylon[type])
 		{
 			return base.RightClick(i, j, type);
 		}
