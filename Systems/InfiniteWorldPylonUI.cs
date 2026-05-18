@@ -27,14 +27,16 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 	private bool _visible;
 	private int _currentPage;
 	private List<StoredPylonEntry> _entries = new();
+	private StoredPylonEntry _sourceEntry;
 	private long _windowOriginX;
 	private bool _escapeReleased = true;
 
 	public bool IsVisible => _visible;
 
-	public void Open(List<StoredPylonEntry> entries, long windowOriginX)
+	public void Open(List<StoredPylonEntry> entries, long windowOriginX, StoredPylonEntry sourceEntry)
 	{
 		_entries = entries;
+		_sourceEntry = sourceEntry;
 		_windowOriginX = windowOriginX;
 
 		long playerGlobalX = windowOriginX + (long)(Main.LocalPlayer.position.X / 16f);
@@ -252,7 +254,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 		}
 		else
 		{
-			system.RequestPylonTeleport(Main.LocalPlayer, entry.GlobalX, entry.Y, entry.PylonType);
+			system.RequestPylonTeleport(Main.LocalPlayer, _sourceEntry, entry);
 		}
 	}
 
@@ -286,6 +288,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 		_visible = false;
 		_currentPage = 0;
 		_entries.Clear();
+		_sourceEntry = default;
 		_windowOriginX = 0L;
 		_escapeReleased = true;
 	}

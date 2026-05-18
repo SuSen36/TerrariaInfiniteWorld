@@ -10,22 +10,24 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
-internal readonly record struct StoredPylonEntry(long GlobalX, int Y, TeleportPylonType PylonType);
+internal readonly record struct StoredPylonEntry(long GlobalX, int Y, TeleportPylonType PylonType, bool IsTeleportDestinationValid);
+
+internal readonly record struct StoredPylonState(TeleportPylonType PylonType, bool IsTeleportDestinationValid);
 
 internal sealed class InfiniteWorldPylonRegistry
 {
-	private readonly Dictionary<(long GlobalX, int Y), TeleportPylonType> _pylons = new();
+	private readonly Dictionary<(long GlobalX, int Y), StoredPylonState> _pylons = new();
 
 	public int Count => _pylons.Count;
 
-	public IReadOnlyDictionary<(long GlobalX, int Y), TeleportPylonType> All => _pylons;
+	public IReadOnlyDictionary<(long GlobalX, int Y), StoredPylonState> All => _pylons;
 
 	public void Clear()
 	{
 		_pylons.Clear();
 	}
 
-	public void UpdateFromActiveWindow(ActiveWindow window)
+	public void UpdateFromActiveWindow(ActiveWindow window, Func<TeleportPylonInfo, bool>? validateDestination = null)
 	{
 		List<(long, int)> toRemove = new();
 		foreach (var key in _pylons.Keys)
@@ -56,8 +58,14 @@ internal sealed class InfiniteWorldPylonRegistry
 					continue;
 				}
 
+				TeleportPylonInfo info = new()
+				{
+					PositionInTiles = te.Position,
+					TypeOfPylon = pylonType.Value
+				};
 				long globalX = window.ToGlobalX(te.Position.X);
-				_pylons[(globalX, te.Position.Y)] = pylonType.Value;
+				bool isValid = validateDestination?.Invoke(info) ?? true;
+				_pylons[(globalX, te.Position.Y)] = new StoredPylonState(pylonType.Value, isValid);
 			}
 		}
 	}
@@ -67,7 +75,7 @@ internal sealed class InfiniteWorldPylonRegistry
 		List<StoredPylonEntry> entries = new(_pylons.Count);
 		foreach (var kvp in _pylons)
 		{
-			entries.Add(new StoredPylonEntry(kvp.Key.GlobalX, kvp.Key.Y, kvp.Value));
+			entries.Add(new StoredPylonEntry(kvp.Key.GlobalX, kvp.Key.Y, kvp.Value.PylonType, kvp.Value.IsTeleportDestinationValid));
 		}
 
 		entries.Sort((a, b) => a.GlobalX.CompareTo(b.GlobalX));
@@ -83,7 +91,8 @@ internal sealed class InfiniteWorldPylonRegistry
 			{
 				["globalX"] = kvp.Key.GlobalX,
 				["y"] = kvp.Key.Y,
-				["type"] = (byte)kvp.Value
+				["type"] = (int)kvp.Value.PylonType,
+				["valid"] = kvp.Value.IsTeleportDestinationValid
 			});
 		}
 
@@ -103,8 +112,9 @@ internal sealed class InfiniteWorldPylonRegistry
 		{
 			long globalX = pt.GetLong("globalX");
 			int y = pt.Get<int>("y");
-			byte type = pt.GetByte("type");
-			_pylons[(globalX, y)] = (TeleportPylonType)type;
+			int type = pt.GetAsInt("type");
+			bool isValid = !pt.ContainsKey("valid") || pt.GetBool("valid");
+			_pylons[(globalX, y)] = new StoredPylonState((TeleportPylonType)type, isValid);
 		}
 	}
 

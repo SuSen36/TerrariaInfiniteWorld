@@ -20,7 +20,7 @@ public sealed class InfiniteWorldPylonTile : GlobalTile
 			return base.RightClick(i, j, type);
 		}
 
-		if (!system.TryGetWindowOrigin(out long originX))
+		if (!system.TryGetWindowOrigin(out long originX) || !system.TryGetPylonEntryAtLocalTile(i, j, out StoredPylonEntry sourceEntry))
 		{
 			return base.RightClick(i, j, type);
 		}
@@ -31,7 +31,7 @@ public sealed class InfiniteWorldPylonTile : GlobalTile
 			return base.RightClick(i, j, type);
 		}
 
-		ui.Open(entries, originX);
+		ui.Open(entries, originX, sourceEntry);
 		return true;
 	}
 }
