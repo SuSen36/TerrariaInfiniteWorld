@@ -29,6 +29,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
+	private readonly InfiniteWorldPylonRegistry _pylonRegistry = new();
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
@@ -171,6 +172,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
+		_pylonRegistry.Clear();
 		InvalidateBoundaryCoverage();
 		_initialized = false;
 		_leftEdgeGenerated = false;
@@ -218,6 +220,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_globalWorldFeatures = GlobalWorldFeaturePersistence.Load(tag);
+		_pylonRegistry.Load(tag);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
 	}
@@ -238,6 +241,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
 		GlobalWorldFeaturePersistence.Save(tag, _globalWorldFeatures!);
+		_pylonRegistry.Save(tag);
 	}
 
 	public override void NetSend(BinaryWriter writer)
@@ -990,6 +994,44 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		originX = _window?.OriginX ?? 0L;
 		return _window != null;
+	}
+
+	internal List<StoredPylonEntry> GetPylonEntries()
+	{
+		if (_window != null)
+		{
+			_pylonRegistry.UpdateFromActiveWindow(_window);
+		}
+
+		return _pylonRegistry.GetSortedEntries();
+	}
+
+	internal void RequestPylonTeleport(Player player, long globalTileX, int tileY, TeleportPylonType pylonType)
+	{
+		if (!CanOverridePlayerTeleport(player))
+		{
+			return;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			InfiniteWorldNet.SendPylonTeleportRequest(player.whoAmI, globalTileX, tileY, pylonType);
+			return;
+		}
+
+		ExecutePylonTeleport(player, globalTileX, tileY);
+	}
+
+	internal void ExecutePylonTeleport(Player player, long globalTileX, int tileY)
+	{
+		if (!MoveWindowToLoadedTeleportView(globalTileX))
+		{
+			return;
+		}
+
+		int localX = _window!.ToLocalX(globalTileX);
+		Vector2 target = new((localX + 1.5f) * 16f, (tileY + 2f) * 16f);
+		TeleportPlayer(player, target, TeleportationStyleID.TeleportationPotion, failed: false);
 	}
 
 	private static void EnsureNpcSpawnLimitViews()
@@ -1833,6 +1875,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		_pylonRegistry.UpdateFromActiveWindow(_window);
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)
