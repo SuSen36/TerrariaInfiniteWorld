@@ -36,6 +36,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private IChunkGenerator? _generator;
 	private GlobalWorldFeatureSet? _globalWorldFeatures;
 	private IVanillaSegmentEvilProvider? _evilProvider;
+	private readonly HashSet<ChunkCoord> _generatedChunks = new();
+	private bool _boundaryCoverageCached;
+	private long _boundaryCoverageOriginX;
+	private int _boundaryCoverageWidth;
+	private int _boundaryCoverageHeight;
 	private bool _initialized;
 	private bool _leftEdgeGenerated;
 	private bool _rightEdgeGenerated;
@@ -59,6 +64,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void ShellphoneSpawnHook(ShellphoneSpawnOrig orig, Player self);
 	private delegate void SpawnNPCOrig();
 	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
+	private delegate bool StructureCanPlaceOrig(StructureMap self, Rectangle area, bool[] validTiles, int padding);
+	private delegate bool StructureCanPlaceHook(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding);
 
 	public InfiniteWorldSystem()
 	{
@@ -116,6 +123,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			MonoModHooks.Add(spawnNPC, new SpawnNPCHook(SpawnNPCDetour));
 		}
+
+		MethodInfo structureCanPlace = typeof(StructureMap).GetMethod(nameof(StructureMap.CanPlace), new[] { typeof(Rectangle), typeof(bool[]), typeof(int) });
+		if (structureCanPlace == null)
+		{
+			Mod.Logger.Warn("Could not hook StructureMap.CanPlace; worldgen structure bounds protection is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(structureCanPlace, new StructureCanPlaceHook(StructureCanPlaceDetour));
+		}
 	}
 
 	public override void ClearWorld()
@@ -129,6 +146,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_evilProvider = null;
 		_segmentSettings = null;
 		_dirtyChunks.Clear();
+		_generatedChunks.Clear();
+		InvalidateBoundaryCoverage();
 		_initialized = false;
 		_leftEdgeGenerated = false;
 		_rightEdgeGenerated = false;
@@ -683,6 +702,39 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private static bool StructureCanPlaceDetour(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding)
+	{
+		if (!IsStructurePlacementInTileMap(area, padding))
+		{
+			return false;
+		}
+
+		try
+		{
+			return orig(self, area, validTiles, padding);
+		}
+		catch (IndexOutOfRangeException)
+		{
+			return false;
+		}
+	}
+
+	private static bool IsStructurePlacementInTileMap(Rectangle area, int padding)
+	{
+		long left = (long)area.X - padding;
+		long top = (long)area.Y - padding;
+		long right = (long)area.X + area.Width + padding;
+		long bottom = (long)area.Y + area.Height + padding;
+		return right > left &&
+			bottom > top &&
+			left >= 0L &&
+			top >= 0L &&
+			right <= Main.tile.Width &&
+			bottom <= Main.tile.Height &&
+			right <= Main.maxTilesX &&
+			bottom <= Main.maxTilesY;
+	}
+
 	private bool TryApplyPerViewNearbyNpcCounts(out float[] originalNearbyNpcCounts, out bool[] activeBeforeSpawn)
 	{
 		originalNearbyNpcCounts = Array.Empty<float>();
@@ -897,8 +949,28 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		if (_window == null || _store == null)
+		{
+			_leftEdgeGenerated = false;
+			_rightEdgeGenerated = false;
+			InvalidateBoundaryCoverage();
+			return;
+		}
+
+		if (_boundaryCoverageCached &&
+			_boundaryCoverageOriginX == _window.OriginX &&
+			_boundaryCoverageWidth == _window.Width &&
+			_boundaryCoverageHeight == _window.Height)
+		{
+			return;
+		}
+
 		_leftEdgeGenerated = TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
 		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
+		_boundaryCoverageOriginX = _window.OriginX;
+		_boundaryCoverageWidth = _window.Width;
+		_boundaryCoverageHeight = _window.Height;
+		_boundaryCoverageCached = true;
 	}
 
 	private void PrepareNearbyRecenterTargetWindows()
@@ -1012,7 +1084,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool IsChunkGenerated(ChunkCoord coord)
 	{
-		return _store?.Load(coord)?.Generated == true;
+		if (_generatedChunks.Contains(coord))
+		{
+			return true;
+		}
+
+		ChunkData? chunk = LoadStoredChunk(coord);
+		return chunk?.Generated == true;
 	}
 
 	private long GetRecenterTargetOriginX(int direction)
@@ -1026,7 +1104,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return Math.Min(_config.RecenterShiftTiles, _window!.Width / 3);
 	}
 
-	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state)
+	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state, bool refreshBoundaryCoverage = true)
 	{
 		EnsureRuntime();
 		if (_window == null)
@@ -1035,7 +1113,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (!UsesRemoteWindowState)
+		if (refreshBoundaryCoverage && !UsesRemoteWindowState)
 		{
 			RefreshDynamicBoundaryCoverage();
 		}
@@ -1047,6 +1125,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
 		long previousOriginX = _window?.OriginX ?? state.OriginX;
+		int previousWidth = _window?.Width ?? state.Width;
+		int previousHeight = _window?.Height ?? state.Height;
+		bool wasInitialized = _initialized;
 		bool shouldShiftClientEntities = UsesRemoteWindowState
 			&& _initialized
 			&& _window != null
@@ -1074,7 +1155,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 				ShiftEntities((previousOriginX - state.OriginX) * 16f);
 			}
 
-			RequestMapRedraw();
+			if (wasInitialized != state.Initialized || previousOriginX != state.OriginX || previousWidth != state.Width || previousHeight != state.Height)
+			{
+				RequestMapRedraw();
+			}
+
 			return;
 		}
 
@@ -1673,11 +1758,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+		if (_generator is IChunkGeneratorPreloader preloader)
+		{
+			preloader.Prepare(activeChunks, _geometry);
+		}
+
 		HashSet<ChunkCoord> chunksToSave = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
-			bool loadedFromStore = _store.Exists(coord);
-			ChunkData chunk = _store.Load(coord) ?? _generator.Generate(coord, _geometry);
+			ChunkData? storedChunk = LoadStoredChunk(coord);
+			bool loadedFromStore = storedChunk != null;
+			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk, carriedNpcs);
 			if (!loadedFromStore && chunk.Dirty)
 			{
@@ -1749,7 +1840,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private ChunkData CaptureChunk(ChunkCoord coord, long windowOriginX, GlobalRange? captureRange)
 	{
-		ChunkData chunk = _store?.Load(coord)?.CloneClean() ?? new ChunkData(coord, _geometry.Width, _geometry.Height)
+		ChunkData chunk = LoadStoredChunk(coord)?.CloneClean() ?? new ChunkData(coord, _geometry.Width, _geometry.Height)
 		{
 			Generated = true
 		};
@@ -1820,10 +1911,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private ChunkData? LoadStoredChunk(ChunkCoord coord)
+	{
+		ChunkData? chunk = _store?.Load(coord);
+		if (chunk?.Generated == true)
+		{
+			_generatedChunks.Add(coord);
+		}
+
+		return chunk;
+	}
+
 	private void SaveChunk(ChunkData chunk)
 	{
 		_store!.Save(chunk);
+		if (chunk.Generated && _generatedChunks.Add(chunk.Coord))
+		{
+			InvalidateBoundaryCoverage();
+		}
+
 		_dirtyChunks.MarkClean(chunk.Coord);
+	}
+
+	private void InvalidateBoundaryCoverage()
+	{
+		_boundaryCoverageCached = false;
 	}
 
 	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)

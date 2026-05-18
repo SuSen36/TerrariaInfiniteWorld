@@ -67,7 +67,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	private void CacheWindowState()
 	{
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) && windowState.Initialized)
+		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
 			_cachedOriginX = windowState.OriginX;
 			_cachedWindowValid = true;
