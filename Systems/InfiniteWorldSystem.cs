@@ -68,6 +68,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate bool StructureCanPlaceHook(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding);
 	private delegate void HardUpdateWorldOrig(int i, int j);
 	private delegate void HardUpdateWorldHook(HardUpdateWorldOrig orig, int i, int j);
+	private delegate void WOFTongueOrig(Player self);
+	private delegate void WOFTongueHook(WOFTongueOrig orig, Player self);
 
 	public InfiniteWorldSystem()
 	{
@@ -144,6 +146,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(hardUpdateWorld, new HardUpdateWorldHook(HardUpdateWorldDetour));
+		}
+
+		MethodInfo wofTongue = typeof(Player).GetMethod("WOFTongue", BindingFlags.Public | BindingFlags.Instance);
+		if (wofTongue == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.WOFTongue; Wall of Flesh edge death override is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(wofTongue, new WOFTongueHook(WOFTongueDetour));
 		}
 	}
 
@@ -760,6 +772,44 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
+	{
+		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system == null || system._window == null)
+		{
+			orig(self);
+			return;
+		}
+
+		if (Main.wofNPCIndex < 0 || !Main.npc[Main.wofNPCIndex].active)
+		{
+			return;
+		}
+
+		NPC wof = Main.npc[Main.wofNPCIndex];
+		float savedX = wof.position.X;
+		float safeMin = 700f;
+		float safeMax = (Main.maxTilesX - 40) * 16f;
+
+		if (wof.position.X < safeMin)
+		{
+			wof.position.X = safeMin;
+		}
+		else if (wof.position.X > safeMax)
+		{
+			wof.position.X = safeMax;
+		}
+
+		try
+		{
+			orig(self);
+		}
+		finally
+		{
+			wof.position.X = savedX;
+		}
+	}
+
 	private static bool IsStructurePlacementInTileMap(Rectangle area, int padding)
 	{
 		long left = (long)area.X - padding;
@@ -936,7 +986,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private bool TryGetWindowOrigin(out long originX)
+	internal bool TryGetWindowOrigin(out long originX)
 	{
 		originX = _window?.OriginX ?? 0L;
 		return _window != null;
