@@ -64,6 +64,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void ShellphoneSpawnHook(ShellphoneSpawnOrig orig, Player self);
 	private delegate void SpawnNPCOrig();
 	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
+	private delegate bool StructureCanPlaceOrig(StructureMap self, Rectangle area, bool[] validTiles, int padding);
+	private delegate bool StructureCanPlaceHook(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding);
 
 	public InfiniteWorldSystem()
 	{
@@ -120,6 +122,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(spawnNPC, new SpawnNPCHook(SpawnNPCDetour));
+		}
+
+		MethodInfo structureCanPlace = typeof(StructureMap).GetMethod(nameof(StructureMap.CanPlace), new[] { typeof(Rectangle), typeof(bool[]), typeof(int) });
+		if (structureCanPlace == null)
+		{
+			Mod.Logger.Warn("Could not hook StructureMap.CanPlace; worldgen structure bounds protection is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(structureCanPlace, new StructureCanPlaceHook(StructureCanPlaceDetour));
 		}
 	}
 
@@ -688,6 +700,39 @@ public sealed class InfiniteWorldSystem : ModSystem
 			system.AssignNewNpcSpawnLimitViews(activeBeforeSpawn);
 			RestoreNearbyNpcCounts(originalNearbyNpcCounts);
 		}
+	}
+
+	private static bool StructureCanPlaceDetour(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding)
+	{
+		if (!IsStructurePlacementInTileMap(area, padding))
+		{
+			return false;
+		}
+
+		try
+		{
+			return orig(self, area, validTiles, padding);
+		}
+		catch (IndexOutOfRangeException)
+		{
+			return false;
+		}
+	}
+
+	private static bool IsStructurePlacementInTileMap(Rectangle area, int padding)
+	{
+		long left = (long)area.X - padding;
+		long top = (long)area.Y - padding;
+		long right = (long)area.X + area.Width + padding;
+		long bottom = (long)area.Y + area.Height + padding;
+		return right > left &&
+			bottom > top &&
+			left >= 0L &&
+			top >= 0L &&
+			right <= Main.tile.Width &&
+			bottom <= Main.tile.Height &&
+			right <= Main.maxTilesX &&
+			bottom <= Main.maxTilesY;
 	}
 
 	private bool TryApplyPerViewNearbyNpcCounts(out float[] originalNearbyNpcCounts, out bool[] activeBeforeSpawn)
