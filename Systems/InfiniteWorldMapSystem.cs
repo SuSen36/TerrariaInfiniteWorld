@@ -66,7 +66,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		}
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) || !windowState.Initialized)
+		if (!system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) || !windowState.Initialized)
 		{
 			return;
 		}
@@ -97,7 +97,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		}
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) && windowState.Initialized)
+		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
 			if (!_wasFullscreen || !_hasGlobalCenter)
 			{
