@@ -66,6 +66,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
 	private delegate bool StructureCanPlaceOrig(StructureMap self, Rectangle area, bool[] validTiles, int padding);
 	private delegate bool StructureCanPlaceHook(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding);
+	private delegate void HardUpdateWorldOrig(int i, int j);
+	private delegate void HardUpdateWorldHook(HardUpdateWorldOrig orig, int i, int j);
 
 	public InfiniteWorldSystem()
 	{
@@ -132,6 +134,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(structureCanPlace, new StructureCanPlaceHook(StructureCanPlaceDetour));
+		}
+
+		MethodInfo hardUpdateWorld = typeof(WorldGen).GetMethod(nameof(WorldGen.hardUpdateWorld), BindingFlags.Public | BindingFlags.Static);
+		if (hardUpdateWorld == null)
+		{
+			Mod.Logger.Warn("Could not hook WorldGen.hardUpdateWorld; biome spread limiting is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(hardUpdateWorld, new HardUpdateWorldHook(HardUpdateWorldDetour));
 		}
 	}
 
@@ -716,6 +728,35 @@ public sealed class InfiniteWorldSystem : ModSystem
 		catch (IndexOutOfRangeException)
 		{
 			return false;
+		}
+	}
+
+	private static void HardUpdateWorldDetour(HardUpdateWorldOrig orig, int i, int j)
+	{
+		if (!Main.hardMode || i < 0 || i >= Main.maxTilesX || j < 0 || j >= Main.maxTilesY)
+		{
+			orig(i, j);
+			return;
+		}
+
+		int tileType = Main.tile[i, j].type;
+		if (!BiomeSpreadLimiter.IsSpreadingSourceTile(tileType))
+		{
+			orig(i, j);
+			return;
+		}
+
+		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system?._window == null || system._globalWorldFeatures == null)
+		{
+			orig(i, j);
+			return;
+		}
+
+		BiomeSpreadLimiter limiter = new(system._window, system._globalWorldFeatures);
+		if (limiter.IsSpreadAllowed(i))
+		{
+			orig(i, j);
 		}
 	}
 
