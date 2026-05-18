@@ -75,9 +75,8 @@ public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
-			if (player.active && !player.dead && player.position.Y > Main.UnderworldLayer * 16)
+			if (player.active && !player.dead && player.gross)
 			{
-				player.AddBuff(BuffID.Horrified, 600);
 				player.KillMe(PlayerDeathReason.ByOther(12), 1000.0, 0);
 			}
 		}
