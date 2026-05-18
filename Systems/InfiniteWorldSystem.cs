@@ -1048,16 +1048,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		TeleportPylonInfo info = destInfo.Value;
-		Vector2 position = info.PositionInTiles.ToWorldCoordinates() - new Vector2(0f, player.HeightOffsetBoost);
-		info.ModPylon?.ModifyTeleportationPosition(info, ref position);
-		player.Teleport(position, 9, (int)info.TypeOfPylon);
-		player.velocity = Vector2.Zero;
-		if (Main.netMode == NetmodeID.Server)
-		{
-			RemoteClient.CheckSection(player.whoAmI, player.position);
-			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, position.X, position.Y, 9, 0, (int)info.TypeOfPylon);
-		}
+		// Temporarily position the player near the destination pylon so that
+		// vanilla HandleTeleportRequest's source-pylon proximity check passes.
+		// The original source pylon was already validated when the player
+		// right-clicked it to open the teleport UI.
+		player.position = destInfo.Value.PositionInTiles.ToWorldCoordinates();
+		Main.PylonSystem.HandleTeleportRequest(destInfo.Value, player.whoAmI);
 	}
 
 	private static void EnsureNpcSpawnLimitViews()
