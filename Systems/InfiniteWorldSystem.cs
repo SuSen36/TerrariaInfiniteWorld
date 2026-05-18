@@ -1245,7 +1245,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store ??= new FileChunkStore(GetChunkStorePath());
 		_templateStore ??= new FileChunkStore(GetTemplateChunkStorePath());
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
+		_evilProvider ??= CreateDefaultEvilProvider(worldSeed);
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_templateStore, _store, _geometry, Main.maxTilesX, worldSeed),
 			_evilProvider,
@@ -1253,6 +1253,34 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_geometry,
 			_segmentSettings,
 			_globalWorldFeatures);
+	}
+
+	private static IVanillaSegmentEvilProvider CreateDefaultEvilProvider(int worldSeed)
+	{
+		bool isDualEvil = Main.drunkWorld || Main.zenithWorld;
+		if (isDualEvil)
+		{
+			return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson, VanillaSegmentEvilMode.Dual, GenVars.crimsonLeft);
+		}
+
+		return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
+	}
+
+	public bool SetEvilProvider(IVanillaSegmentEvilProvider provider)
+	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
+		_evilProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+		return true;
+	}
+
+	public IVanillaSegmentEvilProvider? GetEvilProvider()
+	{
+		EnsureRuntime();
+		return _evilProvider;
 	}
 
 	public IReadOnlyList<GlobalWorldFeature> GetGlobalWorldFeatures()

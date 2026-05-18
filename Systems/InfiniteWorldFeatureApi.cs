@@ -1,5 +1,6 @@
 using System;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
@@ -19,6 +20,8 @@ internal static class InfiniteWorldFeatureApi
 			"RegisterGlobalWorldFeature" => Register(system, args),
 			"RemoveGlobalWorldFeature" => Remove(system, args),
 			"GetGlobalWorldFeatures" => system.GetGlobalWorldFeatures(),
+			"SetEvilProvider" => SetEvil(system, args),
+			"GetEvilProvider" => system.GetEvilProvider()!,
 			_ => throw new ArgumentException($"Unknown TerrariaInfiniteWorld feature API command '{command}'.", nameof(args))
 		};
 	}
@@ -41,5 +44,15 @@ internal static class InfiniteWorldFeatureApi
 		}
 
 		return system.RemoveGlobalWorldFeature(id);
+	}
+
+	private static bool SetEvil(InfiniteWorldSystem system, object[] args)
+	{
+		if (args.Length < 2 || args[1] is not IVanillaSegmentEvilProvider provider)
+		{
+			throw new ArgumentException("SetEvilProvider expects an IVanillaSegmentEvilProvider argument.", nameof(args));
+		}
+
+		return system.SetEvilProvider(provider);
 	}
 }
