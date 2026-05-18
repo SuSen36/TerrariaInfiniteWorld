@@ -31,6 +31,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private readonly InfiniteWorldPylonRegistry _pylonRegistry = new();
+	private static FieldInfo? _pylonSystemSceneMetrics;
+	private static MethodInfo? _doesPylonAcceptTeleportation;
 	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
@@ -159,6 +161,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			MonoModHooks.Add(wofTongue, new WOFTongueHook(WOFTongueDetour));
 		}
+
+		_pylonSystemSceneMetrics = typeof(TeleportPylonsSystem).GetField("_sceneMetrics", BindingFlags.NonPublic | BindingFlags.Instance);
+		_doesPylonAcceptTeleportation = typeof(TeleportPylonsSystem).GetMethod("DoesPylonAcceptTeleportation", BindingFlags.NonPublic | BindingFlags.Instance);
 	}
 
 	public override void ClearWorld()
@@ -1004,7 +1009,117 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_pylonRegistry.UpdateFromActiveWindow(_window);
 		}
 
-		return _pylonRegistry.GetSortedEntries();
+		List<StoredPylonEntry> all = _pylonRegistry.GetSortedEntries();
+		if (_window == null)
+		{
+			return all;
+		}
+
+		List<StoredPylonEntry> valid = new(all.Count);
+		foreach (StoredPylonEntry entry in all)
+		{
+			if (!_window.ContainsGlobal(entry.GlobalX, entry.Y))
+			{
+				if (!NPC.AnyDanger(quickBossNPCCheck: false, ignorePillarsAndMoonlordCountdown: true))
+				{
+					valid.Add(entry);
+				}
+
+				continue;
+			}
+
+			int localX = _window.ToLocalX(entry.GlobalX);
+			TeleportPylonInfo? found = null;
+			foreach (TeleportPylonInfo pylon in Main.PylonSystem.Pylons)
+			{
+				if (pylon.PositionInTiles.X == localX && pylon.PositionInTiles.Y == entry.Y)
+				{
+					found = pylon;
+					break;
+				}
+			}
+
+			if (found != null && IsDestinationPylonValid(found.Value, Main.LocalPlayer))
+			{
+				valid.Add(entry);
+			}
+		}
+
+		return valid;
+	}
+
+	private bool IsDestinationPylonValid(TeleportPylonInfo info, Player player)
+	{
+		// NPC count check (delegates to vanilla/mod hooks)
+		int necessaryNPCCount = info.TypeOfPylon == TeleportPylonType.Victory ? 0 : 2;
+		bool? modNpc = PylonLoader.ValidTeleportCheck_PreNPCCount(info, ref necessaryNPCCount);
+		if (modNpc.HasValue)
+		{
+			if (!modNpc.Value) return false;
+		}
+		else if (info.ModPylon != null)
+		{
+			if (!info.ModPylon.ValidTeleportCheck_NPCCount(info, necessaryNPCCount)) return false;
+		}
+		else
+		{
+			if (!TeleportPylonsSystem.DoesPositionHaveEnoughNPCs(necessaryNPCCount, info.PositionInTiles)) return false;
+		}
+
+		// Danger check (delegates to vanilla/mod hooks)
+		bool noDanger = !NPC.AnyDanger(quickBossNPCCheck: false, ignorePillarsAndMoonlordCountdown: true);
+		bool? modDanger = PylonLoader.ValidTeleportCheck_PreAnyDanger(info);
+		if (modDanger.HasValue)
+		{
+			if (!modDanger.Value) return false;
+		}
+		else
+		{
+			bool dangerValid = info.ModPylon?.ValidTeleportCheck_AnyDanger(info) ?? noDanger;
+			if (!dangerValid) return false;
+		}
+
+		// Lihzahrd temple check
+		if (!NPC.downedPlantBoss && (double)info.PositionInTiles.Y > Main.worldSurface &&
+			Framing.GetTileSafely(info.PositionInTiles.X, info.PositionInTiles.Y).wall == WallID.LihzahrdBrickUnsafe)
+		{
+			return false;
+		}
+
+		// Biome check: scan scene metrics at destination, then call vanilla validation
+		SceneMetrics metrics = _pylonSystemSceneMetrics?.GetValue(Main.PylonSystem) as SceneMetrics;
+		if (metrics != null)
+		{
+			metrics.ScanAndExportToMain(new SceneMetricsScanSettings
+			{
+				VisualScanArea = null,
+				BiomeScanCenterPositionInWorld = info.PositionInTiles.ToWorldCoordinates(),
+				ScanOreFinderData = false
+			});
+
+			bool? modBiome = PylonLoader.ValidTeleportCheck_PreBiomeRequirements(info, metrics);
+			if (modBiome.HasValue)
+			{
+				if (!modBiome.Value) return false;
+			}
+			else if (info.ModPylon != null)
+			{
+				if (!info.ModPylon.ValidTeleportCheck_BiomeRequirements(info, metrics)) return false;
+			}
+			else if (_doesPylonAcceptTeleportation != null)
+			{
+				bool accepted = (bool)_doesPylonAcceptTeleportation.Invoke(Main.PylonSystem, new object[] { info, player });
+				if (!accepted) return false;
+			}
+		}
+
+		// Mod destination post-check
+		bool destValid = true;
+		string? errorKey = null;
+		info.ModPylon?.ValidTeleportCheck_DestinationPostCheck(info, ref destValid, ref errorKey);
+		if (!destValid) return false;
+
+		return true;
 	}
 
 	internal void RequestPylonTeleport(Player player, long globalTileX, int tileY, TeleportPylonType pylonType)
