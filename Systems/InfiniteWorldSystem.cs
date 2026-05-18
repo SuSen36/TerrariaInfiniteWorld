@@ -1020,7 +1020,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		ExecutePylonTeleport(player, globalTileX, tileY);
+		ExecutePylonTeleport(player, globalTileX, tileY, pylonType);
 	}
 
 	internal void ExecutePylonTeleport(Player player, long globalTileX, int tileY, TeleportPylonType pylonType)
