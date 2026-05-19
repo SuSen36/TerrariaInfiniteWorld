@@ -70,7 +70,7 @@ internal static class TileSnapshotAdapter
 		tile.IsWallFullbright = snapshot.FullbrightWall;
 	}
 
-	private static LiquidKind GetLiquidKind(Tile tile)
+	public static LiquidKind GetLiquidKind(Tile tile)
 	{
 		if (tile.LiquidAmount == 0)
 		{

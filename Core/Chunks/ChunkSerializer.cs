@@ -17,7 +17,7 @@ public static class ChunkSerializer
     /// <summary>文件魔数，用于校验文件格式。</summary>
     private const string Magic = "TIWC";
     /// <summary>当前序列化格式版本号。</summary>
-    private const int FormatVersion = 5;
+    private const int FormatVersion = 6;
 
     /// <summary>将 chunk 数据写入流：魔数→版本→坐标→尺寸→图格→持久化对象。</summary>
     public static void Write(Stream stream, ChunkData chunk)
@@ -49,7 +49,7 @@ public static class ChunkSerializer
         WriteLiquidBuffers(writer, chunk.LiquidBuffers);
     }
 
-    /// <summary>从流中读取 chunk 数据，支持版本 1–5 的格式。</summary>
+    /// <summary>从流中读取 chunk 数据，支持版本 1–6 的格式。</summary>
     public static ChunkData Read(Stream stream)
     {
         using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
@@ -105,7 +105,7 @@ public static class ChunkSerializer
                 ReadModContainers(reader, chunk.ModContainers, version);
             }
 
-            ReadLiquids(reader, chunk.Liquids);
+            ReadLiquids(reader, chunk.Liquids, version);
             ReadLiquidBuffers(reader, chunk.LiquidBuffers);
         }
 
@@ -445,10 +445,11 @@ public static class ChunkSerializer
             writer.Write(liquid.Y);
             writer.Write(liquid.Kill);
             writer.Write(liquid.Delay);
+            writer.Write(liquid.Deferred);
         }
     }
 
-    private static void ReadLiquids(BinaryReader reader, List<StoredLiquid> liquids)
+    private static void ReadLiquids(BinaryReader reader, List<StoredLiquid> liquids, int version)
     {
         int count = reader.ReadInt32();
         for (int i = 0; i < count; i++)
@@ -458,9 +459,15 @@ public static class ChunkSerializer
                 GlobalX = reader.ReadInt64(),
                 Y = reader.ReadInt32(),
                 Kill = reader.ReadInt32(),
-                Delay = reader.ReadInt32()
+                Delay = reader.ReadInt32(),
+                Deferred = ReadStoredLiquidDeferred(reader, version)
             });
         }
+    }
+
+    private static bool ReadStoredLiquidDeferred(BinaryReader reader, int version)
+    {
+        return version >= 6 && reader.ReadBoolean();
     }
 
     private static void WriteLiquidBuffers(BinaryWriter writer, IReadOnlyCollection<StoredLiquidBuffer> liquidBuffers)
