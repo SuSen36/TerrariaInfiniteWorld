@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Audio;
+using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
@@ -109,7 +110,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		}
 
 		player.releaseMapStyle = false;
-		SoundEngine.PlaySound(12);
+		SoundEngine.PlaySound(SoundID.MenuTick);
 
 		if (_minimapEnabled && !_overlayEnabled)
 		{
