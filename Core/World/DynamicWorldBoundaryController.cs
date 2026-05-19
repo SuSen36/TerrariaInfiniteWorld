@@ -4,6 +4,9 @@ using TerrariaInfiniteWorld.Core.Config;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// Opens or locks Terraria's world borders depending on whether adjacent windows are ready.
+/// </summary>
 public sealed class DynamicWorldBoundaryController
 {
 	private const float TileSizeInPixels = 16f;

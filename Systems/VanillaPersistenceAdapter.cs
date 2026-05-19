@@ -17,8 +17,14 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Stable identity for NPCs that are being carried across a window shift.
+/// </summary>
 internal readonly record struct NpcPersistenceKey(string Mod, string Name, int NetId, long GlobalTileX, int TileY);
 
+/// <summary>
+/// Converts vanilla global arrays and registries into chunk-local sidecar payloads.
+/// </summary>
 internal static class VanillaPersistenceAdapter
 {
 	private const int LiquidUpdatePadding = 5;

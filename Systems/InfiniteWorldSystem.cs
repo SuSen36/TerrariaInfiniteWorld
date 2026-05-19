@@ -23,6 +23,9 @@ using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Coordinates active-window movement, chunk sidecar persistence, and multiplayer window sync.
+/// </summary>
 public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;

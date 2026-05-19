@@ -2,6 +2,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.WorldFeatures;
 
+/// <summary>
+/// Persistent description of a finite vanilla or modded structure in global coordinates.
+/// </summary>
 public sealed class GlobalWorldFeature
 {
 	public string Id { get; set; } = string.Empty;

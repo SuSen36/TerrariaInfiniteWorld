@@ -8,6 +8,9 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Packet identifiers for window state, global player positions, and cross-window teleports.
+/// </summary>
 internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
@@ -20,6 +23,9 @@ internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, d
 
 internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
+/// <summary>
+/// Network helpers that keep clients aligned with the server-owned active window.
+/// </summary>
 internal static class InfiniteWorldNet
 {
 	private const float YTolerance = 8f;

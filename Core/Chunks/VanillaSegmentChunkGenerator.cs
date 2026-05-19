@@ -8,6 +8,9 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
+/// <summary>
+/// Fills new chunks from reusable vanilla-width source segments.
+/// </summary>
 public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGeneratorPreloader
 {
     private readonly IVanillaSegmentProvider _provider;

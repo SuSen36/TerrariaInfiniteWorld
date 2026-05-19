@@ -7,6 +7,9 @@ using Terraria.ModLoader.IO;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Persists and synchronizes player positions in global pixel coordinates.
+/// </summary>
 public sealed class InfiniteWorldPlayer : ModPlayer
 {
 	private const double PositionSyncPixels = 64d;

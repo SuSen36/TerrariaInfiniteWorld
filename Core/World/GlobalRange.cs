@@ -2,6 +2,9 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// Inclusive horizontal range in global tile coordinates.
+/// </summary>
 public readonly struct GlobalRange
 {
 	public GlobalRange(long leftInclusive, long rightInclusive)

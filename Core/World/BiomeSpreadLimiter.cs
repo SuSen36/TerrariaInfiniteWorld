@@ -5,6 +5,9 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// Keeps hardmode biome spread near known global feature ranges instead of filling repeated segments forever.
+/// </summary>
 public sealed class BiomeSpreadLimiter
 {
 	public const int DefaultMaxSpreadMultiplier = 3;

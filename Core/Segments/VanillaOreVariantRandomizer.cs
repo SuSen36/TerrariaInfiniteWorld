@@ -4,6 +4,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// Re-rolls vanilla ore alternates per global cell so copied template terrain does not repeat exactly.
+/// </summary>
 public sealed class VanillaOreVariantRandomizer
 {
 	private const int OreCellWidth = 64;
