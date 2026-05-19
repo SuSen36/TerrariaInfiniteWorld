@@ -33,7 +33,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 
 	public bool IsVisible => _visible;
 
-	public void Open(List<StoredPylonEntry> entries, long windowOriginX, StoredPylonEntry sourceEntry)
+	internal void Open(List<StoredPylonEntry> entries, long windowOriginX, StoredPylonEntry sourceEntry)
 	{
 		_entries = entries;
 		_sourceEntry = sourceEntry;
