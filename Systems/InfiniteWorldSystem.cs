@@ -24,11 +24,14 @@ using TerrariaInfiniteWorld.Core.Worldgen;
 namespace TerrariaInfiniteWorld.Systems;
 
 /// <summary>
-/// Coordinates active-window movement, chunk sidecar persistence, and multiplayer window sync.
+/// 无限世界核心系统。管理滑动窗口、chunk 生成/加载/卸载/持久化、
+/// 世界特征扫描、自动保存、边界控制和多人同步等全部逻辑。
 /// </summary>
+// TODO: 此类承担了过多职责（2500+ 行），可拆分为多个子系统（生成、持久化、同步等）
 public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 2;
+	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
 	private const long UnassignedNpcSpawnLimitView = long.MinValue;
 	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();

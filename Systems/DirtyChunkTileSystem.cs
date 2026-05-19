@@ -3,6 +3,10 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 图格变更监听器。当玩家放置、破坏或改变图格斜面时，
+/// 标记周围 3×3 区域为脏，以触发后续 chunk 持久化。
+/// </summary>
 public sealed class DirtyChunkTileSystem : GlobalTile
 {
 	public override void PlaceInWorld(int i, int j, int type, Item item)
@@ -30,6 +34,9 @@ public sealed class DirtyChunkTileSystem : GlobalTile
 	}
 }
 
+/// <summary>
+/// 墙壁变更监听器。放置或破坏墙壁时标记周围区域为脏。
+/// </summary>
 public sealed class DirtyChunkWallSystem : GlobalWall
 {
 	public override void PlaceInWorld(int i, int j, int type, Item item)

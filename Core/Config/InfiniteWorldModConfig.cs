@@ -5,6 +5,10 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Core.Config;
 
+/// <summary>
+/// 用户可配置的模组设置（通过 tModLoader 配置 UI）。
+/// 包含自动检测模组结构、手动校准世界特征等选项。
+/// </summary>
 public sealed class InfiniteWorldModConfig : ModConfig
 {
 	public override ConfigScope Mode => ConfigScope.ServerSide;
@@ -36,6 +40,9 @@ public sealed class InfiniteWorldModConfig : ModConfig
 	public List<ManualGlobalWorldFeatureCalibration> ManualGlobalWorldFeatureCalibrations { get; set; } = new();
 }
 
+/// <summary>
+/// 手动全局世界特征校准条目。用户在配置中手动指定需要保留的结构区域。
+/// </summary>
 public sealed class ManualGlobalWorldFeatureCalibration
 {
 	[DefaultValue(true)]

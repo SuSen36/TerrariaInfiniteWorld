@@ -6,10 +6,13 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// Keeps hardmode biome spread near known global feature ranges instead of filling repeated segments forever.
+/// 生物群系蔓延限制器。将腐化/猩红/神圣蔓延限制在特征区域的原始宽度 × 倍率范围内，
+/// 防止邪恶/神圣在无限世界中无限蔓延。
 /// </summary>
+// TODO: 每次调用 IsSpreadAllowed 都遍历所有特征，可缓存区域范围以提升性能
 public sealed class BiomeSpreadLimiter
 {
+	/// <summary>蔓延范围 = 原始宽度 × 此倍率。</summary>
 	public const int DefaultMaxSpreadMultiplier = 3;
 
 	private readonly ActiveWindow _window;

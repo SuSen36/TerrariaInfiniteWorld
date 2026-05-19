@@ -3,7 +3,8 @@ using System;
 namespace TerrariaInfiniteWorld.Core.Segments;
 
 /// <summary>
-/// Defines the source-world overlap that is discarded at both segment edges.
+/// segment 几何参数：原版世界宽度、重叠宽度和核心宽度。
+/// CoreWidth = WorldWidth - OverlapWidth * 2。
 /// </summary>
 public sealed class VanillaSegmentSettings
 {

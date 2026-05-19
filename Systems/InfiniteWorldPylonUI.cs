@@ -15,6 +15,11 @@ using Terraria.UI;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 自定义晶塔传送 UI。替代原版晶塔 UI，支持全局坐标的晶塔列表、
+/// 分页显示和跨窗口传送。
+/// </summary>
+// TODO: 分页和布局使用硬编码像素偏移，可改为基于 UIElement 的自适应布局
 public sealed class InfiniteWorldPylonUI : ModSystem
 {
 	private const int ItemsPerPage = 6;

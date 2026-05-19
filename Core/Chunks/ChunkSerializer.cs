@@ -7,17 +7,19 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// Binary serializer for persisted chunk sidecar files.
+/// 将 <see cref="ChunkData"/> 序列化/反序列化为二进制流。
+/// 格式以 "TIWC" 魔数开头，后跟版本号，支持向前兼容的版本化读取。
 /// </summary>
+// TODO: 考虑使用压缩（如 GZip/Brotli）减小 chunk 文件体积
+// TODO: 当 chunk 中大量空气图格时，可引入 RLE 编码减少 I/O
 public static class ChunkSerializer
 {
+    /// <summary>文件魔数，用于校验文件格式。</summary>
     private const string Magic = "TIWC";
-
-    /// <summary>
-    /// Increase this when appending new optional sections to the chunk format.
-    /// </summary>
+    /// <summary>当前序列化格式版本号。</summary>
     private const int FormatVersion = 5;
 
+    /// <summary>将 chunk 数据写入流：魔数→版本→坐标→尺寸→图格→持久化对象。</summary>
     public static void Write(Stream stream, ChunkData chunk)
     {
         using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
@@ -47,6 +49,7 @@ public static class ChunkSerializer
         WriteLiquidBuffers(writer, chunk.LiquidBuffers);
     }
 
+    /// <summary>从流中读取 chunk 数据，支持版本 1–5 的格式。</summary>
     public static ChunkData Read(Stream stream)
     {
         using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
@@ -144,6 +147,7 @@ public static class ChunkSerializer
         return tile;
     }
 
+    /// <summary>将图格的布尔属性打包为 uint 位标志。</summary>
     private static uint PackFlags(TileSnapshot tile)
     {
         uint flags = 0;
@@ -161,6 +165,7 @@ public static class ChunkSerializer
         return flags;
     }
 
+    /// <summary>从 uint 位标志解包还原图格布尔属性。</summary>
     private static void UnpackFlags(uint flags, ref TileSnapshot tile)
     {
         tile.HalfBlock = HasFlag(flags, 0);

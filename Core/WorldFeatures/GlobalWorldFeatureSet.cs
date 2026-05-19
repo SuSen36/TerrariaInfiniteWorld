@@ -4,6 +4,11 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.WorldFeatures;
 
+/// <summary>
+/// 全局世界特征集合。管理所有已注册的世界特征，提供查找、添加、
+/// 移除、坐标重映射和布局验证功能。
+/// </summary>
+// TODO: 按 ID 的线性查找（TryFind）在特征数量增多时效率低，可引入 Dictionary 索引
 public sealed class GlobalWorldFeatureSet
 {
 	private readonly List<GlobalWorldFeature> _features = new();

@@ -11,10 +11,16 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>晶塔注册表序列化条目。</summary>
 internal readonly record struct StoredPylonEntry(long GlobalX, int Y, TeleportPylonType PylonType, bool IsTeleportDestinationValid);
 
+/// <summary>晶塔状态值对象。</summary>
 internal readonly record struct StoredPylonState(TeleportPylonType PylonType, bool IsTeleportDestinationValid);
 
+/// <summary>
+/// 无限世界晶塔注册表。追踪所有已放置晶塔的全局位置和类型，
+/// 支持跨窗口的晶塔传送和 TagCompound 序列化。
+/// </summary>
 internal sealed class InfiniteWorldPylonRegistry
 {
 	private readonly Dictionary<(long GlobalX, int Y), StoredPylonState> _pylons = new();

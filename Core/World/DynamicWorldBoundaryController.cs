@@ -5,11 +5,13 @@ using TerrariaInfiniteWorld.Core.Config;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// Opens or locks Terraria's world borders depending on whether adjacent windows are ready.
+/// 动态世界边界控制器。根据当前窗口位置和边缘生成状态，
+/// 调整原版 Main.leftWorld / Main.rightWorld 使玩家可以移动到新生成的区域。
 /// </summary>
 public sealed class DynamicWorldBoundaryController
 {
 	private const float TileSizeInPixels = 16f;
+	/// <summary>边界预留像素余量，避免玩家精确到达边缘时触发重新居中。</summary>
 	private const float PlayerBoundarySlackPixels = 96f;
 	private readonly InfiniteWorldConfig _config;
 

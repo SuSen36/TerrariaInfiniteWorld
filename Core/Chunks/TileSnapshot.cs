@@ -1,5 +1,10 @@
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
+/// <summary>
+/// 图格（Tile）的轻量级值类型快照，用于在 chunk 中存储图格状态。
+/// 包含图格类型、墙壁、液体、电线、制动器、可见性等所有原版属性。
+/// </summary>
+// TODO: 字段较多导致结构体较大，可考虑用位压缩布尔字段以降低内存占用
 public struct TileSnapshot
 {
     public bool HasTile { get; set; }

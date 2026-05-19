@@ -1,7 +1,12 @@
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// segment 种子派生工具。使用 SplitMix64 风格的哈希函数，
+/// 从世界种子和 segment 索引派生出确定性的非负 int 种子。
+/// </summary>
 public static class VanillaSegmentSeed
 {
+    /// <summary>从世界种子和 segment 索引派生确定性种子。</summary>
     public static int Derive(int worldSeed, long segmentIndex)
     {
         unchecked

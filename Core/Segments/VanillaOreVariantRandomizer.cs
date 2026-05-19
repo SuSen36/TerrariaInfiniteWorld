@@ -5,11 +5,14 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Segments;
 
 /// <summary>
-/// Re-rolls vanilla ore alternates per global cell so copied template terrain does not repeat exactly.
+/// 矿石变体随机化器。按 64×48 的网格单元将成对矿石（如铜/锡、铁/铅）
+/// 以确定性哈希方式在两个变体之间切换，使无限世界中矿石分布不重复。
 /// </summary>
 public sealed class VanillaOreVariantRandomizer
 {
+	/// <summary>矿石随机化网格单元宽度（图格）。</summary>
 	private const int OreCellWidth = 64;
+	/// <summary>矿石随机化网格单元高度（图格）。</summary>
 	private const int OreCellHeight = 48;
 
 	private readonly int _worldSeed;

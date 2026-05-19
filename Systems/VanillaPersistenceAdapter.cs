@@ -17,14 +17,14 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
-/// <summary>
-/// Stable identity for NPCs that are being carried across a window shift.
-/// </summary>
+/// <summary>NPC 持久化唯一键，用于识别跨 chunk 移动的城镇 NPC。</summary>
 internal readonly record struct NpcPersistenceKey(string Mod, string Name, int NetId, long GlobalTileX, int TileY);
 
 /// <summary>
-/// Converts vanilla global arrays and registries into chunk-local sidecar payloads.
+/// 原版持久化适配器。在 chunk 加载/卸载时，在原版数据结构（Main.chest、
+/// Main.sign、TileEntity 等）和 chunk 持久化列表之间进行双向同步。
 /// </summary>
+// TODO: Capture/Restore 方法众多，可通过泛型或委托模式减少重复代码
 internal static class VanillaPersistenceAdapter
 {
 	private const int LiquidUpdatePadding = 5;

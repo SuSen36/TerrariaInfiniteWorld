@@ -3,7 +3,9 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.WorldFeatures;
 
 /// <summary>
-/// Persistent description of a finite vanilla or modded structure in global coordinates.
+/// 全局世界特征实体，描述一个跨越 segment 的结构性地理特征
+/// （如海洋、地牢、丛林神庙、邪恶生物群系等）。
+/// 包含全局坐标范围、源坐标范围、类型、状态等元数据。
 /// </summary>
 public sealed class GlobalWorldFeature
 {

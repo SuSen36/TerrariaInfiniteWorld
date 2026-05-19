@@ -4,7 +4,8 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Worldgen;
 
 /// <summary>
-/// Coordinate and seed context shared by redirected worldgen passes.
+/// 重定向世界生成上下文。携带目标生成范围、窗口位置、重叠宽度等参数，
+/// 供 GenPass 在正确的全局范围内运行。
 /// </summary>
 public sealed class RedirectedWorldgenContext
 {

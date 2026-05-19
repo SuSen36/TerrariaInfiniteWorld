@@ -1,5 +1,6 @@
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
+/// <summary>加权压力板的持久化 DTO。</summary>
 public sealed class StoredPressurePlate
 {
 	public long GlobalX { get; set; }

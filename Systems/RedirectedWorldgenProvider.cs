@@ -11,6 +11,11 @@ using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 重定向世界生成提供者。在新 segment 范围内重新执行筛选后的原版 GenPass，
+/// 使用 tile guard 保护可写区域外的图格不被修改。
+/// </summary>
+// TODO: 每次 TryGenerate 都调用 BuildPasses 重建 pass 列表，可缓存
 public sealed class RedirectedWorldgenProvider : IRedirectedWorldgenProvider
 {
 	private static readonly MethodInfo? ResetPassMethod = typeof(GenPass).GetMethod("Reset", BindingFlags.Instance | BindingFlags.NonPublic);

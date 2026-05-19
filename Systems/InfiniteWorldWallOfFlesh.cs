@@ -6,8 +6,14 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 肉山（Wall of Flesh）全局 NPC 钩子。
+/// 在无限世界中限制肉山移动距离，防止其超出可加载范围。
+/// 超过 <see cref="MaxMovementTiles"/> 图格后强制击杀。
+/// </summary>
 public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 {
+	/// <summary>肉山允许移动的最大图格距离。</summary>
 	public const int MaxMovementTiles = 6000;
 
 	private bool _hasSpawnPosition;

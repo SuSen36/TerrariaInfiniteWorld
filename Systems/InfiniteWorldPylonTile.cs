@@ -4,6 +4,9 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 晶塔图格右键交互钩子。在无限世界中打开自定义晶塔传送 UI。
+/// </summary>
 public sealed class InfiniteWorldPylonTile : GlobalTile
 {
 	public override void RightClick(int i, int j, int type)

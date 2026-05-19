@@ -8,9 +8,7 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
-/// <summary>
-/// Packet identifiers for window state, global player positions, and cross-window teleports.
-/// </summary>
+/// <summary>无限世界自定义网络包类型。</summary>
 internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
@@ -19,13 +17,17 @@ internal enum InfiniteWorldPacketType : byte
 	PylonTeleportRequest
 }
 
+/// <summary>玩家全局位置同步状态。</summary>
 internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, double GlobalPixelX, float PixelY);
 
+/// <summary>窗口同步状态，服务端发送给客户端。</summary>
 internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
 /// <summary>
-/// Network helpers that keep clients aligned with the server-owned active window.
+/// 无限世界网络通信工具类。处理窗口状态同步、玩家全局位置同步、
+/// 位置恢复和晶塔传送请求等自定义网络包。
 /// </summary>
+// TODO: 每次发送 ModPacket 都通过 ModContent.GetInstance 获取 Mod 实例，可缓存引用
 internal static class InfiniteWorldNet
 {
 	private const float YTolerance = 8f;

@@ -9,8 +9,11 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// Fills new chunks from reusable vanilla-width source segments.
+/// 基于原版 segment 模板的 chunk 生成器。
+/// 将全局 X 坐标映射到带重叠边距的原版缓存源范围，从模板 chunk 中读取图格并复制持久化对象，
+/// 同时处理邪恶生物群系转换和矿石变体随机化。
 /// </summary>
+// TODO: Generate 方法较长，可拆分为图格复制、持久化对象复制、segment 映射等子方法
 public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGeneratorPreloader
 {
     private readonly IVanillaSegmentProvider _provider;
@@ -34,6 +37,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         _chunkHeight = geometry.Height;
     }
 
+    /// <summary>
+    /// 预加载：确保即将生成的 chunk 所涉及的 segment 已就绪，并预取相邻 segment。
+    /// 同时在 segment 边界处执行 seam 验证以保证无缝拼接。
+    /// </summary>
     public void Prepare(IReadOnlyCollection<ChunkCoord> coords, ChunkGeometry geometry)
     {
         HashSet<long> activeSegments = new();
@@ -57,6 +64,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         }
     }
 
+    /// <summary>
+    /// 从原版 segment 模板生成一个新 chunk。
+    /// 对每一列做 segment 映射、邪恶转换、矿石随机化，然后复制持久化对象。
+    /// </summary>
     public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
     {
         ChunkData chunk = new(coord, geometry.Width, geometry.Height)
@@ -165,6 +176,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         }
     }
 
+    /// <summary>
+    /// 将全局 X 映射到 segment 源列，优先处理全局特征覆盖，
+    /// 再做平滑偏移和孤立源列回避。
+    /// </summary>
     private VanillaSegmentColumn MapSegmentSource(long globalX)
     {
         if (_features.TryMapFeatureColumn(globalX, _settings.WorldWidth, _settings.OverlapWidth, _settings.CoreWidth, out int featureSourceX))
@@ -196,6 +211,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         return remappedSourceX == source.SourceX ? source : new VanillaSegmentColumn(source.SegmentIndex, remappedSourceX);
     }
 
+    /// <summary>
+    /// 计算 segment 内某一列的混合偏移量。
+    /// 在 segment 左右边缘过渡区域使用 SmoothStep 插值，避免硬接缝。
+    /// </summary>
     private int GetBlendedSegmentSourceOffset(long segmentIndex, int coreLocalX)
     {
         int offset = GetSegmentSourceOffset(segmentIndex);
@@ -267,6 +286,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         return GetShortestSourceOffsetDelta(0, offset);
     }
 
+    /// <summary>Hermite 平滑插值：3t² - 2t³。</summary>
     private static double SmoothStep(double amount)
     {
         amount = Math.Clamp(amount, 0d, 1d);
@@ -347,6 +367,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
         }
     }
 
+    /// <summary>
+    /// 通用帮助方法：检查 sourceX 是否在源范围内，若是则转换为目标全局 X 并执行复制回调。
+    /// </summary>
+    // TODO: Action 委托会产生闭包分配，高频调用时可考虑改用泛型结构体回调避免 GC 压力
     private static void CopyPositioned(long sourceX, ChunkColumnRange range, long chunkLeft, long chunkRight, System.Action<long> copy)
     {
         if (!range.ContainsSourceX(sourceX))

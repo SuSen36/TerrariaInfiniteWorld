@@ -3,7 +3,8 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Segments;
 
 /// <summary>
-/// Maps an infinite global X coordinate into a source segment and its safe core column.
+/// segment 布局计算器。将全局 X 映射到 segment 索引和源列偏移，
+/// 并检测 segment 边界位置用于接缝（seam）验证。
 /// </summary>
 public sealed class VanillaSegmentLayout
 {

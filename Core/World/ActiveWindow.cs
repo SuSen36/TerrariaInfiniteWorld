@@ -3,7 +3,8 @@ using System;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// Represents the finite Terraria tile array as a movable window over global X coordinates.
+/// 滑动视口窗口。表示当前在原版世界数组上的活跃区域，
+/// OriginX 为全局 X 偏移，Width/Height 为原版世界尺寸。
 /// </summary>
 public sealed class ActiveWindow
 {

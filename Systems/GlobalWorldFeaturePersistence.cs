@@ -6,6 +6,11 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 全局世界特征的 TagCompound 序列化/反序列化。
+/// 将 <see cref="GlobalWorldFeatureSet"/> 保存到 tModLoader 世界存档的自定义数据中。
+/// </summary>
+// TODO: 读取时对每个字段做 ContainsKey 检查较冗余，可封装为扩展方法简化代码
 internal static class GlobalWorldFeaturePersistence
 {
 	private const string FeaturesKey = "globalWorldFeatures";

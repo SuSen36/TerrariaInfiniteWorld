@@ -1,5 +1,6 @@
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
+/// <summary>图格实体（传感器、训练假人等）的持久化 DTO。</summary>
 public sealed class StoredTileEntity
 {
 	public bool HasPosition { get; set; }

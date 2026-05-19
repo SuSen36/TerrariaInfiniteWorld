@@ -5,6 +5,9 @@ using Terraria.ModLoader;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 修正罗盘 InfoDisplay，使其显示基于全局坐标的东/西距离而非局部坐标。
+/// </summary>
 public sealed class InfiniteWorldInfoDisplay : GlobalInfoDisplay
 {
 	public override void ModifyDisplayParameters(InfoDisplay currentDisplay, ref string displayValue, ref string displayName, ref Color displayColor, ref Color displayShadowColor)
