@@ -11,6 +11,9 @@ public sealed class StoredLiquid
 
 	public int Delay { get; set; }
 
+	/// <summary>True when this wakes a stored tile after it enters the active window.</summary>
+	public bool Deferred { get; set; }
+
 	public StoredLiquid CopyTo(long globalX)
 	{
 		return new StoredLiquid
@@ -18,7 +21,8 @@ public sealed class StoredLiquid
 			GlobalX = globalX,
 			Y = Y,
 			Kill = Kill,
-			Delay = Delay
+			Delay = Delay,
+			Deferred = Deferred
 		};
 	}
 }

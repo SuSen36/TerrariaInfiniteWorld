@@ -35,6 +35,7 @@ internal static class VanillaPersistenceAdapter
 
 	public static void Capture(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window)
 	{
+		List<StoredLiquid> deferredLiquids = GetDeferredLiquidUpdates(chunk.Liquids);
 		chunk.Chests.Clear();
 		chunk.Signs.Clear();
 		chunk.TileEntities.Clear();
@@ -57,6 +58,13 @@ internal static class VanillaPersistenceAdapter
 		CaptureModTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureModContainers(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureLiquids(chunk, window, chunkLeft, chunkRight);
+		foreach (StoredLiquid deferredLiquid in deferredLiquids)
+		{
+			if (!ContainsLiquidUpdate(chunk.Liquids, deferredLiquid.GlobalX, deferredLiquid.Y))
+			{
+				chunk.Liquids.Add(deferredLiquid);
+			}
+		}
 		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight);
 	}
 
@@ -467,7 +475,8 @@ internal static class VanillaPersistenceAdapter
 				GlobalX = globalX,
 				Y = liquid.y,
 				Kill = liquid.kill,
-				Delay = liquid.delay
+				Delay = liquid.delay,
+				Deferred = false
 			});
 		}
 	}
@@ -494,6 +503,33 @@ internal static class VanillaPersistenceAdapter
 				Y = liquidBuffer.y
 			});
 		}
+	}
+
+	private static bool ContainsLiquidUpdate(List<StoredLiquid> liquids, long globalX, int y)
+	{
+		foreach (StoredLiquid liquid in liquids)
+		{
+			if (liquid.GlobalX == globalX && liquid.Y == y)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static List<StoredLiquid> GetDeferredLiquidUpdates(List<StoredLiquid> liquids)
+	{
+		List<StoredLiquid> deferredLiquids = new();
+		foreach (StoredLiquid liquid in liquids)
+		{
+			if (liquid.Deferred)
+			{
+				deferredLiquids.Add(liquid);
+			}
+		}
+
+		return deferredLiquids;
 	}
 
 	private static StoredItem[] CaptureItems(Item[] items)
@@ -1172,9 +1208,15 @@ internal static class VanillaPersistenceAdapter
 
 	private static void RestoreLiquids(ChunkData chunk, ActiveWindow window)
 	{
+		List<StoredLiquid> restoredDeferredLiquids = new();
 		foreach (StoredLiquid storedLiquid in chunk.Liquids)
 		{
 			int localX = window.ToLocalX(storedLiquid.GlobalX);
+			if (storedLiquid.Deferred && !window.ContainsLocal(localX, storedLiquid.Y))
+			{
+				continue;
+			}
+
 			if (!window.ContainsLocal(localX, storedLiquid.Y) || !IsSafeLiquidUpdateLocation(localX, storedLiquid.Y) || Liquid.numLiquid >= Main.liquid.Length)
 			{
 				continue;
@@ -1193,6 +1235,20 @@ internal static class VanillaPersistenceAdapter
 			liquid.kill = storedLiquid.Kill;
 			liquid.delay = storedLiquid.Delay;
 			Liquid.numLiquid++;
+			if (storedLiquid.Deferred)
+			{
+				restoredDeferredLiquids.Add(storedLiquid);
+			}
+		}
+
+		foreach (StoredLiquid restoredDeferredLiquid in restoredDeferredLiquids)
+		{
+			chunk.Liquids.Remove(restoredDeferredLiquid);
+		}
+
+		if (restoredDeferredLiquids.Count > 0)
+		{
+			chunk.Dirty = true;
 		}
 	}
 

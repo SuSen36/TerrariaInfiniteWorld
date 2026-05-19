@@ -16,6 +16,7 @@ using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
+using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.WorldFeatures;
@@ -33,6 +34,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private const int DataVersion = 2;
 	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
+	private const int LiquidCrossViewEdgePadding = 8;
 	private const long UnassignedNpcSpawnLimitView = long.MinValue;
 	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();
 	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
@@ -82,6 +84,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void HardUpdateWorldHook(HardUpdateWorldOrig orig, int i, int j);
 	private delegate void WOFTongueOrig(Player self);
 	private delegate void WOFTongueHook(WOFTongueOrig orig, Player self);
+	private delegate void LiquidUpdateOrig(Liquid self);
+	private delegate void LiquidUpdateHook(LiquidUpdateOrig orig, Liquid self);
 
 	public InfiniteWorldSystem()
 	{
@@ -170,6 +174,15 @@ public sealed class InfiniteWorldSystem : ModSystem
 			MonoModHooks.Add(wofTongue, new WOFTongueHook(WOFTongueDetour));
 		}
 
+		MethodInfo liquidUpdate = typeof(Liquid).GetMethod(nameof(Liquid.Update), BindingFlags.Public | BindingFlags.Instance);
+		if (liquidUpdate == null)
+		{
+			Mod.Logger.Warn("Could not hook Liquid.Update; cross-view liquid flow is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(liquidUpdate, new LiquidUpdateHook(LiquidUpdateDetour));
+		}
 	}
 
 	public override void ClearWorld()
@@ -786,6 +799,89 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			orig(i, j);
 		}
+	}
+
+	private static void LiquidUpdateDetour(LiquidUpdateOrig orig, Liquid self)
+	{
+		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system?._window == null)
+		{
+			orig(self);
+			return;
+		}
+
+		system.CaptureOutboundLiquidFlow(self);
+		orig(self);
+		system.CaptureOutboundLiquidFlow(self);
+	}
+
+	private void CaptureOutboundLiquidFlow(Liquid liquid)
+	{
+		if (_window == null || _store == null || liquid == null || !IsLiquidCrossViewEdgeLocation(liquid.x, liquid.y))
+		{
+			return;
+		}
+
+		Tile sourceTile = Main.tile[liquid.x, liquid.y];
+		if (sourceTile == null || sourceTile.LiquidAmount == 0)
+		{
+			return;
+		}
+
+		if (liquid.x < LiquidCrossViewEdgePadding)
+		{
+			TryCaptureOutboundLiquidUpdate(sourceTile, _window.OriginX - 1L, liquid.y);
+		}
+
+		if (liquid.x >= Main.maxTilesX - LiquidCrossViewEdgePadding)
+		{
+			TryCaptureOutboundLiquidUpdate(sourceTile, _window.RightExclusive, liquid.y);
+		}
+	}
+
+	private void TryCaptureOutboundLiquidUpdate(Tile sourceTile, long globalX, int y)
+	{
+		if (_window == null || _store == null || y < 0 || y >= Main.maxTilesY)
+		{
+			return;
+		}
+
+		ChunkCoord coord = _geometry.GetChunkCoord(globalX, y);
+		if (!IsChunkGenerated(coord))
+		{
+			return;
+		}
+
+		ChunkData? chunk = LoadStoredChunk(coord);
+		if (chunk == null)
+		{
+			return;
+		}
+
+		int chunkLocalX = _geometry.GetLocalX(globalX);
+		int chunkLocalY = _geometry.GetLocalY(y);
+		TileSnapshot snapshot = chunk[chunkLocalX, chunkLocalY];
+		if (snapshot.LiquidAmount == 0 || snapshot.LiquidKind != TileSnapshotAdapter.GetLiquidKind(sourceTile) || chunk.Liquids.Exists(liquid => liquid.GlobalX == globalX && liquid.Y == y))
+		{
+			return;
+		}
+
+		chunk.Liquids.Add(new StoredLiquid
+		{
+			GlobalX = globalX,
+			Y = y,
+			Deferred = true
+		});
+		chunk.Dirty = true;
+		SaveChunk(chunk);
+	}
+
+	private static bool IsLiquidCrossViewEdgeLocation(int x, int y)
+	{
+		return x < LiquidCrossViewEdgePadding
+			|| x >= Main.maxTilesX - LiquidCrossViewEdgePadding
+			|| y < LiquidCrossViewEdgePadding
+			|| y >= Main.maxTilesY - LiquidCrossViewEdgePadding;
 	}
 
 	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
@@ -1547,7 +1643,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return true;
 	}
 
-	private bool IsChunkGenerated(ChunkCoord coord)
+	internal bool IsChunkGenerated(ChunkCoord coord)
 	{
 		if (_generatedChunks.Contains(coord))
 		{
@@ -2258,16 +2354,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 			preloader.Prepare(activeChunks, _geometry);
 		}
 
-		HashSet<ChunkCoord> chunksToSave = new();
+		HashSet<ChunkCoord> chunksToCapture = new();
+		Dictionary<ChunkCoord, ChunkData> chunksToSave = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			ChunkData? storedChunk = LoadStoredChunk(coord);
 			bool loadedFromStore = storedChunk != null;
 			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk, carriedNpcs);
-			if (!loadedFromStore && chunk.Dirty)
+			if (chunk.Dirty)
 			{
-				chunksToSave.Add(coord);
+				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
+				{
+					chunksToCapture.Add(coord);
+				}
+				else
+				{
+					chunksToSave[coord] = chunk;
+				}
 			}
 			else
 			{
@@ -2280,9 +2384,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 			FrameChunk(coord);
 		}
 
-		foreach (ChunkCoord coord in chunksToSave)
+		foreach (ChunkCoord coord in chunksToCapture)
 		{
 			SaveChunk(CaptureChunk(coord));
+		}
+
+		foreach (KeyValuePair<ChunkCoord, ChunkData> pending in chunksToSave)
+		{
+			if (!chunksToCapture.Contains(pending.Key))
+			{
+				SaveChunk(pending.Value);
+			}
 		}
 
 		RefreshDynamicBoundaryCoverage();
