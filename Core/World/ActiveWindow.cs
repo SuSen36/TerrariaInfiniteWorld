@@ -25,6 +25,9 @@ public sealed class ActiveWindow
         Height = height;
     }
 
+    /// <summary>
+    /// Global tile X represented by local tile X zero.
+    /// </summary>
     public long OriginX { get; private set; }
 
     public int Width { get; }
