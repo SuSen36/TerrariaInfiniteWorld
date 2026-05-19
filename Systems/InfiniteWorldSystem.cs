@@ -66,6 +66,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
 	private delegate bool StructureCanPlaceOrig(StructureMap self, Rectangle area, bool[] validTiles, int padding);
 	private delegate bool StructureCanPlaceHook(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding);
+	private delegate void HardUpdateWorldOrig(int i, int j);
+	private delegate void HardUpdateWorldHook(HardUpdateWorldOrig orig, int i, int j);
+	private delegate void WOFTongueOrig(Player self);
+	private delegate void WOFTongueHook(WOFTongueOrig orig, Player self);
 
 	public InfiniteWorldSystem()
 	{
@@ -132,6 +136,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(structureCanPlace, new StructureCanPlaceHook(StructureCanPlaceDetour));
+		}
+
+		MethodInfo hardUpdateWorld = typeof(WorldGen).GetMethod(nameof(WorldGen.hardUpdateWorld), BindingFlags.Public | BindingFlags.Static);
+		if (hardUpdateWorld == null)
+		{
+			Mod.Logger.Warn("Could not hook WorldGen.hardUpdateWorld; biome spread limiting is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(hardUpdateWorld, new HardUpdateWorldHook(HardUpdateWorldDetour));
+		}
+
+		MethodInfo wofTongue = typeof(Player).GetMethod("WOFTongue", BindingFlags.Public | BindingFlags.Instance);
+		if (wofTongue == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.WOFTongue; Wall of Flesh edge death override is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(wofTongue, new WOFTongueHook(WOFTongueDetour));
 		}
 	}
 
@@ -719,6 +743,73 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private static void HardUpdateWorldDetour(HardUpdateWorldOrig orig, int i, int j)
+	{
+		if (!Main.hardMode || i < 0 || i >= Main.maxTilesX || j < 0 || j >= Main.maxTilesY)
+		{
+			orig(i, j);
+			return;
+		}
+
+		int tileType = Main.tile[i, j].type;
+		if (!BiomeSpreadLimiter.IsSpreadingSourceTile(tileType))
+		{
+			orig(i, j);
+			return;
+		}
+
+		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system?._window == null || system._globalWorldFeatures == null)
+		{
+			orig(i, j);
+			return;
+		}
+
+		BiomeSpreadLimiter limiter = new(system._window, system._globalWorldFeatures);
+		if (limiter.IsSpreadAllowed(i))
+		{
+			orig(i, j);
+		}
+	}
+
+	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
+	{
+		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system == null || system._window == null)
+		{
+			orig(self);
+			return;
+		}
+
+		if (Main.wofNPCIndex < 0 || !Main.npc[Main.wofNPCIndex].active)
+		{
+			return;
+		}
+
+		NPC wof = Main.npc[Main.wofNPCIndex];
+		float savedX = wof.position.X;
+		float safeMin = 700f;
+		float safeMax = (Main.maxTilesX - 40) * 16f;
+
+		if (wof.position.X < safeMin)
+		{
+			wof.position.X = safeMin;
+		}
+		else if (wof.position.X > safeMax)
+		{
+			wof.position.X = safeMax;
+		}
+
+		try
+		{
+			orig(self);
+		}
+		finally
+		{
+			wof.position.X = savedX;
+		}
+	}
+
 	private static bool IsStructurePlacementInTileMap(Rectangle area, int padding)
 	{
 		long left = (long)area.X - padding;
@@ -895,7 +986,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private bool TryGetWindowOrigin(out long originX)
+	internal bool TryGetWindowOrigin(out long originX)
 	{
 		originX = _window?.OriginX ?? 0L;
 		return _window != null;
@@ -1245,7 +1336,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store ??= new FileChunkStore(GetChunkStorePath());
 		_templateStore ??= new FileChunkStore(GetTemplateChunkStorePath());
 		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		_evilProvider ??= new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
+		_evilProvider ??= CreateDefaultEvilProvider(worldSeed);
 		_generator ??= new VanillaSegmentChunkGenerator(
 			new OriginalWorldSegmentProvider(_templateStore, _store, _geometry, Main.maxTilesX, worldSeed),
 			_evilProvider,
@@ -1253,6 +1344,34 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_geometry,
 			_segmentSettings,
 			_globalWorldFeatures);
+	}
+
+	private static IVanillaSegmentEvilProvider CreateDefaultEvilProvider(int worldSeed)
+	{
+		bool isDualEvil = Main.drunkWorld || Main.zenithWorld;
+		if (isDualEvil)
+		{
+			return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson, VanillaSegmentEvilMode.Dual, GenVars.crimsonLeft);
+		}
+
+		return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
+	}
+
+	public bool SetEvilProvider(IVanillaSegmentEvilProvider provider)
+	{
+		if (UsesRemoteWindowState)
+		{
+			return false;
+		}
+
+		_evilProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+		return true;
+	}
+
+	public IVanillaSegmentEvilProvider? GetEvilProvider()
+	{
+		EnsureRuntime();
+		return _evilProvider;
 	}
 
 	public IReadOnlyList<GlobalWorldFeature> GetGlobalWorldFeatures()
