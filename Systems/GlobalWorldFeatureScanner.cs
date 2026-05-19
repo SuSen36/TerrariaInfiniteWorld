@@ -9,6 +9,9 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Builds global feature metadata from vanilla landmarks, modded footprints, and user calibrations.
+/// </summary>
 internal static class GlobalWorldFeatureScanner
 {
 	public const string AutoModStructureScanMarkerId = "terraria-infinite-world:auto-mod-structures:scan";

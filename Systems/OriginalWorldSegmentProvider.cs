@@ -6,6 +6,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Provides repeated source segments from chunks captured out of the original finite world.
+/// </summary>
 public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 {
 	private readonly IChunkStore _store;

@@ -5,6 +5,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
+/// <summary>
+/// Chunk-local snapshot of Terraria tiles plus sidecar state that vanilla keeps in global arrays.
+/// </summary>
 public sealed class ChunkData
 {
     private readonly TileSnapshot[] _tiles;
@@ -33,8 +36,14 @@ public sealed class ChunkData
 
     public int Height { get; }
 
+    /// <summary>
+    /// True once this chunk has been captured from the source world or synthesized by a generator.
+    /// </summary>
     public bool Generated { get; set; }
 
+    /// <summary>
+    /// Tracks whether the chunk should be written back to sidecar storage.
+    /// </summary>
     public bool Dirty { get; set; }
 
     public TileSnapshot this[int x, int y]

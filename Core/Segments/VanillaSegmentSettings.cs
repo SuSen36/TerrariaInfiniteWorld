@@ -2,6 +2,9 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// Defines the source-world overlap that is discarded at both segment edges.
+/// </summary>
 public sealed class VanillaSegmentSettings
 {
     public VanillaSegmentSettings(int worldWidth, int overlapWidth)

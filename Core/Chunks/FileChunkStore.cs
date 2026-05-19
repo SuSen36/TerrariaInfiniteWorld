@@ -4,6 +4,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
+/// <summary>
+/// Stores chunks under 32x32 region directories to keep save folders scalable.
+/// </summary>
 public sealed class FileChunkStore : IChunkStore
 {
     private readonly string _rootDirectory;

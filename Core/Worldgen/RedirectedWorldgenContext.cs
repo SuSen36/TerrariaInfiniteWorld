@@ -3,6 +3,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Worldgen;
 
+/// <summary>
+/// Coordinate and seed context shared by redirected worldgen passes.
+/// </summary>
 public sealed class RedirectedWorldgenContext
 {
 	public RedirectedWorldgenContext(long windowOriginX, int windowWidth, int worldHeight, GlobalRange generationRange, int overlapWidth, int worldSeed, long segmentIndex, VanillaSegmentEvil targetEvil)

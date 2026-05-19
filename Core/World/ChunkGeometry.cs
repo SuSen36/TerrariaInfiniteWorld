@@ -2,6 +2,9 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// Converts global tile positions to chunk coordinates and chunk-local offsets.
+/// </summary>
 public sealed class ChunkGeometry
 {
     public const int DefaultWidth = 200;

@@ -6,9 +6,16 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
+/// <summary>
+/// Binary serializer for persisted chunk sidecar files.
+/// </summary>
 public static class ChunkSerializer
 {
     private const string Magic = "TIWC";
+
+    /// <summary>
+    /// Increase this when appending new optional sections to the chunk format.
+    /// </summary>
     private const int FormatVersion = 5;
 
     public static void Write(Stream stream, ChunkData chunk)

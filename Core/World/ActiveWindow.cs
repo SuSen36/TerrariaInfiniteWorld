@@ -2,6 +2,9 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// Represents the finite Terraria tile array as a movable window over global X coordinates.
+/// </summary>
 public sealed class ActiveWindow
 {
     public ActiveWindow(long originX, int width, int height)
@@ -21,6 +24,9 @@ public sealed class ActiveWindow
         Height = height;
     }
 
+    /// <summary>
+    /// Global tile X represented by local tile X zero.
+    /// </summary>
     public long OriginX { get; private set; }
 
     public int Width { get; }

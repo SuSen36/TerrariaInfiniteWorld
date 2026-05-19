@@ -2,6 +2,9 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// Maps an infinite global X coordinate into a source segment and its safe core column.
+/// </summary>
 public sealed class VanillaSegmentLayout
 {
     private readonly VanillaSegmentSettings _settings;
