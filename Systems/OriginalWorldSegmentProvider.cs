@@ -6,6 +6,10 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 基于原始世界存档的 segment 提供者。通过 chunk 坐标的模运算
+/// 将无限 X 映射到有限的原版世界源 chunk，并支持 fallback 存储。
+/// </summary>
 public sealed class OriginalWorldSegmentProvider : IVanillaSegmentProvider
 {
 	private readonly IChunkStore _store;

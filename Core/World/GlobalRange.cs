@@ -2,6 +2,7 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>全局 X 轴上的闭区间 [LeftInclusive, RightInclusive]。</summary>
 public readonly struct GlobalRange
 {
 	public GlobalRange(long leftInclusive, long rightInclusive)

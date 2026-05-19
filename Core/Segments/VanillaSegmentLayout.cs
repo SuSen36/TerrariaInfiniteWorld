@@ -2,6 +2,10 @@ using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// segment 布局计算器。将全局 X 映射到 segment 索引和源列偏移，
+/// 并检测 segment 边界位置用于接缝（seam）验证。
+/// </summary>
 public sealed class VanillaSegmentLayout
 {
     private readonly VanillaSegmentSettings _settings;

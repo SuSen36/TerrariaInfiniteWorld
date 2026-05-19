@@ -9,6 +9,11 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 世界特征扫描器。在世界加载后扫描原版结构（海洋、地牢、丛林神庙等）
+/// 和模组结构足迹，创建初始的全局世界特征集合。
+/// </summary>
+// TODO: 扫描逻辑方法众多，可考虑拆分为多个专职扫描器类
 internal static class GlobalWorldFeatureScanner
 {
 	public const string AutoModStructureScanMarkerId = "terraria-infinite-world:auto-mod-structures:scan";

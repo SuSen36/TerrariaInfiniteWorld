@@ -4,6 +4,10 @@ using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Terraria.Tile ↔ TileSnapshot 双向转换适配器。
+/// 处理液体类型映射和人体模型容器帧修正。
+/// </summary>
 internal static class TileSnapshotAdapter
 {
 	public static TileSnapshot Capture(Tile tile)

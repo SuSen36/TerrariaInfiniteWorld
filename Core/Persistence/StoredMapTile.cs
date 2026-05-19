@@ -1,5 +1,6 @@
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
+/// <summary>已探索地图图格的持久化 DTO，含类型、亮度和颜色信息。</summary>
 public sealed class StoredMapTile
 {
 	public long GlobalX { get; set; }

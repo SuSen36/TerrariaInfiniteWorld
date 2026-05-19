@@ -1,5 +1,9 @@
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// 根据 segment 索引和世界种子确定性地分配邪恶类型。
+/// 支持单一随机模式和双区域分区模式。
+/// </summary>
 public sealed class VanillaSegmentEvilRandomizer : IVanillaSegmentEvilProvider
 {
 	private readonly int _worldSeed;

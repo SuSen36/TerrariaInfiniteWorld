@@ -7,6 +7,10 @@ using Terraria.ModLoader.IO;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// 无限世界玩家扩展。管理玩家在全局坐标系中的位置保存/恢复，
+/// 以及多人模式下的位置同步。
+/// </summary>
 public sealed class InfiniteWorldPlayer : ModPlayer
 {
 	private const double PositionSyncPixels = 64d;

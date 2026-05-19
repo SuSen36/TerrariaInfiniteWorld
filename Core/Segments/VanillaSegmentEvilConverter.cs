@@ -3,6 +3,11 @@ using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// 邪恶生物群系互转器。在腐化（Corruption）和猩红（Crimson）之间做
+/// 图格类型、墙壁类型和帧数据的双向转换。
+/// </summary>
+// TODO: 大量 switch/case 硬编码，后续可改为查找表（Dictionary）提升可维护性
 public static class VanillaSegmentEvilConverter
 {
 	public static TileSnapshot Convert(TileSnapshot tile, VanillaSegmentEvil sourceEvil, VanillaSegmentEvil targetEvil)

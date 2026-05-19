@@ -2,6 +2,10 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.Segments;
 
+/// <summary>
+/// segment 几何参数：原版世界宽度、重叠宽度和核心宽度。
+/// CoreWidth = WorldWidth - OverlapWidth * 2。
+/// </summary>
 public sealed class VanillaSegmentSettings
 {
     public VanillaSegmentSettings(int worldWidth, int overlapWidth)

@@ -5,6 +5,9 @@ using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
 
+/// <summary>
+/// Mod.Call API 入口。供外部模组通过字符串命令注册/移除世界特征或设置邪恶提供者。
+/// </summary>
 internal static class InfiniteWorldFeatureApi
 {
 	public static object HandleCall(object[] args)

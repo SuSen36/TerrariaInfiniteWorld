@@ -1,5 +1,6 @@
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
+/// <summary>液体更新队列条目的持久化 DTO。</summary>
 public sealed class StoredLiquid
 {
 	public long GlobalX { get; set; }

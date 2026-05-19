@@ -2,9 +2,15 @@ using System;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+/// <summary>
+/// chunk 几何工具类。定义 chunk 默认尺寸（200×150），
+/// 提供全局坐标↔chunk 坐标的转换，以及 FloorDiv/FloorMod 负数安全运算。
+/// </summary>
 public sealed class ChunkGeometry
 {
+    /// <summary>默认 chunk 宽度（图格），与 Terraria 网络 section 对齐。</summary>
     public const int DefaultWidth = 200;
+    /// <summary>默认 chunk 高度（图格）。</summary>
     public const int DefaultHeight = 150;
 
     public ChunkGeometry(int width = DefaultWidth, int height = DefaultHeight)
