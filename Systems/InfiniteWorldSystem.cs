@@ -793,30 +793,40 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		if (Main.wofNPCIndex < 0 || !Main.npc[Main.wofNPCIndex].active)
 		{
+			orig(self);
 			return;
 		}
 
 		NPC wof = Main.npc[Main.wofNPCIndex];
-		float savedX = wof.position.X;
 		float safeMin = 700f;
 		float safeMax = (Main.maxTilesX - 40) * 16f;
+		float offsetX = 0f;
 
 		if (wof.position.X < safeMin)
 		{
-			wof.position.X = safeMin;
+			offsetX = safeMin - wof.position.X;
 		}
 		else if (wof.position.X > safeMax)
 		{
-			wof.position.X = safeMax;
+			offsetX = safeMax - wof.position.X;
+		}
+
+		if (offsetX == 0f)
+		{
+			orig(self);
+			return;
 		}
 
 		try
 		{
+			wof.position.X += offsetX;
+			self.position.X += offsetX;
 			orig(self);
 		}
 		finally
 		{
-			wof.position.X = savedX;
+			wof.position.X -= offsetX;
+			self.position.X -= offsetX;
 		}
 	}
 
