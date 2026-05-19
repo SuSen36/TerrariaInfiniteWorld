@@ -10,6 +10,7 @@ using Terraria.GameContent;
 using Terraria.GameContent.Tile_Entities;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.UI.Chat;
 using Terraria.UI;
 
 namespace TerrariaInfiniteWorld.Systems;
@@ -123,7 +124,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 			: "No Pylons Found";
 		Vector2 titleSize = FontAssets.DeathText.Value.MeasureString(title) * 0.5f;
 		Vector2 titlePos = new(panelX + PanelWidth / 2f - titleSize.X / 2f, panelY + PanelPadding + 2);
-		spriteBatch.DrawString(FontAssets.DeathText.Value, title, titlePos, Color.White, 0f, Vector2.Zero, 0.5f, SpriteEffects.None, 0f);
+		ChatManager.DrawColorCodedString(spriteBatch, FontAssets.DeathText.Value, title, titlePos, Color.White, 0f, Vector2.Zero, new Vector2(0.5f));
 
 		Texture2D pylonTexture = TextureAssets.Extra[182].Value;
 		int frameWidth = pylonTexture.Width / 9;
@@ -148,7 +149,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 			string coords = $"({entry.GlobalX}, {entry.Y})";
 			string displayText = $"{pylonName}  {coords}";
 			Vector2 textPos = new(entryRect.X + 46, entryRect.Y + entryRect.Height / 2f - 10f);
-			spriteBatch.DrawString(FontAssets.MouseText.Value, displayText, textPos, hovered ? Color.Yellow : Color.White);
+			DrawText(spriteBatch, displayText, textPos, hovered ? Color.Yellow : Color.White);
 
 			if (hovered && Main.mouseLeft && Main.mouseLeftRelease)
 			{
@@ -173,7 +174,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 			{
 				Vector2 singleSize = FontAssets.MouseText.Value.MeasureString(singlePageText);
 				Vector2 singlePos = new(panelX + PanelWidth / 2f - singleSize.X / 2f, footerY);
-				spriteBatch.DrawString(FontAssets.MouseText.Value, singlePageText, singlePos, Color.Gray);
+				DrawText(spriteBatch, singlePageText, singlePos, Color.Gray);
 			}
 
 			return;
@@ -194,17 +195,17 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 		bool canGoLeft = _currentPage > 0;
 		bool leftHovered = canGoLeft && leftRect.Contains(Main.mouseX, Main.mouseY);
 		Color leftColor = leftHovered ? Color.Yellow : (canGoLeft ? Color.White : Color.DarkGray);
-		spriteBatch.DrawString(FontAssets.MouseText.Value, leftArrow, new Vector2(startX, footerY), leftColor);
+		DrawText(spriteBatch, leftArrow, new Vector2(startX, footerY), leftColor);
 
 		Vector2 pagePos = new(startX + leftSize.X, footerY);
-		spriteBatch.DrawString(FontAssets.MouseText.Value, pageText, pagePos, Color.White);
+		DrawText(spriteBatch, pageText, pagePos, Color.White);
 
 		float rightX = startX + leftSize.X + pageSize.X;
 		Rectangle rightRect = new((int)rightX - 4, footerY - 2, (int)rightSize.X + 8, (int)rightSize.Y + 4);
 		bool canGoRight = _currentPage < TotalPages - 1;
 		bool rightHovered = canGoRight && rightRect.Contains(Main.mouseX, Main.mouseY);
 		Color rightColor = rightHovered ? Color.Yellow : (canGoRight ? Color.White : Color.DarkGray);
-		spriteBatch.DrawString(FontAssets.MouseText.Value, rightArrow, new Vector2(rightX, footerY), rightColor);
+		DrawText(spriteBatch, rightArrow, new Vector2(rightX, footerY), rightColor);
 
 		if (leftHovered && Main.mouseLeft && Main.mouseLeftRelease)
 		{
@@ -273,6 +274,11 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 	private static void DrawFilledRect(SpriteBatch spriteBatch, Rectangle rect, Color color)
 	{
 		spriteBatch.Draw(TextureAssets.MagicPixel.Value, rect, color);
+	}
+
+	private static void DrawText(SpriteBatch spriteBatch, string text, Vector2 position, Color color)
+	{
+		ChatManager.DrawColorCodedString(spriteBatch, FontAssets.MouseText.Value, text, position, color, 0f, Vector2.Zero, Vector2.One);
 	}
 
 	private static void DrawRectBorder(SpriteBatch spriteBatch, Rectangle rect, Color color)

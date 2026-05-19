@@ -8,7 +8,7 @@ public sealed class InfiniteWorldPylonTile : GlobalTile
 {
 	public override void RightClick(int i, int j, int type)
 	{
-		if (type < 0 || type >= TileID.Sets.CountsAsPylon.Length || !TileID.Sets.CountsAsPylon[type])
+		if (!IsPylonTile(type))
 		{
 			return;
 		}
@@ -32,5 +32,13 @@ public sealed class InfiniteWorldPylonTile : GlobalTile
 		}
 
 		ui.Open(entries, originX, sourceEntry);
+	}
+	private static bool IsPylonTile(int type)
+	{
+#if TML_2026_03
+		return type == TileID.TeleportationPylon;
+#else
+		return type >= 0 && type < TileID.Sets.CountsAsPylon.Length && TileID.Sets.CountsAsPylon[type] != 0;
+#endif
 	}
 }

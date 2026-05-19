@@ -761,7 +761,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		int tileType = Main.tile[i, j].type;
+		int tileType = Main.tile[i, j].TileType;
 		if (!BiomeSpreadLimiter.IsSpreadingSourceTile(tileType))
 		{
 			orig(i, j);
@@ -1100,7 +1100,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static bool IsEarlyLihzahrdTemplePylon(TeleportPylonInfo info)
 	{
 		return !NPC.downedPlantBoss && (double)info.PositionInTiles.Y > Main.worldSurface &&
-			Framing.GetTileSafely(info.PositionInTiles.X, info.PositionInTiles.Y).wall == WallID.LihzahrdBrickUnsafe;
+			Framing.GetTileSafely(info.PositionInTiles.X, info.PositionInTiles.Y).WallType == WallID.LihzahrdBrickUnsafe;
 	}
 
 	private static bool IsPylonBiomeValid(TeleportPylonInfo info, Player player)
@@ -1296,7 +1296,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long destinationGlobalTileX, int destinationTileY, TeleportPylonType destinationPylonType)
 	{
 		StoredPylonEntry sourceEntry = new(sourceGlobalTileX, sourceTileY, sourcePylonType, true);
-		if (!TryFindLoadedPylon(sourceEntry, out TeleportPylonInfo sourceInfo) || !IsNearbyPylonValid(sourceInfo, player, out string? errorKey))
+		string? errorKey = null;
+		if (!TryFindLoadedPylon(sourceEntry, out TeleportPylonInfo sourceInfo) || !IsNearbyPylonValid(sourceInfo, player, out errorKey))
 		{
 			SendPylonFailure(player, errorKey ?? "Net.CannotTeleportToPylonBecausePlayerIsNotNearAPylon");
 			return;
