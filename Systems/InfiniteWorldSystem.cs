@@ -35,6 +35,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
 	private const int LiquidCrossViewEdgePadding = 8;
+	private const int ScreenTileAccessPadding = 2;
 	private const long UnassignedNpcSpawnLimitView = long.MinValue;
 	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();
 	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
@@ -328,6 +329,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void ModifyScreenPosition()
 	{
 		UpdateDynamicWorldBounds();
+		ClampScreenPositionToActiveWindow();
 	}
 
 	public override void PreUpdateWorld()
@@ -1501,6 +1503,29 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		bool generated = _initialized && (Main.netMode == NetmodeID.MultiplayerClient || _store != null);
 		_boundaries.Apply(_window, generated, _leftEdgeGenerated, _rightEdgeGenerated);
+	}
+
+	private void ClampScreenPositionToActiveWindow()
+	{
+		if (!_initialized || _window == null || Main.gameMenu || Main.dedServ)
+		{
+			return;
+		}
+
+		int tileWidth = Math.Min(_window.Width, Main.tile.Width);
+		int tileHeight = Math.Min(_window.Height, Main.tile.Height);
+		Main.screenPosition.X = ClampScreenAxis(Main.screenPosition.X, tileWidth, Main.screenWidth);
+		Main.screenPosition.Y = ClampScreenAxis(Main.screenPosition.Y, tileHeight, Main.screenHeight);
+	}
+
+	private static float ClampScreenAxis(float position, int tileCount, int screenSize)
+	{
+		float worldSize = tileCount * 16f;
+		float maximum = Math.Max(0f, worldSize - screenSize);
+		float padding = ScreenTileAccessPadding * 16f;
+		float minimum = Math.Min(padding, maximum);
+		maximum = Math.Max(minimum, maximum - padding);
+		return Math.Clamp(position, minimum, maximum);
 	}
 
 	private void RefreshDynamicBoundaryCoverage()
