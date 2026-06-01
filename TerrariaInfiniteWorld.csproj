@@ -20,5 +20,11 @@
 	<PropertyGroup>
 		<Nullable>annotations</Nullable>
 	</PropertyGroup>
+	<ItemGroup>
+	  <Compile Remove="Systems\RedirectedWorldgenCompatibilityHooks.cs" />
+	  <Compile Remove="Systems\RedirectedWorldgenChunkGenerator.cs" />
+	  <Compile Remove="Core\Worldgen\RedirectedWorldgenCompatibilityContext.cs" />
+	  <Compile Remove="Core\Worldgen\GenVarProjectionScope.cs" />
+	</ItemGroup>
 
 </Project>

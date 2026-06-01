@@ -189,7 +189,10 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
 
         VanillaSegmentColumn source = _layout.MapGlobalX(globalX);
         int coreLocalX = source.SourceX - _settings.OverlapWidth;
-        int offset = GetBlendedSegmentSourceOffset(source.SegmentIndex, coreLocalX);
+        // A per-column blended offset duplicates or skips source columns in the
+        // transition band, which shows up in-game as 1-tile horizontal stretching.
+        // Keep the offset constant for the whole segment to preserve a 1:1 column map.
+        int offset = GetSegmentSourceOffset(source.SegmentIndex);
         if (offset == 0)
         {
             return MapAwayFromIsolatedSource(source, globalX);
@@ -371,7 +374,7 @@ public sealed class VanillaSegmentChunkGenerator : IChunkGenerator, IChunkGenera
     /// 通用帮助方法：检查 sourceX 是否在源范围内，若是则转换为目标全局 X 并执行复制回调。
     /// </summary>
     // TODO: Action 委托会产生闭包分配，高频调用时可考虑改用泛型结构体回调避免 GC 压力
-    private static void CopyPositioned(long sourceX, ChunkColumnRange range, long chunkLeft, long chunkRight, System.Action<long> copy)
+    private static void CopyPositioned(long sourceX, ChunkColumnRange range, long chunkLeft, long chunkRight, Action<long> copy)
     {
         if (!range.ContainsSourceX(sourceX))
         {

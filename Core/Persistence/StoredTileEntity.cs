@@ -1,6 +1,8 @@
+using System;
+
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
-/// <summary>图格实体（传感器、训练假人等）的持久化 DTO。</summary>
+/// <summary>图格实体（传感S器、训练假人等）的持久化 DTO。</summary>
 public sealed class StoredTileEntity
 {
 	public bool HasPosition { get; set; }
@@ -9,7 +11,7 @@ public sealed class StoredTileEntity
 
 	public int Y { get; set; }
 
-	public byte[] Data { get; set; } = System.Array.Empty<byte>();
+	public byte[] Data { get; set; } = Array.Empty<byte>();
 
 	public StoredTileEntity CopyTo(long globalX)
 	{

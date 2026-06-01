@@ -1,26 +1,24 @@
-using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Chat;
 using Terraria.DataStructures;
 using Terraria.GameContent;
-using Terraria.GameContent.Tile_Entities;
 using Terraria.ID;
 using Terraria.Localization;
-using Terraria.ObjectData;
-using Terraria.WorldBuilding;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using Terraria.ObjectData;
+using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.WorldFeatures;
-using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -233,6 +231,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureGlobalWorldFeatures();
+		SeedTemplateChunksFromActiveWindow();
 		_initialized = true;
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
@@ -2619,6 +2618,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		foreach (NPC npc in Main.npc)
 		{
 			if (npc == null || !npc.active)
+			{
+				continue;
+			}
+
+			// Saved NPCs belong to chunk persistence and should be restored for the new window,
+			// not dragged into a different global position by the window recenter shift.
+			if (NPCLoader.SavesAndLoads(npc))
 			{
 				continue;
 			}
