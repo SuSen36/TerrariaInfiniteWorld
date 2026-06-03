@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Chat;
 using Terraria.DataStructures;
 using Terraria.GameContent;
+using Terraria.GameContent.Generation;
 using Terraria.ID;
+using Terraria.IO;
 using Terraria.Localization;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
@@ -16,9 +19,7 @@ using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Persistence;
-using TerrariaInfiniteWorld.Core.Segments;
 using TerrariaInfiniteWorld.Core.World;
-using TerrariaInfiniteWorld.Core.WorldFeatures;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -41,13 +42,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private readonly InfiniteWorldPylonRegistry _pylonRegistry = new();
-	private VanillaSegmentSettings? _segmentSettings;
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
-	private FileChunkStore? _templateStore;
 	private IChunkGenerator? _generator;
-	private GlobalWorldFeatureSet? _globalWorldFeatures;
-	private IVanillaSegmentEvilProvider? _evilProvider;
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
 	private bool _boundaryCoverageCached;
 	private long _boundaryCoverageOriginX;
@@ -187,12 +184,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window = null;
 		_store = null;
-		_templateStore = null;
 		_generator = null;
 		ResetNpcSpawnLimitViews();
-		_globalWorldFeatures = null;
-		_evilProvider = null;
-		_segmentSettings = null;
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
 		_pylonRegistry.Clear();
@@ -230,12 +223,83 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		EnsureGlobalWorldFeatures();
-		SeedTemplateChunksFromActiveWindow();
 		_initialized = true;
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
+	}
+
+	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
+	{
+		// Skip all vanilla terrain generation passes since the deterministic generator
+		// will produce terrain on demand. Keep only:
+		// - "Reset": sets up world metadata (seed, evil type, ore tiers, etc.)
+		// - "Spawn Point": sets Main.spawnTileX/Y based on existing terrain.
+		HashSet<string> keepPasses = new()
+		{
+			"Reset",
+			"Spawn Point",
+		};
+
+		for (int i = tasks.Count - 1; i >= 0; i--)
+		{
+			if (!keepPasses.Contains(tasks[i].Name))
+			{
+				totalWeight -= tasks[i].Weight;
+				tasks.RemoveAt(i);
+			}
+		}
+
+		// Insert the deterministic terrain fill pass before all kept passes,
+		// so the initial window has ground tiles when "Spawn Point" runs.
+		tasks.Insert(0, new PassLegacy(
+			"InfiniteWorld Initial Terrain",
+			(GenerationProgress progress, GameConfiguration passConfig) =>
+			{
+				progress.Message = Lang.gen[0].Value;
+				FillInitialWindowTerrain(progress);
+			},
+			0.8));
+	}
+
+	private void FillInitialWindowTerrain(GenerationProgress progress)
+	{
+		// TerrainPass is removed from the task list, so Main.worldSurface and
+		// Main.rockLayer are still 0. Set them to reasonable defaults based on
+		// world size (matching the vanilla TerrainPass calculation).
+		if (Main.worldSurface <= 0)
+		{
+			Main.worldSurface = (int)(Main.maxTilesY * 0.3);
+		}
+
+		if (Main.rockLayer <= 0)
+		{
+			Main.rockLayer = (int)(Main.worldSurface + Main.maxTilesY * 0.2);
+		}
+
+		// Ensure the runtime is set up so we have a window and generator.
+		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		_generator ??= new DeterministicTerrainGenerator(
+			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
+			(int)Main.worldSurface,
+			(int)Main.rockLayer);
+
+		// Generate terrain for all chunks covering the initial window.
+		List<ChunkCoord> coords = EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height).ToList();
+		for (int i = 0; i < coords.Count; i++)
+		{
+			ChunkData chunk = _generator.Generate(coords[i], _geometry);
+			ApplyChunk(chunk);
+			_generatedChunks.Add(coords[i]);
+			progress.Set((double)i / coords.Count * 0.7);
+		}
+
+		// Frame tiles so the spawn point search can detect solid ground.
+		for (int i = 0; i < coords.Count; i++)
+		{
+			FrameChunk(coords[i]);
+			progress.Set(0.7 + (double)i / coords.Count * 0.3);
+		}
 	}
 
 	public override void LoadWorldData(TagCompound tag)
@@ -243,7 +307,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
-		_globalWorldFeatures = GlobalWorldFeaturePersistence.Load(tag);
 		_pylonRegistry.Load(tag);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
@@ -258,13 +321,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
-		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
-		GlobalWorldFeaturePersistence.Save(tag, _globalWorldFeatures!);
 		_pylonRegistry.Save(tag);
 	}
 
@@ -344,7 +405,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureRuntime();
-		EnsureDungeonOldManUsesFeatureAnchor();
 		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -787,17 +847,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system?._window == null || system._globalWorldFeatures == null)
+		if (system?._window == null)
 		{
 			orig(i, j);
 			return;
 		}
 
-		BiomeSpreadLimiter limiter = new(system._window, system._globalWorldFeatures);
-		if (limiter.IsSpreadAllowed(i))
-		{
-			orig(i, j);
-		}
+		// Biome spread is allowed everywhere in deterministic generation mode.
+		orig(i, j);
 	}
 
 	private static void LiquidUpdateDetour(LiquidUpdateOrig orig, Liquid self)
@@ -1774,11 +1831,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// PostWorldLoad runs after tModLoader has loaded tiles and mod data; seed sidecar chunks before restore so missing templates are not treated as empty generated terrain.
 		if (!_initialized)
 		{
-			EnsureGlobalWorldFeatures();
-			SeedTemplateChunksFromActiveWindow();
 			_initialized = true;
 			AssignUntrackedNpcSpawnLimitViews();
 			FlushActiveWindow();
@@ -1787,7 +1841,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		EnsureGlobalWorldFeatures();
 		FlushActiveWindow();
 		RestoreActiveWindow();
 	}
@@ -1795,135 +1848,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private void EnsureRuntime()
 	{
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_segmentSettings ??= new VanillaSegmentSettings(Main.maxTilesX, Math.Min(400, Main.maxTilesX / 8));
-		_globalWorldFeatures ??= new GlobalWorldFeatureSet();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
 
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_templateStore ??= new FileChunkStore(GetTemplateChunkStorePath());
-		int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-		_evilProvider ??= CreateDefaultEvilProvider(worldSeed);
-		_generator ??= new VanillaSegmentChunkGenerator(
-			new OriginalWorldSegmentProvider(_templateStore, _store, _geometry, Main.maxTilesX, worldSeed),
-			_evilProvider,
-			new VanillaOreVariantRandomizer(worldSeed),
-			_geometry,
-			_segmentSettings,
-			_globalWorldFeatures);
-	}
-
-	private static IVanillaSegmentEvilProvider CreateDefaultEvilProvider(int worldSeed)
-	{
-		bool isDualEvil = Main.drunkWorld || Main.zenithWorld;
-		if (isDualEvil)
-		{
-			return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson, VanillaSegmentEvilMode.Dual, GenVars.crimsonLeft);
-		}
-
-		return new VanillaSegmentEvilRandomizer(worldSeed, WorldGen.crimson);
-	}
-
-	public bool SetEvilProvider(IVanillaSegmentEvilProvider provider)
-	{
-		if (UsesRemoteWindowState)
-		{
-			return false;
-		}
-
-		_evilProvider = provider ?? throw new ArgumentNullException(nameof(provider));
-		return true;
-	}
-
-	public IVanillaSegmentEvilProvider? GetEvilProvider()
-	{
-		EnsureRuntime();
-		return _evilProvider;
-	}
-
-	public IReadOnlyList<GlobalWorldFeature> GetGlobalWorldFeatures()
-	{
-		EnsureRuntime();
-		return _globalWorldFeatures!.Features;
-	}
-
-	public bool RegisterGlobalWorldFeature(GlobalWorldFeature feature)
-	{
-		if (UsesRemoteWindowState)
-		{
-			return false;
-		}
-
-		if (string.IsNullOrWhiteSpace(feature.Id))
-		{
-			throw new ArgumentException("Global world features must have a stable id.", nameof(feature));
-		}
-
-		EnsureRuntime();
-		_globalWorldFeatures!.AddOrReplace(feature);
-		return true;
-	}
-
-	public bool RemoveGlobalWorldFeature(string id)
-	{
-		if (UsesRemoteWindowState)
-		{
-			return false;
-		}
-
-		EnsureRuntime();
-		return _globalWorldFeatures!.Remove(id);
-	}
-
-	private void EnsureGlobalWorldFeatures()
-	{
-		EnsureRuntime();
-		if (Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			return;
-		}
-
-		InfiniteWorldModConfig structureConfig = GetStructureConfig();
-		bool needsVanillaFeatures = !HasVanillaGlobalWorldFeatures() || !_globalWorldFeatures!.ValidateVanillaFeatureLayout(Main.maxTilesX);
-		if (needsVanillaFeatures)
-		{
-			int worldSeed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
-			foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateVanillaInitial(worldSeed).Features)
-			{
-				_globalWorldFeatures.AddOrReplace(feature);
-			}
-
-			if (!_globalWorldFeatures.ValidateVanillaFeatureLayout(Main.maxTilesX))
-			{
-				Mod.Logger.Warn("Vanilla global world feature layout could not be validated.");
-			}
-		}
-
-		if (structureConfig.AutoDetectModWorldgenStructures)
-		{
-			bool hasCurrentScan = _globalWorldFeatures.TryFind(GlobalWorldFeatureScanner.AutoModStructureScanMarkerId, out GlobalWorldFeature scanMarker) &&
-				GlobalWorldFeatureScanner.IsCurrentAutomaticModStructureScan(scanMarker, structureConfig);
-			if (!hasCurrentScan)
-			{
-				_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsAutomaticModStructureFeature);
-				foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateAutomaticModStructures(structureConfig))
-				{
-					_globalWorldFeatures.AddOrReplace(feature);
-				}
-			}
-		}
-		else
-		{
-			_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsAutomaticModStructureFeature);
-		}
-
-		_globalWorldFeatures.RemoveWhere(GlobalWorldFeatureScanner.IsManualCalibratedFeature);
-		foreach (GlobalWorldFeature feature in GlobalWorldFeatureScanner.CreateManualCalibrations(structureConfig))
-		{
-			_globalWorldFeatures.AddOrReplace(feature);
-		}
+		_generator ??= new DeterministicTerrainGenerator(
+			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
+			(int)Main.worldSurface,
+			(int)Main.rockLayer);
 	}
 
 	private static InfiniteWorldModConfig GetStructureConfig()
@@ -1983,19 +1917,15 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private bool CanChooseWindowBackground()
 	{
-		return _window != null && _segmentSettings != null && !Main.dedServ && !Main.gameMenu;
+		return _window != null && !Main.dedServ && !Main.gameMenu;
 	}
 
 	private int GetScreenCenterBackgroundSourceX()
 	{
-		long globalX = _window!.OriginX + (long)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f);
-		if (_globalWorldFeatures?.TryMapFeatureColumn(globalX, _segmentSettings!.WorldWidth, _segmentSettings.OverlapWidth, _segmentSettings.CoreWidth, out int featureSourceX) == true)
-		{
-			return Math.Clamp(featureSourceX, 0, Main.maxTilesX - 1);
-		}
-
-		VanillaSegmentColumn source = new VanillaSegmentLayout(_segmentSettings!).MapGlobalX(globalX);
-		return Math.Clamp(source.SourceX, 0, Main.maxTilesX - 1);
+		// In deterministic generation mode, use the local X coordinate directly
+		// since there is no segment mapping.
+		int localX = (int)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f);
+		return Math.Clamp(localX, 0, Main.maxTilesX - 1);
 	}
 
 	private static int GetOceanSurfaceBackgroundStyle()
@@ -2057,96 +1987,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		return sourceX > Main.caveBackX[2] ? Main.caveBackStyle[3] + 3 : Main.caveBackStyle[2] + 3;
-	}
-
-	private void EnsureDungeonOldManUsesFeatureAnchor()
-	{
-		if (_window == null || _globalWorldFeatures == null || Main.gameMenu || NPC.downedBoss3 || Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			return;
-		}
-
-		if (!_globalWorldFeatures.TryFind("terraria:dungeon:first-view", out GlobalWorldFeature dungeon) || dungeon.Status == GlobalWorldFeatureStatus.Reserved)
-		{
-			return;
-		}
-
-		long globalAnchorX = dungeon.AnchorX;
-		if (globalAnchorX < dungeon.GlobalRange.LeftInclusive || globalAnchorX > dungeon.GlobalRange.RightInclusive)
-		{
-			globalAnchorX = (dungeon.GlobalRange.LeftInclusive + dungeon.GlobalRange.RightInclusive) / 2L;
-		}
-
-		if (globalAnchorX < _window.OriginX || globalAnchorX >= _window.OriginX + _window.Width)
-		{
-			return;
-		}
-
-		int localTileX = (int)(globalAnchorX - _window.OriginX);
-		int localTileY = Math.Clamp(dungeon.AnchorY, 0, Main.maxTilesY - 1);
-		for (int i = 0; i < Main.maxNPCs; i++)
-		{
-			NPC npc = Main.npc[i];
-			if (!npc.active || npc.type != NPCID.OldMan)
-			{
-				continue;
-			}
-
-			npc.homeless = false;
-			npc.homeTileX = localTileX;
-			npc.homeTileY = localTileY;
-			return;
-		}
-
-		int npcIndex = NPC.NewNPC(new EntitySource_SpawnNPC(), localTileX * 16 + 8, localTileY * 16, NPCID.OldMan);
-		if (npcIndex < 0 || npcIndex >= Main.maxNPCs)
-		{
-			return;
-		}
-
-		NPC oldMan = Main.npc[npcIndex];
-		oldMan.homeless = false;
-		oldMan.homeTileX = localTileX;
-		oldMan.homeTileY = localTileY;
-		if (Main.netMode == NetmodeID.Server)
-		{
-			NetMessage.SendData(MessageID.SyncNPC, -1, -1, null, npcIndex);
-		}
-	}
-
-	private bool HasVanillaGlobalWorldFeatures()
-	{
-		return _globalWorldFeatures!.Contains("terraria:ocean:left") &&
-			_globalWorldFeatures.Contains("terraria:ocean:right") &&
-			_globalWorldFeatures.Contains("terraria:dungeon:first-view") &&
-			_globalWorldFeatures.Contains("terraria:jungle-temple:first") &&
-			_globalWorldFeatures.Contains("terraria:shimmer:first") &&
-			_globalWorldFeatures.Contains("terraria:underworld:structures") &&
-			HasMatchingPrimaryEvilFeature() &&
-			_globalWorldFeatures.Contains("terraria:meteor:first") &&
-			_globalWorldFeatures.Contains("terraria:hardmode-v:conversion");
-	}
-
-	private bool HasMatchingPrimaryEvilFeature()
-	{
-		string expectedVariant = WorldGen.crimson ? "crimson" : "corruption";
-		foreach (GlobalWorldFeature feature in _globalWorldFeatures!.Features)
-		{
-			if (feature.Id != "terraria:evil:primary")
-			{
-				continue;
-			}
-
-			return feature.Kind == GlobalWorldFeatureKind.EvilBiome &&
-				feature.Variant == expectedVariant &&
-				feature.Status == GlobalWorldFeatureStatus.Generated &&
-				feature.GlobalRange.Width > 0 &&
-				feature.SourceRange.Width > 0 &&
-				feature.GlobalRange.LeftInclusive >= 0 &&
-				feature.GlobalRange.RightInclusive < Main.maxTilesX;
-		}
-
-		return false;
 	}
 
 	private void TryRecenterAroundPlayers()
@@ -2322,22 +2162,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		RefreshDynamicBoundaryCoverage();
-	}
-
-	private void SeedTemplateChunksFromActiveWindow()
-	{
-		if (_window == null || _templateStore == null)
-		{
-			return;
-		}
-
-		foreach (ChunkCoord coord in EnumerateActiveChunks())
-		{
-			if (!_templateStore.Exists(coord))
-			{
-				_templateStore.Save(CaptureChunk(coord));
-			}
-		}
 	}
 
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
@@ -2691,11 +2515,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			player.fallStart = (int)(player.position.Y / 16f);
 			player.fallStart2 = player.fallStart;
 		}
-	}
-
-	private static string GetTemplateChunkStorePath()
-	{
-		return Path.Combine(GetChunkStorePath(), "templates");
 	}
 
 	private static string GetChunkStorePath()
