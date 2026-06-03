@@ -7,8 +7,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// <summary>
 /// 确定性地形生成器。移植原版 TerrainPass 的地表高度生成逻辑，
 /// 使用确定性哈希替代序列随机，保证相同坐标始终产生相同结果。
-/// 生成内容：地表起伏（Plateau/Hill/Dale/Mountain/Valley）、
-/// 泥土层、石头层、洞穴、矿脉、粘土等，尽量与原版一致。
+/// <para/>
+/// 生成步骤通过 <see cref="ChunkGenPass"/> 列表管理，与原版 GenPass 体系类似。
+/// 其他模组可通过 <c>ModifyChunkGenTasks</c> 钩子插入自定义生成步骤。
 /// </summary>
 public sealed class DeterministicTerrainGenerator : IChunkGenerator
 {
@@ -23,26 +24,34 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// --- 世界参数 ---
-	private readonly int _seed;
-	private readonly int _maxTilesY;
-	private readonly double _worldSurfaceBase;
-	private readonly double _rockLayerBase;
-	private readonly int _waterLine;
-	private readonly int _lavaLine;
+	internal readonly int _seed;
+	internal readonly int _maxTilesY;
+	internal readonly double _worldSurfaceBase;
+	internal readonly double _rockLayerBase;
+	internal readonly int _waterLine;
+	internal readonly int _lavaLine;
+
+	// --- 生成步骤列表（参考 WorldGenerator._passes / _totalLoadWeight）---
+	internal readonly List<ChunkGenPass> _passes = new();
+	internal double _totalLoadWeight;
+
+	// --- 原版 pass 字典（参考 WorldGen._vanillaGenPasses）---
+	// AddGenPasses 注册到此字典，AddGenPassesFromLoadTime 中 Reset+Append 到 _passes。
+	// 这样每次创建 generator 时 pass 的 Enabled 状态可以正确重置。
+	internal static readonly Dictionary<string, ChunkGenPass> _vanillaChunkGenPasses = new();
+
+	/// <summary>
+	/// 获取默认的 chunk 生成步骤只读字典。
+	/// 参考 <c>WorldGen.VanillaGenPasses</c>，
+	/// 模组可据此查找已有步骤的名称和权重。
+	/// </summary>
+	public static IReadOnlyDictionary<string, ChunkGenPass> VanillaChunkGenPasses => _vanillaChunkGenPasses;
 
 	// --- 分段/群系区域缓存 ---
 	// GetSegmentIndex 和 GetBiomeRegionIndex 需要从 X=0 线性扫描，
 	// 缓存已计算的分段起始位置以避免重复计算。
 	private readonly Dictionary<long, long> _segmentStartCache = new();
 	private readonly Dictionary<long, long> _biomeRegionStartCache = new();
-
-	// --- 地表高度缓存 ---
-	// 原版 TerrainPass 从左到右逐列计算地表高度，每列依赖前序随机状态。
-	// 为了支持 chunk 独立生成，我们用确定性哈希为每个 X 坐标预计算：
-	//   1. 该 X 所属的 TerrainFeatureType 及其持续范围
-	//   2. 该 X 的地表偏移量
-	//   3. 该 X 的岩石层偏移量
-	// 这样任意 X 坐标可以独立计算，且结果与原版视觉一致。
 
 	// --- 图格类型常量 ---
 	private const ushort TileDirt = 0;
@@ -158,20 +167,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	private const ushort WallGraniteUnsafe = 180;                // 原版 WallID.GraniteUnsafe=180
 	private const ushort WallMarbleUnsafe = 178;                 // 原版 WallID.MarbleUnsafe=178
 
-	// --- 群系类型 ---
-	private enum BiomeType
-	{
-		Forest,     // 默认：Dirt+Grass
-		Snow,       // 雪：Dirt→Snow, Stone→Ice, 墙壁→SnowWallUnsafe/IceUnsafe
-		Jungle,     // 丛林：Dirt→Mud, 表面→JungleGrass, 墙壁→JungleUnsafe
-		Desert,     // 沙漠：表面→Sand, 地下→Sandstone+HardenedSand, 墙壁→Sandstone/HardenedSand
-		Beach,      // 海滩：完整沙滩，两侧渐变，地下深沙层，水面填充
-		Corruption, // 腐化：Grass→CorruptGrass, Stone→Ebonstone, Sand→Ebonsand, Ice→CorruptIce
-		Crimson,    // 猩红：Grass→CrimsonGrass, Stone→Crimstone, Sand→Crimsand, Ice→CrimsonIce
-		Granite,    // 花岗岩：Stone→GraniteBlock, 墙壁→GraniteUnsafe（岩石层子群系）
-		Marble      // 大理石：Stone→MarbleBlock, 墙壁→MarbleUnsafe（岩石层子群系）
-	}
-
 	public DeterministicTerrainGenerator(int seed, int surfaceY, int rockY)
 	{
 		_seed = seed;
@@ -182,6 +177,152 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		// lavaLine = waterLine + random(50, 80)
 		_waterLine = (int)((_rockLayerBase + _maxTilesY) / 2.0);
 		_lavaLine = _waterLine + 65; // 近似 random(50, 80) 的中间值
+
+		// 参考 WorldGen.generateWorld 中的流程：
+		//   AddGenPasses() → 注册到 _vanillaGenPasses 字典
+		//   AddGenPassesFromLoadTime() → Reset + Append 到 _passes
+		AddChunkGenPasses();
+		AddGenPassesFromLoadTime();
+	}
+
+	/// <summary>
+	/// 注册一个生成步骤。参考 <c>WorldGenerator.Append</c>，
+	/// 自动累加 <see cref="_totalLoadWeight"/>。
+	/// </summary>
+	internal void Append(ChunkGenPass pass)
+	{
+		_passes.Add(pass);
+		_totalLoadWeight += pass.Weight;
+	}
+
+	/// <summary>
+	/// 注册默认的 chunk 生成步骤到字典。
+	/// 参考 <c>WorldGen.AddGenPasses</c>，只在字典中注册，不直接添加到 _passes。
+	/// 名称、权重、顺序对齐原版 1.4.4.9 <c>WorldGen.AddGenPasses</c> 实际注册的 pass。
+	/// </summary>
+	private void AddChunkGenPasses()
+	{
+		// 只在首次调用时注册（字典为空时）
+		if (_vanillaChunkGenPasses.Count > 0)
+			return;
+
+		// --- 对齐原版 WorldGen.AddGenPasses 注册顺序 ---
+		AddChunkGenPass("Reset", 0.9667, PassReset);
+		AddChunkGenPass("Terrain", 507.352, PassTerrain);
+		AddChunkGenPass("Dunes", 239.7913, PassDunes);
+		AddChunkGenPass("Ocean Sand", 10.4129, PassOceanSand);
+		AddChunkGenPass("Surface Caves", 42.3857, PassSurfaceCaves);
+		AddChunkGenPass("Wavy Caves", 4.3622, PassWavyCaves);
+		AddChunkGenPass("Generate Ice Biome", 100.005, PassGenerateIceBiome);
+		AddChunkGenPass("Grass", 29.7885, PassGrass);
+		AddChunkGenPass("Jungle", 11205.83, PassJungle);
+		AddChunkGenPass("Mud Caves To Grass", 3319.761, PassMudCavesToGrass);
+		AddChunkGenPass("Full Desert", 9730.408, PassFullDesert);
+		AddChunkGenPass("Floating Islands", 1364.3461, PassFloatingIslands);
+		AddChunkGenPass("Mushroom Patches", 743.7686, PassMushroomPatches);
+		AddChunkGenPass("Marble", 5358.8843, PassMarble);
+		AddChunkGenPass("Granite", 2142.6638, PassGranite);
+		AddChunkGenPass("Dirt To Mud", 351.3519, PassDirtToMud);
+		AddChunkGenPass("Silt", 211.84, PassSilt);
+		AddChunkGenPass("Shinies", 237.4298, PassShinies);
+		AddChunkGenPass("Webs", 50.6646, PassWebs);
+		AddChunkGenPass("Underworld", 8936.494, PassUnderworld);
+		AddChunkGenPass("Corruption", 1094.237, PassCorruption);
+		AddChunkGenPass("Lakes", 12.1766, PassLakes);
+		AddChunkGenPass("Dungeon", 477.1963, PassDungeon);
+		AddChunkGenPass("Slush", 55.1857, PassSlush);
+		AddChunkGenPass("Mountain Caves", 11.4819, PassMountainCaves);
+		AddChunkGenPass("Beaches", 7.8287, PassBeaches);
+		AddChunkGenPass("Gems", 895.426, PassGems);
+		AddChunkGenPass("Gravitating Sand", 933.5295, PassGravitatingSand);
+		AddChunkGenPass("Create Ocean Caves", 1f, PassCreateOceanCaves);
+		AddChunkGenPass("Shimmer", 1f, PassShimmer);
+		AddChunkGenPass("Clean Up Dirt", 697.0276, PassCleanUpDirt);
+		AddChunkGenPass("Pyramids", 6.6884f, PassPyramids);
+		AddChunkGenPass("Dirt Rock Wall Runner", 24.7648f, PassDirtRockWallRunner);
+		AddChunkGenPass("Living Trees", 4.937f, PassLivingTrees);
+		AddChunkGenPass("Wood Tree Walls", 76.8709f, PassWoodTreeWalls);
+		AddChunkGenPass("Altars", 72.6607f, PassAltars);
+		AddChunkGenPass("Wet Jungle", 23.492f, PassWetJungle);
+		AddChunkGenPass("Jungle Temple", 595.8422f, PassJungleTemple);
+		AddChunkGenPass("Hives", 371.392f, PassHives);
+		AddChunkGenPass("Jungle Chests", 0.5896f, PassJungleChests);
+		AddChunkGenPass("Settle Liquids", 9398.525f, PassSettleLiquids);
+		AddChunkGenPass("Remove Water From Sand", 22.0898f, PassRemoveWaterFromSand);
+		AddChunkGenPass("Oasis", 1f, PassOasis);
+		AddChunkGenPass("Shell Piles", 1f, PassShellPiles);
+		AddChunkGenPass("Smooth World", 5841.608, PassSmoothWorld);
+		AddChunkGenPass("Waterfalls", 4118.666f, PassWaterfalls);
+		AddChunkGenPass("Ice", 163.0777f, PassIce);
+		AddChunkGenPass("Wall Variety", 5264.0215f, PassWallVariety);
+		AddChunkGenPass("Life Crystals", 2.7582f, PassLifeCrystals);
+		AddChunkGenPass("Statues", 64.5737, PassStatues);
+		AddChunkGenPass("Buried Chests", 1102.5532f, PassBuriedChests);
+		AddChunkGenPass("Surface Chests", 12.8337f, PassSurfaceChests);
+		AddChunkGenPass("Jungle Chests Placement", 1.3546f, PassJungleChestsPlacement);
+		AddChunkGenPass("Water Chests", 12.5981f, PassWaterChests);
+		AddChunkGenPass("Spider Caves", 475.4143f, PassSpiderCaves);
+		AddChunkGenPass("Gem Caves", 36.0143f, PassGemCaves);
+		AddChunkGenPass("Moss", 655.8314, PassMoss);
+		AddChunkGenPass("Temple", 5.6917f, PassTemple);
+		AddChunkGenPass("Cave Walls", 1f, PassCaveWalls);
+		AddChunkGenPass("Jungle Trees", 817.2459, PassJungleTrees);
+		AddChunkGenPass("Floating Island Houses", 1.5022f, PassFloatingIslandHouses);
+		AddChunkGenPass("Quick Cleanup", 1374.467f, PassQuickCleanup);
+		AddChunkGenPass("Pots", 1638.6091, PassPots);
+		AddChunkGenPass("Hellforge", 2.8645f, PassHellforge);
+		AddChunkGenPass("Spreading Grass", 127.7581, PassSpreadingGrass);
+		AddChunkGenPass("Surface Ore and Stone", 1f, PassSurfaceOreAndStone);
+		AddChunkGenPass("Place Fallen Log", 17.3377f, PassPlaceFallenLog);
+		AddChunkGenPass("Traps", 562.9085f, PassTraps);
+		AddChunkGenPass("Piles", 288.3675f, PassPiles);
+		AddChunkGenPass("Spawn Point", 0.012f, PassSpawnPoint);
+		AddChunkGenPass("Grass Wall", 604.9992f, PassGrassWall);
+		AddChunkGenPass("Guide", 0.016f, PassGuide);
+		AddChunkGenPass("Sunflowers", 4.1757f, PassSunflowers);
+		AddChunkGenPass("Planting Trees", 325.0993, PassPlantingTrees);
+		AddChunkGenPass("Herbs", 120.1871f, PassHerbs);
+		AddChunkGenPass("Dye Plants", 226.6394f, PassDyePlants);
+		AddChunkGenPass("Webs And Honey", 608.9524f, PassWebsAndHoney);
+		AddChunkGenPass("Weeds", 187.9759, PassWeeds);
+		AddChunkGenPass("Glowing Mushrooms and Jungle Plants", 686.4958, PassGlowingMushroomsAndJunglePlants);
+		AddChunkGenPass("Jungle Plants", 1295.0378f, PassJunglePlants);
+		AddChunkGenPass("Vines", 1132.5549, PassVines);
+		AddChunkGenPass("Flowers", 16.7723, PassFlowers);
+		AddChunkGenPass("Mushrooms", 0.2294, PassMushrooms);
+		AddChunkGenPass("Gems In Ice Biome", 10.3092, PassGemsInIceBiome);
+		AddChunkGenPass("Random Gems", 18.4925, PassRandomGems);
+		AddChunkGenPass("Moss Grass", 687.742, PassMossGrass);
+		AddChunkGenPass("Muds Walls In Jungle", 89.7739f, PassMudsWallsInJungle);
+		AddChunkGenPass("Larva", 0.2074f, PassLarva);
+		AddChunkGenPass("Settle Liquids Again", 7073.647f, PassSettleLiquidsAgain);
+		AddChunkGenPass("Cactus, Palm Trees, & Coral", 31.6349, PassCactusPalmTreesAndCoral);
+		AddChunkGenPass("Tile Cleanup", 1896.7603, PassTileCleanup);
+		AddChunkGenPass("Lihzahrd Altars", 0.0071f, PassLihzahrdAltars);
+		AddChunkGenPass("Micro Biomes", 3547.4304f, PassMicroBiomes);
+		AddChunkGenPass("Water Plants", 1f, PassWaterPlants);
+		AddChunkGenPass("Stalac", 1180.9058f, PassStalac);
+		AddChunkGenPass("Remove Broken Traps", 1293.4247f, PassRemoveBrokenTraps);
+		AddChunkGenPass("Final Cleanup", 2080.294, PassFinalCleanup);
+	}
+
+	/// <summary>参考 <c>WorldGen.AddGenerationPass</c>，注册到字典。</summary>
+	private void AddChunkGenPass(string name, double weight, Action<ChunkGenContext> method)
+	{
+		_vanillaChunkGenPasses.Add(name, new ChunkGenPassLegacy(name, weight, method));
+	}
+
+	/// <summary>
+	/// 参考 <c>WorldGen.AddGenPassesFromLoadTime</c>：
+	/// 遍历字典中所有 pass，Reset 后 Append 到 _passes。
+	/// </summary>
+	private void AddGenPassesFromLoadTime()
+	{
+		foreach (KeyValuePair<string, ChunkGenPass> kvp in _vanillaChunkGenPasses)
+		{
+			kvp.Value.Reset();
+			Append(kvp.Value);
+		}
 	}
 
 	public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
@@ -191,63 +332,219 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Generated = true
 		};
 
-		int chunkStartY = geometry.GetChunkStartY(coord);
-		long chunkStartX = geometry.GetChunkStartX(coord);
+		ChunkGenContext context = new(this, chunk, coord, geometry);
 
-		// 阶段1：填充基础地形列（同原版 TerrainPass.FillColumn）
-		for (int x = 0; x < geometry.Width; x++)
+		// 参考 WorldGenerator.GenerateWorld：遍历 _passes 执行 Apply。
+		// 已在 ModifyChunkGenTasks 中 RemoveAll(!Enabled)，此处无需再检查。
+		foreach (ChunkGenPass pass in _passes)
 		{
-			long globalX = chunkStartX + x;
-			double worldSurface = GetWorldSurface(globalX);
-			double rockLayer = GetRockLayer(globalX);
-
-			FillColumn(chunk, x, chunkStartY, geometry.Height, globalX, worldSurface, rockLayer);
+			pass.Apply(context);
 		}
-
-		// 阶段2：洞穴生成（同原版 Dirt Layer Caves / Rock Layer Caves / Small Holes）
-		GenerateCaves(chunk, coord, geometry);
-
-		// 阶段3：矿脉和粘土（同原版 Rocks In Dirt / Dirt In Rocks / Clay）
-		GenerateOreAndClay(chunk, coord, geometry);
-
-		// 阶段4：矿石生成（同原版 Shinies pass）
-		GenerateOres(chunk, coord, geometry);
-
-		// 阶段5：Silt/Slush、地下沙斑块、泥斑块（同原版 Silt / Sand Patches / Dirt To Mud pass）
-		GenerateDeposits(chunk, coord, geometry);
-
-		// 阶段6：应用群系（放在基础地形斑块之后，避免后续 pass 覆盖群系材质）
-		// 参考本地 SRC\1.4.4.9\Terraria\WorldGen.cs，原版的 Ice/Jungle/Desert 等群系 pass
-		// 位于 Rocks In Dirt / Dirt In Rocks / Clay 之后。
-		ApplyBiomes(chunk, coord, geometry);
-
-		// 阶段7：地表装饰 — 草地蔓延、杂草、花朵（同原版 Spreading Grass / Weeds / Flowers pass）
-		GenerateSurfaceDecorations(chunk, coord, geometry);
-
-		// 阶段8：藤蔓和蘑菇（同原版 Vines / Mushrooms / Glowing Mushrooms pass）
-		GenerateVinesAndMushrooms(chunk, coord, geometry);
-
-		// 阶段9：宝石和苔藓（同原版 Gems / Moss pass）
-		GenerateGemsAndMoss(chunk, coord, geometry);
-
-		// 阶段10：液体生成 — 地下水池和岩浆池（同原版 Lakes / Settle Liquids pass）
-		GenerateLiquids(chunk, coord, geometry);
-
-		// 阶段11：地狱层（同原版 Underworld pass）
-		GenerateUnderworld(chunk, coord, geometry);
-
-		// 阶段12：地下装饰 — 蛛网、陶罐、石像（同原版 Webs / Pots / Statues pass）
-		GenerateUndergroundDecorations(chunk, coord, geometry);
-
-		// 阶段13：树木和仙人掌（同原版 Planting Trees / Cactus, Palm Trees, & Coral pass）
-		GenerateTrees(chunk, coord, geometry);
 
 		chunk.Dirty = true;
 		return chunk;
 	}
 
 	// ============================================================
-	// 阶段1：地表高度计算（移植自原版 TerrainPass.ApplyPass）
+	// Pass 包装方法：对齐原版 1.4.4.9 WorldGen.AddGenPasses 中的每个 pass
+	// 原版合并的就合并，原版分离的就分离
+	// ============================================================
+
+	private void PassReset(ChunkGenContext ctx) { /* 原版 Reset：初始化全局状态，chunk 生成无需 */ }
+
+	private void PassTerrain(ChunkGenContext ctx)
+	{
+		for (int x = 0; x < ctx.Geometry.Width; x++)
+		{
+			long globalX = ctx.ChunkStartX + x;
+			double worldSurface = GetWorldSurface(globalX);
+			double rockLayer = GetRockLayer(globalX);
+			FillColumn(ctx.Chunk, x, ctx.ChunkStartY, ctx.Geometry.Height, globalX, worldSurface, rockLayer);
+		}
+	}
+
+	private void PassDunes(ChunkGenContext ctx) { /* TODO: 移植原版 Dunes pass */ }
+	private void PassOceanSand(ChunkGenContext ctx)
+		=> ApplyBeach(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassSurfaceCaves(ChunkGenContext ctx)
+		=> GenerateSurfaceCaves(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassWavyCaves(ChunkGenContext ctx) { /* TODO: 移植原版 Wavy Caves pass */ }
+
+	private void PassGenerateIceBiome(ChunkGenContext ctx)
+		=> ApplyIceBiome(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassGrass(ChunkGenContext ctx)
+		=> ApplyGrass(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassJungle(ChunkGenContext ctx)
+		=> ApplyJungle(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassMudCavesToGrass(ChunkGenContext ctx)
+		=> ApplyMudCavesToGrass(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassFullDesert(ChunkGenContext ctx)
+		=> ApplyFullDesert(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassFloatingIslands(ChunkGenContext ctx) { /* TODO: 移植原版 Floating Islands pass */ }
+
+	private void PassMushroomPatches(ChunkGenContext ctx)
+		=> ApplyMushroomPatches(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassMarble(ChunkGenContext ctx)
+		=> ApplyMarble(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassGranite(ChunkGenContext ctx)
+		=> ApplyGranite(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassDirtToMud(ChunkGenContext ctx)
+		=> ApplyDirtToMud(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassSilt(ChunkGenContext ctx)
+		=> GenerateSilt(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassShinies(ChunkGenContext ctx)
+		=> GenerateOres(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassWebs(ChunkGenContext ctx)
+		=> GenerateWebs(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassUnderworld(ChunkGenContext ctx)
+		=> GenerateUnderworld(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassCorruption(ChunkGenContext ctx)
+		=> ApplyCorruption(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassLakes(ChunkGenContext ctx)
+		=> GenerateLiquids(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassDungeon(ChunkGenContext ctx) { /* TODO: 移植原版 Dungeon pass */ }
+
+	private void PassSlush(ChunkGenContext ctx)
+		=> GenerateSlush(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassMountainCaves(ChunkGenContext ctx) { /* TODO: 移植原版 Mountain Caves pass */ }
+	private void PassBeaches(ChunkGenContext ctx) { /* TODO: 移植原版 Beaches pass */ }
+
+	private void PassGems(ChunkGenContext ctx)
+		=> GenerateGems(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassGravitatingSand(ChunkGenContext ctx) { /* TODO: 移植原版 Gravitating Sand pass */ }
+	private void PassCreateOceanCaves(ChunkGenContext ctx) { /* TODO: 移植原版 Create Ocean Caves pass */ }
+	private void PassShimmer(ChunkGenContext ctx) { /* TODO: 移植原版 Shimmer pass */ }
+
+	private void PassCleanUpDirt(ChunkGenContext ctx) { /* TODO: 移植原版 Clean Up Dirt pass */ }
+
+	private void PassPyramids(ChunkGenContext ctx) { /* TODO: 移植原版 Pyramids pass */ }
+	private void PassDirtRockWallRunner(ChunkGenContext ctx) { /* TODO: 移植原版 Dirt Rock Wall Runner pass */ }
+	private void PassLivingTrees(ChunkGenContext ctx) { /* TODO: 移植原版 Living Trees pass */ }
+	private void PassWoodTreeWalls(ChunkGenContext ctx) { /* TODO: 移植原版 Wood Tree Walls pass */ }
+	private void PassAltars(ChunkGenContext ctx) { /* TODO: 移植原版 Altars pass */ }
+	private void PassWetJungle(ChunkGenContext ctx) { /* TODO: 移植原版 Wet Jungle pass */ }
+	private void PassJungleTemple(ChunkGenContext ctx) { /* TODO: 移植原版 Jungle Temple pass */ }
+	private void PassHives(ChunkGenContext ctx) { /* TODO: 移植原版 Hives pass */ }
+	private void PassJungleChests(ChunkGenContext ctx) { /* TODO: 移植原版 Jungle Chests pass */ }
+	private void PassSettleLiquids(ChunkGenContext ctx) { /* TODO: 移植原版 Settle Liquids pass */ }
+	private void PassRemoveWaterFromSand(ChunkGenContext ctx) { /* TODO: 移植原版 Remove Water From Sand pass */ }
+	private void PassOasis(ChunkGenContext ctx) { /* TODO: 移植原版 Oasis pass */ }
+	private void PassShellPiles(ChunkGenContext ctx) { /* TODO: 移植原版 Shell Piles pass */ }
+
+	private void PassSmoothWorld(ChunkGenContext ctx) { /* TODO: 移植原版 Smooth World pass */ }
+
+	private void PassWaterfalls(ChunkGenContext ctx) { /* TODO: 移植原版 Waterfalls pass */ }
+	private void PassIce(ChunkGenContext ctx) { /* TODO: 移植原版 Ice pass */ }
+	private void PassWallVariety(ChunkGenContext ctx) { /* TODO: 移植原版 Wall Variety pass */ }
+	private void PassLifeCrystals(ChunkGenContext ctx) { /* TODO: 移植原版 Life Crystals pass */ }
+
+	private void PassStatues(ChunkGenContext ctx)
+		=> GenerateStatues(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassBuriedChests(ChunkGenContext ctx) { /* TODO: 移植原版 Buried Chests pass */ }
+	private void PassSurfaceChests(ChunkGenContext ctx) { /* TODO: 移植原版 Surface Chests pass */ }
+	private void PassJungleChestsPlacement(ChunkGenContext ctx) { /* TODO: 移植原版 Jungle Chests Placement pass */ }
+	private void PassWaterChests(ChunkGenContext ctx) { /* TODO: 移植原版 Water Chests pass */ }
+	private void PassSpiderCaves(ChunkGenContext ctx) { /* TODO: 移植原版 Spider Caves pass */ }
+	private void PassGemCaves(ChunkGenContext ctx) { /* TODO: 移植原版 Gem Caves pass */ }
+
+	private void PassMoss(ChunkGenContext ctx)
+		=> GenerateMoss(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassTemple(ChunkGenContext ctx) { /* TODO: 移植原版 Temple pass */ }
+	private void PassCaveWalls(ChunkGenContext ctx) { /* TODO: 移植原版 Cave Walls pass */ }
+
+	private void PassJungleTrees(ChunkGenContext ctx)
+		=> GenerateJungleTrees(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassFloatingIslandHouses(ChunkGenContext ctx) { /* TODO: 移植原版 Floating Island Houses pass */ }
+	private void PassQuickCleanup(ChunkGenContext ctx) { /* TODO: 移植原版 Quick Cleanup pass */ }
+
+	private void PassPots(ChunkGenContext ctx)
+		=> GeneratePots(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassHellforge(ChunkGenContext ctx) { /* TODO: 移植原版 Hellforge pass */ }
+
+	private void PassSpreadingGrass(ChunkGenContext ctx)
+		=> GenerateSpreadingGrass(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassSurfaceOreAndStone(ChunkGenContext ctx) { /* TODO: 移植原版 Surface Ore and Stone pass */ }
+	private void PassPlaceFallenLog(ChunkGenContext ctx) { /* TODO: 移植原版 Place Fallen Log pass */ }
+	private void PassTraps(ChunkGenContext ctx) { /* TODO: 移植原版 Traps pass */ }
+	private void PassPiles(ChunkGenContext ctx) { /* TODO: 移植原版 Piles pass */ }
+	private void PassSpawnPoint(ChunkGenContext ctx) { /* TODO: 移植原版 Spawn Point pass */ }
+	private void PassGrassWall(ChunkGenContext ctx) { /* TODO: 移植原版 Grass Wall pass */ }
+	private void PassGuide(ChunkGenContext ctx) { /* TODO: 移植原版 Guide pass */ }
+	private void PassSunflowers(ChunkGenContext ctx) { /* TODO: 移植原版 Sunflowers pass */ }
+
+	private void PassPlantingTrees(ChunkGenContext ctx)
+		=> GenerateTrees(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassHerbs(ChunkGenContext ctx) { /* TODO: 移植原版 Herbs pass */ }
+	private void PassDyePlants(ChunkGenContext ctx) { /* TODO: 移植原版 Dye Plants pass */ }
+	private void PassWebsAndHoney(ChunkGenContext ctx) { /* TODO: 移植原版 Webs And Honey pass */ }
+
+	private void PassWeeds(ChunkGenContext ctx)
+		=> GenerateWeeds(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassGlowingMushroomsAndJunglePlants(ChunkGenContext ctx)
+		=> GenerateGlowingMushroomsAndJunglePlants(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassJunglePlants(ChunkGenContext ctx) { /* TODO: 移植原版 Jungle Plants pass */ }
+
+	private void PassVines(ChunkGenContext ctx)
+		=> GenerateVines(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassFlowers(ChunkGenContext ctx)
+		=> GenerateFlowers(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassMushrooms(ChunkGenContext ctx)
+		=> GenerateMushrooms(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassGemsInIceBiome(ChunkGenContext ctx) { /* TODO: 移植原版 Gems In Ice Biome pass */ }
+
+	private void PassRandomGems(ChunkGenContext ctx) { /* TODO: 移植原版 Random Gems pass */ }
+
+	private void PassMossGrass(ChunkGenContext ctx) { /* TODO: 移植原版 Moss Grass pass */ }
+
+	private void PassMudsWallsInJungle(ChunkGenContext ctx) { /* TODO: 移植原版 Muds Walls In Jungle pass */ }
+	private void PassLarva(ChunkGenContext ctx) { /* TODO: 移植原版 Larva pass */ }
+	private void PassSettleLiquidsAgain(ChunkGenContext ctx) { /* TODO: 移植原版 Settle Liquids Again pass */ }
+
+	private void PassCactusPalmTreesAndCoral(ChunkGenContext ctx)
+		=> GenerateCactusAndCoral(ctx.Chunk, ctx.Coord, ctx.Geometry);
+
+	private void PassTileCleanup(ChunkGenContext ctx) { /* TODO: 移植原版 Tile Cleanup pass */ }
+
+	private void PassLihzahrdAltars(ChunkGenContext ctx) { /* TODO: 移植原版 Lihzahrd Altars pass */ }
+	private void PassMicroBiomes(ChunkGenContext ctx) { /* TODO: 移植原版 Micro Biomes pass */ }
+	private void PassWaterPlants(ChunkGenContext ctx) { /* TODO: 移植原版 Water Plants pass */ }
+	private void PassStalac(ChunkGenContext ctx) { /* TODO: 移植原版 Stalac pass */ }
+	private void PassRemoveBrokenTraps(ChunkGenContext ctx) { /* TODO: 移植原版 Remove Broken Traps pass */ }
+
+	private void PassFinalCleanup(ChunkGenContext ctx) { /* TODO: 移植原版 Final Cleanup pass */ }
+
+	// ============================================================
+	// 地表高度计算（移植自原版 TerrainPass.ApplyPass）
 	// ============================================================
 
 	/// <summary>
@@ -255,7 +552,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 移植自原版 TerrainPass 的逐列高度计算逻辑，
 	/// 用确定性哈希替代 GenBase._random 的序列随机。
 	/// </summary>
-	private double GetWorldSurface(long globalX)
+	internal double GetWorldSurface(long globalX)
 	{
 		// 原版逻辑：每列根据 TerrainFeatureType 产生偏移量，
 		// 偏移量累积形成地表起伏。我们用分段哈希模拟此过程。
@@ -288,7 +585,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 获取指定全局 X 坐标的岩石层高度（rockLayer）。
 	/// 移植自原版 TerrainPass 中岩石层跟随地表的逻辑。
 	/// </summary>
-	private double GetRockLayer(long globalX)
+	internal double GetRockLayer(long globalX)
 	{
 		double surface = GetWorldSurface(globalX);
 		// 原版：岩石层 = 地表 + 随机偏移，且在 surface + 0.06*maxY ~ surface + 0.35*maxY 之间
@@ -527,15 +824,15 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段2：群系应用（移植自原版 Generate Ice Biome / Jungle / Full Desert）
+	// 群系应用（移植自原版 Generate Ice Biome / Jungle / Full Desert）
 	// ============================================================
 
 	/// <summary>
-	/// 对 chunk 内所有列应用群系转换。
-	/// 原版中群系在独立 pass 中处理（Ice Biome、Jungle、Desert 等），
-	/// 这里在 FillColumn 之后统一应用，根据 X 坐标的群系类型替换图格和墙壁。
+	/// 遍历 chunk 中地表以下的所有图格，对匹配群系的图格调用转换回调。
+	/// 此方法供各群系 pass 共用，避免重复遍历逻辑。
 	/// </summary>
-	private void ApplyBiomes(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void ForEachBiomeTile(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry,
+		BiomeType targetBiome, Action<TileSnapshot, int, int, int, double> transformAction)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		long chunkStartX = geometry.GetChunkStartX(coord);
@@ -545,41 +842,244 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			long globalX = chunkStartX + x;
 			BiomeType biome = GetBiome(globalX);
 
-			if (biome == BiomeType.Forest)
+			if (biome != targetBiome)
 			{
 				continue;
 			}
 
 			double worldSurface = GetWorldSurface(globalX);
 			double rockLayer = GetRockLayer(globalX);
-
-			// 计算群系过渡因子（0=边缘，1=核心），用于平滑过渡
 			double transitionFactor = GetBiomeTransitionFactor(globalX);
 
 			for (int y = 0; y < geometry.Height; y++)
 			{
 				int globalY = chunkStartY + y;
-
-				// Beach 群系需要处理地表以上的格子（水面填充），
-				// 其他群系只处理地表以下的图格
-				if (biome != BiomeType.Beach && globalY < (int)worldSurface)
+				if (globalY < (int)worldSurface)
 				{
 					continue;
 				}
 
 				TileSnapshot tile = chunk[x, y];
-
-				// Beach 群系需要处理无图格的格子（水面区域），
-				// 其他群系只处理有图格的格子
-				if (biome != BiomeType.Beach && !tile.HasTile)
+				if (!tile.HasTile)
 				{
 					continue;
 				}
 
+				transformAction(tile, globalY, (int)worldSurface, (int)rockLayer, transitionFactor);
+				chunk.SetTileWithoutDirty(x, y, tile);
+			}
+		}
+	}
+
+	// ============================================================
+	// Generate Ice Biome（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyIceBiome(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Snow,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isDirtLayer = globalY >= surfaceY && globalY < rockLayerY;
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplySnowBiome(tile, false, isDirtLayer, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Grass（移植自原版同名 pass）
+	// 原版：在地表附近的泥土块周围放置草块（type=2）。
+	// ============================================================
+
+	private void ApplyGrass(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		// 原版 Grass pass：在泥土层随机位置，若四周都是泥土则放草
+		// 在 chunk 模式下，地表草已在 FillColumn 中处理，
+		// 此 pass 作为扩展点供模组使用
+	}
+
+	// ============================================================
+	// Jungle（移植自原版 JunglePass）
+	// ============================================================
+
+	private void ApplyJungle(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Jungle,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isSurface = globalY == surfaceY;
+				bool isDirtLayer = globalY >= surfaceY && globalY < rockLayerY;
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyJungleBiome(tile, isSurface, isDirtLayer, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Mud Caves To Grass（移植自原版同名 pass）
+	// 原版：NotTheBees() + SpreadGrass(59→60) + ScanTileColumnAndRemoveClumps
+	// ============================================================
+
+	private void ApplyMudCavesToGrass(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		// 原版 Mud Caves To Grass pass 在丛林区域将泥块洞穴转为丛林草。
+		// 当前丛林草转换已在 ApplyJungle 中处理，
+		// 此 pass 作为扩展点供模组使用
+	}
+
+	// ============================================================
+	// Full Desert（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyFullDesert(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Desert,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isSurface = globalY == surfaceY;
+				bool isDirtLayer = globalY >= surfaceY && globalY < rockLayerY;
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyDesertBiome(tile, isSurface, isDirtLayer, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Mushroom Patches（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyMushroomPatches(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		// 原版 Mushroom Patches pass：在地底放置蘑菇群落。
+		// 当前蘑菇群落转换已合并到群系处理中，
+		// 此 pass 作为扩展点供模组使用
+	}
+
+	// ============================================================
+	// Marble（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyMarble(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Marble,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyMarbleBiome(tile, false, false, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Granite（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyGranite(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Granite,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyGraniteBiome(tile, false, false, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Dirt To Mud（移植自原版同名 pass）
+	// 原版：在岩石层以下用 TileRunner 放置泥块（type=59），替换沙子。
+	// ============================================================
+
+	private void ApplyDirtToMud(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		// 原版 Dirt To Mud pass：在岩石层以下用 TileRunner 放置泥块。
+		// 当前丛林区域的 Dirt→Mud 转换已在 ApplyJungle 中处理，
+		// 此 pass 作为扩展点供模组使用
+	}
+
+	// ============================================================
+	// Corruption（移植自原版同名 pass）
+	// ============================================================
+
+	private void ApplyCorruption(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Corruption,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isDirtLayer = globalY >= surfaceY && globalY < rockLayerY;
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyCorruptionBiome(tile, false, isDirtLayer, isRockLayer, factor);
+			});
+
+		// 猩红群系也在此 pass 中处理
+		ForEachBiomeTile(chunk, coord, geometry, BiomeType.Crimson,
+			(tile, globalY, surfaceY, rockLayerY, factor) =>
+			{
+				if (factor < 1.0 && HashRandomTransition(tile, factor))
+				{
+					return;
+				}
+				bool isDirtLayer = globalY >= surfaceY && globalY < rockLayerY;
+				bool isRockLayer = globalY >= rockLayerY;
+				ApplyCrimsonBiome(tile, false, isDirtLayer, isRockLayer, factor);
+			});
+	}
+
+	// ============================================================
+	// Beach / Ocean（移植自原版 Ocean Sand + Ocean Water pass）
+	// ============================================================
+
+	private void ApplyBeach(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		long chunkStartX = geometry.GetChunkStartX(coord);
+
+		for (int x = 0; x < geometry.Width; x++)
+		{
+			long globalX = chunkStartX + x;
+			BiomeType biome = GetBiome(globalX);
+
+			if (biome != BiomeType.Beach)
+			{
+				continue;
+			}
+
+			double worldSurface = GetWorldSurface(globalX);
+			double rockLayer = GetRockLayer(globalX);
+			double transitionFactor = GetBiomeTransitionFactor(globalX);
+
+			for (int y = 0; y < geometry.Height; y++)
+			{
+				int globalY = chunkStartY + y;
+				TileSnapshot tile = chunk[x, y];
+
 				bool shouldRemoveTile = false;
 				bool shouldFillWater = false;
 
-				ApplyBiomeToTile(tile, biome, globalY, (int)worldSurface, (int)rockLayer, transitionFactor,
+				ApplyBeachBiome(tile, globalY == (int)worldSurface,
+					globalY >= (int)worldSurface && globalY < (int)rockLayer,
+					globalY >= (int)rockLayer,
+					globalY, (int)worldSurface, transitionFactor,
 					ref shouldRemoveTile, ref shouldFillWater);
 
 				if (shouldRemoveTile)
@@ -606,7 +1106,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 使用"群系区域"系统：每个区域由确定性哈希决定类型和宽度，
 	/// 替代原版中基于固定世界宽度的群系位置分配。
 	/// </summary>
-	private BiomeType GetBiome(long globalX)
+	internal BiomeType GetBiome(long globalX)
 	{
 		long regionIndex = GetBiomeRegionIndex(globalX);
 		return GetBiomeRegionType(regionIndex);
@@ -616,7 +1116,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 获取群系过渡因子。在群系区域边缘 30 格内，因子从 0 渐变到 1，
 	/// 使群系边界有自然过渡而非硬切换。
 	/// </summary>
-	private double GetBiomeTransitionFactor(long globalX)
+	internal double GetBiomeTransitionFactor(long globalX)
 	{
 		long regionIndex = GetBiomeRegionIndex(globalX);
 		long regionStart = GetBiomeRegionStartX(regionIndex);
@@ -1346,10 +1846,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段3：洞穴生成（移植自原版 Small Holes / Dirt Layer Caves / Rock Layer Caves）
+	// 洞穴生成（移植自原版 Surface Caves pass）
+	// 原版 Surface Caves pass 包含小洞、中洞、大洞、Caverer，
+	// 是合并的 pass，所以这里也合并。
 	// ============================================================
 
-	private void GenerateCaves(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void GenerateSurfaceCaves(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		long chunkStartX = geometry.GetChunkStartX(coord);
@@ -1449,7 +1951,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	///   - type >= 0 时：先检查 overRide || !active()，满足则替换类型；再检查 addTile 激活图格
 	///   - 方向每步随机偏移，限制在 [-1, 1]
 	/// </summary>
-	private void ApplyTileRunner(ChunkData chunk, int startX, int startY,
+	internal void ApplyTileRunner(ChunkData chunk, int startX, int startY,
 		int strength, int steps, int tileType, ChunkGeometry geometry,
 		bool addTile = false, bool overRide = true)
 	{
@@ -1590,87 +2092,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段3：矿脉和粘土（移植自原版 Rocks In Dirt / Dirt In Rocks / Clay）
+	// 矿石生成（移植自原版 Shinies pass）
+	// 原版 Shinies pass 包含所有矿石，是合并的 pass。
+	// Rocks In Dirt / Dirt In Rocks / Clay 在原版 1.4.4.9 中已合并到 Terrain pass，
+	// 无限世界中这些逻辑在 FillColumn 中处理。
 	// ============================================================
 
-	private void GenerateOreAndClay(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
-	{
-		int chunkStartY = geometry.GetChunkStartY(coord);
-		long chunkStartX = geometry.GetChunkStartX(coord);
-
-		// Rocks In Dirt：泥土层中的石头斑块
-		double rocksInDirtCount = geometry.Width * geometry.Height * 0.00015;
-		for (int i = 0; i < (int)rocksInDirtCount; i++)
-		{
-			int cx = HashRange(coord.X * 2000 + i, 500, 0, geometry.Width);
-			int cy = HashRange(coord.X * 2000 + i, 501, 0, geometry.Height);
-			int globalY = chunkStartY + cy;
-			long globalX = chunkStartX + cx;
-			double surface = GetWorldSurface(globalX);
-
-			if (globalY < (int)surface || globalY >= (int)_rockLayerBase)
-			{
-				continue;
-			}
-
-			int strength = HashRange(coord.X * 2000 + i, 502, 4, 15);
-			int steps = HashRange(coord.X * 2000 + i, 503, 5, 40);
-			ApplyTileRunner(chunk, cx, cy, strength, steps, TileStone, geometry);
-		}
-
-		// Dirt In Rocks：岩石层中的泥土斑块
-		double dirtInRocksCount = geometry.Width * geometry.Height * 0.0005;
-		for (int i = 0; i < (int)dirtInRocksCount; i++)
-		{
-			int cx = HashRange(coord.X * 3000 + i, 510, 0, geometry.Width);
-			int cy = HashRange(coord.X * 3000 + i, 511, 0, geometry.Height);
-			int globalY = chunkStartY + cy;
-
-			if (globalY < (int)_rockLayerBase)
-			{
-				continue;
-			}
-
-			int strength = HashRange(coord.X * 3000 + i, 512, 2, 6);
-			int steps = HashRange(coord.X * 3000 + i, 513, 2, 40);
-			ApplyTileRunner(chunk, cx, cy, strength, steps, TileDirt, geometry);
-		}
-
-		// Clay：粘土斑块
-		double clayCount = geometry.Width * geometry.Height * 0.00002;
-		for (int i = 0; i < (int)clayCount; i++)
-		{
-			int cx = HashRange(coord.X * 4000 + i, 520, 0, geometry.Width);
-			int cy = HashRange(coord.X * 4000 + i, 521, 0, geometry.Height);
-			int globalY = chunkStartY + cy;
-			long globalX = chunkStartX + cx;
-			double surface = GetWorldSurface(globalX);
-
-			if (globalY < (int)surface)
-			{
-				continue;
-			}
-
-			int strength = HashRange(coord.X * 4000 + i, 522, 4, 14);
-			int steps = HashRange(coord.X * 4000 + i, 523, 10, 50);
-			ApplyTileRunner(chunk, cx, cy, strength, steps, TileClay, geometry);
-		}
-	}
-
-	// ============================================================
-	// 阶段5：矿石生成（移植自原版 Shinies pass）
-	// ============================================================
-
-	/// <summary>
-	/// 生成各类矿石矿脉。
-	/// 原版中，困难前矿石在 Shinies pass 中生成（每对只选一种），
-	/// 硬模式矿石在砸祭坛时动态生成（OreRunner）。
-	/// 无限世界中，所有矿石变体同时生成，概率平分：
-	///   - 铜和锡各占 50% 的"铜级"密度
-	///   - 钴和钯金各占 50% 的"钴级"密度
-	///   - 以此类推
-	/// 硬模式矿石也直接在生成时放置，因为无限世界没有固定的祭坛位置。
-	/// </summary>
 	private void GenerateOres(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
@@ -1801,19 +2228,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段6：沉积物生成（移植自原版 Silt / Sand Patches / Dirt To Mud pass）
+	// Silt 生成（移植自原版 Silt pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成 Silt/Slush、地下沙斑块、岩石层泥斑块。
-	/// 移植自原版 Silt pass、Sand Patches pass、Dirt To Mud pass。
-	/// </summary>
-	private void GenerateDeposits(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void GenerateSilt(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		int area = geometry.Width * geometry.Height;
 
-		// --- Silt（同原版 Silt pass）---
 		// 大块 Silt：密度 0.0001
 		int siltLargeCount = (int)(area * 0.0001);
 		for (int i = 0; i < siltLargeCount; i++)
@@ -1822,7 +2244,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int cy = HashRange(coord.X * 11000 + i, 901, 0, geometry.Height);
 			int globalY = chunkStartY + cy;
 
-			// Silt 在岩石层以下生成
 			if (globalY < (int)_rockLayerBase)
 			{
 				continue;
@@ -1850,62 +2271,45 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int steps = HashRange(coord.X * 12000 + i, 913, 2, 5);
 			ApplyTileRunner(chunk, cx, cy, strength, steps, TileSilt, geometry);
 		}
+	}
 
-		// --- Sand Patches（同原版 Sand Patches pass）---
-		// 密度 0.013 * maxTilesX（按 chunk 宽度比例缩放）
-		int sandPatchCount = (int)(geometry.Width * 0.013);
-		for (int i = 0; i < sandPatchCount; i++)
+	// ============================================================
+	// Slush 生成（移植自原版 Slush pass）
+	// ============================================================
+
+	private void GenerateSlush(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		int area = geometry.Width * geometry.Height;
+
+		// Slush 在冰雪群系的岩石层生成
+		int slushCount = (int)(area * 0.00008);
+		for (int i = 0; i < slushCount; i++)
 		{
-			int cx = HashRange(coord.X * 13000 + i, 920, 0, geometry.Width);
-			int cy = HashRange(coord.X * 13000 + i, 921, 0, geometry.Height);
+			int cx = HashRange(coord.X * 13500 + i, 940, 0, geometry.Width);
+			int cy = HashRange(coord.X * 13500 + i, 941, 0, geometry.Height);
 			int globalY = chunkStartY + cy;
 
-			// 沙斑块在泥土层和岩石层
-			if (globalY < (int)_worldSurfaceBase || globalY >= (int)_rockLayerBase)
-			{
-				continue;
-			}
-
-			int strength = HashRange(coord.X * 13000 + i, 922, 15, 70);
-			int steps = HashRange(coord.X * 13000 + i, 923, 20, 130);
-			ApplyTileRunner(chunk, cx, cy, strength, steps, TileSand, geometry);
-		}
-
-		// --- Dirt To Mud（同原版 Dirt To Mud pass）---
-		// 在岩石层放置泥斑块，密度 0.001
-		int mudPatchCount = (int)(area * 0.001);
-		for (int i = 0; i < mudPatchCount; i++)
-		{
-			int cx = HashRange(coord.X * 14000 + i, 930, 0, geometry.Width);
-			int cy = HashRange(coord.X * 14000 + i, 931, 0, geometry.Height);
-			int globalY = chunkStartY + cy;
-
-			// 泥斑块在岩石层
 			if (globalY < (int)_rockLayerBase)
 			{
 				continue;
 			}
 
-			int strength = HashRange(coord.X * 14000 + i, 932, 2, 6);
-			int steps = HashRange(coord.X * 14000 + i, 933, 2, 40);
-			ApplyTileRunner(chunk, cx, cy, strength, steps, TileMud, geometry);
+			int strength = HashRange(coord.X * 13500 + i, 942, 3, 8);
+			int steps = HashRange(coord.X * 13500 + i, 943, 5, 20);
+			ApplyTileRunner(chunk, cx, cy, strength, steps, TileSlush, geometry);
 		}
 	}
 
 	// ============================================================
-	// 阶段7：地表装饰（移植自原版 Spreading Grass / Weeds / Flowers pass）
+	// Spreading Grass（移植自原版 Spreading Grass pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成地表装饰：草地蔓延、杂草、花朵。
-	/// 移植自原版 Spreading Grass、Weeds、Flowers 三个 pass。
-	/// </summary>
-	private void GenerateSurfaceDecorations(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void GenerateSpreadingGrass(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		long chunkStartX = geometry.GetChunkStartX(coord);
 
-		// --- Spreading Grass ---
 		// 原版逻辑：地表的石头/粘土/矿石，如果上方暴露于空气且周围有草地/沙/雪，
 		// 则替换为对应的表面类型。简化实现：对地表第一行暴露的石头进行转换。
 		for (int x = 0; x < geometry.Width; x++)
@@ -1957,10 +2361,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 			}
 		}
+	}
 
-		// --- Weeds ---
-		// 原版逻辑：在地表草地上方放置杂草（type 3），腐化草地上方放置腐化杂草（type 24），
-		// 猩红草地上方放置猩红杂草（type 201）。
+	// ============================================================
+	// Weeds（移植自原版 Weeds pass）
+	// ============================================================
+
+	private void GenerateWeeds(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		long chunkStartX = geometry.GetChunkStartX(coord);
+
 		for (int x = 0; x < geometry.Width; x++)
 		{
 			for (int y = 1; y < geometry.Height; y++)
@@ -1973,7 +2384,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 确定性随机决定是否放置杂草（原版约 60% 概率）
 				long hashInput = (chunkStartX + x) * 100003 + (chunkStartY + y);
 				if (Hash(hashInput, 2000) % 5 >= 3)
 				{
@@ -2026,17 +2436,23 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 			}
 		}
+	}
 
-		// --- Flowers ---
-		// 原版逻辑：在随机位置生成花簇，将杂草变为花（type 73，不同 frameX）。
-		// 简化实现：在草地上随机放置花（修改已有杂草的 frameX 和 type）。
+	// ============================================================
+	// Flowers（移植自原版 Flowers pass）
+	// ============================================================
+
+	private void GenerateFlowers(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		long chunkStartX = geometry.GetChunkStartX(coord);
+
 		int flowerClusterCount = (int)(geometry.Width * 0.004);
 		for (int i = 0; i < flowerClusterCount; i++)
 		{
 			int cx = HashRange(coord.X * 15000 + i, 2100, 2, geometry.Width - 2);
 			int radius = HashRange(coord.X * 15000 + i, 2101, 8, 20);
 
-			// 随机花色（对应原版 frameX 偏移）
 			int flowerStyle = HashRange(coord.X * 15000 + i, 2102, 0, 7);
 
 			for (int dx = -radius; dx <= radius; dx++)
@@ -2050,14 +2466,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				for (int y = 1; y < geometry.Height; y++)
 				{
 					TileSnapshot tile = chunk[px, y];
-					// 只修改已有的杂草为花
 					if (tile.HasTile && tile.TileType == TileWeed)
 					{
-						// 约 2/3 概率变为花（原版 genRand.Next(3) != 0）
 						long fHash = (px + chunkStartX) * 31 + (y + chunkStartY) + i;
 						if (Hash(fHash, 2103) % 3 != 0)
 						{
-							tile.TileType = 73; // 花类型
+							tile.TileType = 73;
 							tile.FrameX = (short)((21 + flowerStyle * 3 + Hash(fHash, 2104) % 3) * 18);
 							chunk.SetTileWithoutDirty(px, y, tile);
 						}
@@ -2068,21 +2482,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段8：藤蔓和蘑菇（移植自原版 Vines / Mushrooms / Glowing Mushrooms pass）
+	// Vines（移植自原版 Vines pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成藤蔓和蘑菇。
-	/// 移植自原版 Vines、Mushrooms、Glowing Mushrooms and Jungle Plants pass。
-	/// </summary>
-	private void GenerateVinesAndMushrooms(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void GenerateVines(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		long chunkStartX = geometry.GetChunkStartX(coord);
 
-		// --- Vines ---
-		// 原版逻辑：从草地/丛林草/蘑菇草/腐化草下方生长藤蔓。
-		// 藤蔓长度 1~10，概率约 60%。
 		for (int x = 0; x < geometry.Width; x++)
 		{
 			long globalX = chunkStartX + x;
@@ -2095,7 +2502,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 确定藤蔓类型
 				ushort vineType = 0;
 				if (tile.TileType == TileGrass || tile.TileType == TileSnowBlock)
 				{
@@ -2119,23 +2525,20 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 确定性随机决定是否生长藤蔓（原版 genRand.Next(5) < 3，约 60%）
 				long hashInput = (globalX) * 100003 + (chunkStartY + y);
 				if (Hash(hashInput, 2200) % 5 >= 3)
 				{
 					continue;
 				}
 
-				// 藤蔓长度 1~10
 				int vineLength = HashRange(hashInput, 2201, 1, 10);
 
-				// 从下方开始放置藤蔓
 				for (int vy = 1; vy <= vineLength && y + vy < geometry.Height; vy++)
 				{
 					TileSnapshot below = chunk[x, y + vy];
 					if (below.HasTile)
 					{
-						break; // 遇到实心图格停止
+						break;
 					}
 
 					TileSnapshot vine = new()
@@ -2149,55 +2552,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 			}
 		}
+	}
 
-		// --- Mushrooms ---
-		// 原版逻辑：在地表草地上随机放置蘑菇簇。
-		int mushroomClusterCount = (int)(geometry.Width * 0.002);
-		for (int i = 0; i < mushroomClusterCount; i++)
-		{
-			int cx = HashRange(coord.X * 16000 + i, 2300, 2, geometry.Width - 2);
-			int radius = HashRange(coord.X * 16000 + i, 2301, 4, 10);
+	// ============================================================
+	// Glowing Mushrooms and Jungle Plants（移植自原版同名 pass）
+	// ============================================================
 
-			for (int dx = -radius; dx <= radius; dx++)
-			{
-				int px = cx + dx;
-				if (px < 0 || px >= geometry.Width)
-				{
-					continue;
-				}
+	private void GenerateGlowingMushroomsAndJunglePlants(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		long chunkStartX = geometry.GetChunkStartX(coord);
 
-				for (int y = 1; y < geometry.Height; y++)
-				{
-					TileSnapshot below = chunk[px, y];
-					TileSnapshot above = chunk[px, y - 1];
-
-					if (!below.HasTile || above.HasTile)
-					{
-						continue;
-					}
-
-					// 地表蘑菇只长在草地上
-					if (below.TileType == TileGrass)
-					{
-						long mHash = (px + chunkStartX) * 31 + (y + chunkStartY) + i;
-						if (Hash(mHash, 2302) % 3 == 0)
-						{
-							TileSnapshot shroom = new()
-							{
-								HasTile = true,
-								TileType = TileMushroom,
-								FrameX = -1,
-								FrameY = -1
-							};
-							chunk.SetTileWithoutDirty(px, y - 1, shroom);
-						}
-					}
-				}
-			}
-		}
-
-		// --- Glowing Mushrooms ---
-		// 原版逻辑：在蘑菇草地上放置发光蘑菇。
+		// 发光蘑菇：在蘑菇草地上放置
 		for (int x = 0; x < geometry.Width; x++)
 		{
 			for (int y = 1; y < geometry.Height; y++)
@@ -2230,22 +2596,66 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段9：宝石和苔藓（移植自原版 Gems / Moss pass）
+	// Mushrooms（移植自原版 Mushrooms pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成宝石矿脉和苔藓。
-	/// 移植自原版 Gems pass 和 Moss pass。
-	/// </summary>
-	private void GenerateGemsAndMoss(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	private void GenerateMushrooms(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
-		int maxY = chunkStartY + geometry.Height;
+		long chunkStartX = geometry.GetChunkStartX(coord);
 
-		// --- Gems ---
-		// 原版逻辑：每种宝石有不同的密度（基于 maxTilesX * factor * 0.2 / 面积）。
-		// 原版密度排序：Ruby > Emerald > Amethyst > Sapphire > Topaz > Diamond
-		// 宝石只在石头中生成（TileRunner 替换石头）。
+		int mushroomClusterCount = (int)(geometry.Width * 0.002);
+		for (int i = 0; i < mushroomClusterCount; i++)
+		{
+			int cx = HashRange(coord.X * 16000 + i, 2300, 2, geometry.Width - 2);
+			int radius = HashRange(coord.X * 16000 + i, 2301, 4, 10);
+
+			for (int dx = -radius; dx <= radius; dx++)
+			{
+				int px = cx + dx;
+				if (px < 0 || px >= geometry.Width)
+				{
+					continue;
+				}
+
+				for (int y = 1; y < geometry.Height; y++)
+				{
+					TileSnapshot below = chunk[px, y];
+					TileSnapshot above = chunk[px, y - 1];
+
+					if (!below.HasTile || above.HasTile)
+					{
+						continue;
+					}
+
+					if (below.TileType == TileGrass)
+					{
+						long mHash = (px + chunkStartX) * 31 + (y + chunkStartY) + i;
+						if (Hash(mHash, 2302) % 3 == 0)
+						{
+							TileSnapshot shroom = new()
+							{
+								HasTile = true,
+								TileType = TileMushroom,
+								FrameX = -1,
+								FrameY = -1
+							};
+							chunk.SetTileWithoutDirty(px, y - 1, shroom);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// ============================================================
+	// Gems（移植自原版 Gems pass）
+	// ============================================================
+
+	private void GenerateGems(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+
 		ushort[] gemTypes = { TileAmethyst, TileTopaz, TileSapphire, TileEmerald, TileRuby, TileDiamond };
 		double[] gemDensities = { 0.00005, 0.000017, 0.000042, 0.000075, 0.000083, 0.000008 };
 
@@ -2260,13 +2670,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				int cy = HashRange(coord.X * 17000 + g * 1000 + i, 2501 + g, 0, geometry.Height);
 				int globalY = chunkStartY + cy;
 
-				// 宝石只在 worldSurface 以下的石头中
 				if (globalY < (int)_worldSurfaceBase)
 				{
 					continue;
 				}
 
-				// 检查目标位置是否为石头
 				if (cy >= 0 && cy < geometry.Height && chunk[cx, cy].TileType == TileStone)
 				{
 					int strength = HashRange(coord.X * 17000 + g * 1000 + i, 2502 + g, 2, 6);
@@ -2275,10 +2683,16 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 			}
 		}
+	}
 
-		// --- Moss ---
-		// 原版逻辑：在岩石层洞穴壁上放置苔藓。
-		// 苔藓类型根据深度和随机决定。
+	// ============================================================
+	// Moss（移植自原版 Moss pass）
+	// ============================================================
+
+	private void GenerateMoss(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+
 		ushort[] mossTypes = { TileMossGreen, TileMossBrown, TileMossRed, TileMossBlue, TileMossPurple };
 		int mossCount = (int)(geometry.Width * geometry.Height * 0.0003);
 
@@ -2288,13 +2702,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int cy = HashRange(coord.X * 18000 + i, 2601, 0, geometry.Height);
 			int globalY = chunkStartY + cy;
 
-			// 苔藓只在岩石层以下
 			if (globalY < (int)_rockLayerBase)
 			{
 				continue;
 			}
 
-			// 检查是否为暴露的石头（上方或旁边有空气）
 			if (cx < 1 || cx >= geometry.Width - 1 || cy < 1 || cy >= geometry.Height - 1)
 			{
 				continue;
@@ -2306,7 +2718,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 检查是否暴露
 			bool exposed = !chunk[cx - 1, cy].HasTile || !chunk[cx + 1, cy].HasTile ||
 						   !chunk[cx, cy - 1].HasTile || !chunk[cx, cy + 1].HasTile;
 			if (!exposed)
@@ -2314,10 +2725,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 选择苔藓类型
 			int mossIdx = Hash(coord.X * 18000 + i, 2602) % mossTypes.Length;
 
-			// 放置苔藓簇
 			int mossRadius = HashRange(coord.X * 18000 + i, 2603, 1, 4);
 			for (int dx = -mossRadius; dx <= mossRadius; dx++)
 			{
@@ -2338,7 +2747,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					TileSnapshot mossTile = chunk[px, py];
 					if (mossTile.HasTile && mossTile.TileType == TileStone)
 					{
-						// 检查暴露
 						bool mossExposed = (px > 0 && !chunk[px - 1, py].HasTile) ||
 										   (px < geometry.Width - 1 && !chunk[px + 1, py].HasTile) ||
 										   (py > 0 && !chunk[px, py - 1].HasTile) ||
@@ -2355,13 +2763,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段10：液体生成（移植自原版 Lakes / Settle Liquids pass）
+	// Lakes（移植自原版 Lakes pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成地下水和岩浆池。
-	/// 移植自原版 Lakes pass 和洞穴中的水体/岩浆体。
-	/// </summary>
 	private void GenerateLiquids(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
@@ -2507,7 +2911,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段11：地狱层（移植自原版 Underworld pass）
+	// Underworld（移植自原版 Underworld pass）
 	// ============================================================
 
 	/// <summary>
@@ -2653,7 +3057,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 获取地狱层地表高度。
 	/// 用确定性噪声生成起伏，模拟原版地狱层的锯齿状轮廓。
 	/// </summary>
-	private double GetHellSurface(long globalX)
+	internal double GetHellSurface(long globalX)
 	{
 		int underworldTop = _maxTilesY - 200;
 		// 基础高度：地狱层顶部 + 40
@@ -2668,22 +3072,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段12：地下装饰（移植自原版 Webs / Pots / Statues pass）
+	// 地下装饰（移植自原版 Webs / Pots / Statues pass）
 	// ============================================================
 
-	/// <summary>
-	/// 生成地下装饰：蛛网、陶罐、石像。
-	/// 移植自原版 Webs、Pots、Statues 三个 pass。
-	/// </summary>
-	private void GenerateUndergroundDecorations(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	// ============================================================
+	// Webs（移植自原版 Webs pass）
+	// ============================================================
+
+	private void GenerateWebs(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
 	{
 		int chunkStartY = geometry.GetChunkStartY(coord);
-		long chunkStartX = geometry.GetChunkStartX(coord);
-		int maxY = chunkStartY + geometry.Height;
 
-		// --- Webs（蛛网）---
-		// 原版逻辑：密度 0.0006 * 总面积，在地下空腔中生成蛛网。
-		// 蛛网从空腔顶部向下悬挂，用 TileRunner 放置（type 51）。
 		int webCount = (int)(geometry.Width * geometry.Height * 0.0006);
 		for (int i = 0; i < webCount; i++)
 		{
@@ -2691,51 +3090,48 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int cy = HashRange(coord.X * 23000 + i, 3001, 0, geometry.Height);
 			int globalY = chunkStartY + cy;
 
-			// 蛛网只在 worldSurface 以下
 			if (globalY < (int)_worldSurfaceBase)
 			{
 				continue;
 			}
 
-			// 检查目标位置是否为空且有墙壁（原版条件：!active && wall > 0）
 			TileSnapshot tile = chunk[cx, cy];
 			if (tile.HasTile || tile.WallType == 0)
 			{
 				continue;
 			}
 
-			// 蛛网方向：向左或向右延伸
-			int direction = Hash(coord.X * 23000 + i, 3002) % 2 == 0 ? 1 : -1;
-
-			// 用 TileRunner 放置蛛网
 			int strength = HashRange(coord.X * 23000 + i, 3003, 4, 11);
 			int steps = HashRange(coord.X * 23000 + i, 3004, 2, 4);
 			ApplyTileRunner(chunk, cx, cy, strength, steps, TileWeb, geometry, addTile: true, overRide: false);
 		}
+	}
 
-		// --- Pots（陶罐）---
-		// 原版逻辑：密度 0.0008 * 总面积，在地下实心图格上方的空位放置陶罐。
-		// 陶罐需要：下方有实心图格、上方为空、有墙壁。
+	// ============================================================
+	// Pots（移植自原版 Pots pass）
+	// ============================================================
+
+	private void GeneratePots(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+
 		int potCount = (int)(geometry.Width * geometry.Height * 0.0008);
 		for (int i = 0; i < potCount; i++)
 		{
 			int px = HashRange(coord.X * 24000 + i, 3100, 1, geometry.Width - 1);
 			int startY = HashRange(coord.X * 24000 + i, 3101, 0, geometry.Height);
 
-			// 陶罐在 worldSurface 以下
 			int globalY = chunkStartY + startY;
 			if (globalY < (int)_worldSurfaceBase)
 			{
 				continue;
 			}
 
-			// 从 startY 向下寻找第一个实心图格
 			int floorY = -1;
 			for (int y = startY; y < geometry.Height - 1; y++)
 			{
 				if (chunk[px, y].HasTile && chunk[px, y + 1].HasTile)
 				{
-					// 找到实心图格，检查上方是否为空
 					if (y > 0 && !chunk[px, y - 1].HasTile)
 					{
 						floorY = y;
@@ -2749,7 +3145,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 检查放置位置是否有墙壁（原版条件：(double)y > worldSurface || wall != 0）
 			TileSnapshot aboveFloor = chunk[px, floorY - 1];
 			int aboveGlobalY = chunkStartY + floorY - 1;
 			if (aboveGlobalY <= (int)_worldSurfaceBase && aboveFloor.WallType == 0)
@@ -2757,29 +3152,26 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 确定陶罐样式（原版根据下方图格类型选择 style）
-			int style = Hash(coord.X * 24000 + i, 3102) % 4; // 默认 style 0-3
+			int style = Hash(coord.X * 24000 + i, 3102) % 4;
 
-			// 检查下方图格类型调整 style
 			ushort floorType = chunk[px, floorY].TileType;
 			if (floorType == TileSnowBlock || floorType == TileIceBlock)
 			{
-				style = Hash(coord.X * 24000 + i, 3103) % 3 + 4; // 冰雪陶罐 style 4-6
+				style = Hash(coord.X * 24000 + i, 3103) % 3 + 4;
 			}
 			else if (floorType == TileJungleGrass)
 			{
-				style = Hash(coord.X * 24000 + i, 3104) % 3 + 7; // 丛林陶罐 style 7-9
+				style = Hash(coord.X * 24000 + i, 3104) % 3 + 7;
 			}
 			else if (floorType == TileObsidian)
 			{
-				style = Hash(coord.X * 24000 + i, 3105) % 3 + 28; // 黑曜石陶罐 style 28-30
+				style = Hash(coord.X * 24000 + i, 3105) % 3 + 28;
 			}
 			else if (aboveGlobalY > _maxTilesY - 200)
 			{
-				style = Hash(coord.X * 24000 + i, 3106) % 3 + 13; // 地狱陶罐 style 13-15
+				style = Hash(coord.X * 24000 + i, 3106) % 3 + 13;
 			}
 
-			// 放置陶罐
 			TileSnapshot pot = new()
 			{
 				HasTile = true,
@@ -2789,12 +3181,16 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			};
 			chunk.SetTileWithoutDirty(px, floorY - 1, pot);
 		}
+	}
 
-		// --- Statues（石像）---
-		// 原版逻辑：根据世界大小决定石像数量（约 maxTilesX / 7），在地下空位放置石像。
-		// 石像类型由 statueList 定义，简化实现中随机选择几种常见石像。
-		// 常见石像 style：0=盔甲, 1=天使, 2=恶魔, 3=蘑菇, 4=哥布林,
-		//               5=盾牌, 6=十字架, 7=美杜莎, 8=水母, 9=宝箱
+	// ============================================================
+	// Statues（移植自原版 Statues pass）
+	// ============================================================
+
+	private void GenerateStatues(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+
 		int statueCount = (int)(geometry.Width / 7.0);
 		for (int i = 0; i < statueCount; i++)
 		{
@@ -2802,14 +3198,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int startY = HashRange(coord.X * 25000 + i, 3201, 0, geometry.Height);
 			int globalY = chunkStartY + startY;
 
-			// 石像在 (worldSurface*2 + rockLayer)/3 以下，地狱以上
 			int minY = (int)((_worldSurfaceBase * 2 + _rockLayerBase) / 3);
 			if (globalY < minY || globalY > _maxTilesY - 300)
 			{
 				continue;
 			}
 
-			// 向下寻找地面
 			int floorY = -1;
 			for (int y = startY; y < geometry.Height - 1; y++)
 			{
@@ -2828,13 +3222,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 检查放置位置（2格高）是否有空间
 			if (chunk[sx, floorY - 1].HasTile || chunk[sx, floorY - 2].HasTile)
 			{
 				continue;
 			}
 
-			// 检查墙壁
 			TileSnapshot posTile = chunk[sx, floorY - 1];
 			int posGlobalY = chunkStartY + floorY - 1;
 			if (posGlobalY <= (int)_worldSurfaceBase && posTile.WallType == 0)
@@ -2842,10 +3234,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 随机选择石像 style（0-9 常见石像）
 			int statueStyle = Hash(coord.X * 25000 + i, 3202) % 10;
 
-			// 放置石像（2格高）
 			TileSnapshot statueBottom = new()
 			{
 				HasTile = true,
@@ -2866,13 +3256,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	// ============================================================
-	// 阶段13：树木和仙人掌（移植自原版 Planting Trees / Cactus / Palm Trees pass）
-	// ============================================================
-
-	/// <summary>
-	/// 生成树木和仙人掌。
-	/// 移植自原版 AddTrees + GrowTree，以及 Cactus, Palm Trees, & Coral pass。
-	/// 
+	// Planting Trees（移植自原版 Planting Trees pass）
+	// 生成树木和仙人掌。
+	// 移植自原版 AddTrees + GrowTree，以及 Cactus, Palm Trees, & Coral pass。
+	//
 	/// 原版 AddTrees 逻辑：
 	///   for i = 1 to maxTilesX-1:
 	///     for j = 20 to worldSurface:
@@ -2892,9 +3279,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		int chunkStartY = geometry.GetChunkStartY(coord);
 		long chunkStartX = geometry.GetChunkStartX(coord);
 
-		// --- 普通树木（移植自原版 AddTrees + GrowTree）---
-		// 原版：遍历每个 X，从 Y=20 到 worldSurface 逐格扫描，
-		// 对每个草地方格调用 GrowTree(i, j)。
+		// 普通树木（移植自原版 AddTrees + GrowTree）
 		for (int x = 1; x < geometry.Width - 1; x++)
 		{
 			long globalX = chunkStartX + x;
@@ -2902,7 +3287,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int surfaceY = (int)surface;
 			int localSurfaceY = surfaceY - chunkStartY;
 
-			// 原版：从 Y=20 到 worldSurface 扫描
 			int startY = Math.Max(1, 20 - chunkStartY);
 			int endY = Math.Min(geometry.Height - 1, localSurfaceY + 1);
 
@@ -2914,25 +3298,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 原版：tile.nactive() && !halfBrick() && slope()==0
-				// 简化：HasTile 即可（我们不做 halfBrick/slope）
-
-				// 原版：IsTileTypeFitForTree(type)
 				if (!IsTileTypeFitForTree(tile.TileType))
 				{
 					continue;
 				}
 
-				// 原版：上方墙壁检查 (wall==0 || DefaultTreeWallTest(wall))
-				// DefaultTreeWallTest: WallID.Sets.AllowsPlantsToGrow[wall]
-				// AllowsPlantsToGrow 包含: 0,63,64,65,66,67,68,69,70,74,80,81,106,107,138,139,140,141,145,150,152,245,264,265,268,315,317
 				ushort aboveWall = y > 0 ? chunk[x, y - 1].WallType : (ushort)0;
 				if (aboveWall != 0 && !DefaultTreeWallTest(aboveWall))
 				{
 					continue;
 				}
 
-				// 原版：左右邻居至少一侧适合种树
 				bool leftFit = x > 0 && chunk[x - 1, y].HasTile &&
 							   IsTileTypeFitForTree(chunk[x - 1, y].TileType);
 				bool rightFit = x < geometry.Width - 1 && chunk[x + 1, y].HasTile &&
@@ -2942,7 +3318,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 原版：上方3格无液体
 				if (y > 0 && chunk[x, y - 1].LiquidAmount > 0)
 				{
 					continue;
@@ -2956,18 +3331,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 原版 AddTrees：对每个 (i,j) 都调用 GrowTree(i,j)，
-				// GrowTree 内部判断 IsTileTypeFitForTree 等条件。
-				// 原版 type==2 时 1/20 种装饰树（GrowTreeWithSettings VanityTree），
-				// 其余调用 GrowTree。无限世界暂未实现装饰树，统一调用 GrowTree。
-
 				long treeHash = globalX * 100003 + (chunkStartY + y);
 
-				// 确定树种
 				ushort groundType = tile.TileType;
 				bool isJungle = groundType == TileJungleGrass;
 
-				// 树高度（原版：num2 = genRand.Next(5, 17)，丛林 num3+5）
 				int treeHeight = HashRange(treeHash, 3301, 5, 17);
 				int totalHeight = treeHeight + 4;
 				if (isJungle)
@@ -2980,9 +3348,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 检查上方空间（原版 EmptyTileCheck，ignoreID=20 即树苗）
-				// 原版：EmptyTileCheck(i-num, i+num, j-num3, j-1, 20)
-				// num=2, num3=treeHeight+4
 				bool hasSpace = true;
 				{
 					int esx = x - 2, eex = x + 2;
@@ -3005,7 +3370,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						}
 					}
 				}
-				// 原版：蘑菇草额外检查 EmptyTileCheck(i-1, i+1, j-2, j-1, 20)
 				if (hasSpace && groundType == 70)
 				{
 					for (int ei = x - 1; ei <= x + 1 && hasSpace; ei++)
@@ -3027,11 +3391,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					continue;
 				}
 
-				// 种树
 				PlaceTree(chunk, x, y, treeHeight, treeHash, isJungle, geometry);
 
-				// 原版：种完树后有时跳过下一列
-				// genRand.Next(3)==0 → i++; genRand.Next(4)==0 → i++
 				if (Hash(treeHash, 3302) % 3 == 0)
 				{
 					x++;
@@ -3042,9 +3403,29 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 			}
 		}
+	}
 
-		// --- 仙人掌（Desert）---
-		// 原版逻辑：在沙漠沙子上种仙人掌。
+	// ============================================================
+	// Jungle Trees（移植自原版 Jungle Trees pass）
+	// ============================================================
+
+	private void GenerateJungleTrees(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		// 原版 Jungle Trees pass 在丛林区域额外种植大型丛林树。
+		// 当前 GenerateTrees 中已处理丛林草上的树（isJungle=true 时高度+5），
+		// 此 pass 作为扩展点保留，后续可添加丛林专属大树逻辑。
+	}
+
+	// ============================================================
+	// Cactus, Palm Trees, & Coral（移植自原版同名 pass）
+	// ============================================================
+
+	private void GenerateCactusAndCoral(ChunkData chunk, ChunkCoord coord, ChunkGeometry geometry)
+	{
+		int chunkStartY = geometry.GetChunkStartY(coord);
+		long chunkStartX = geometry.GetChunkStartX(coord);
+
+		// 仙人掌（Desert）
 		for (int x = 1; x < geometry.Width - 1; x++)
 		{
 			long globalX = chunkStartX + x;
@@ -3063,7 +3444,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 在地表附近找沙子（上方无图格且墙壁为0）
 			int sandY = -1;
 			for (int dy = -5; dy <= 5; dy++)
 			{
@@ -3085,7 +3465,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 原版概率约 1/num3（num3 = genRand.Next(3,13)），简化为 1/8
 			long cactusHash = globalX * 100003 + (chunkStartY + sandY);
 			if (Hash(cactusHash, 3400) % 8 != 0)
 			{
@@ -3098,7 +3477,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 放置仙人掌
 			for (int dy = 1; dy <= cactusHeight; dy++)
 			{
 				int cy = sandY - dy;
@@ -3113,9 +3491,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			}
 		}
 
-		// --- 棕榈树（移植自原版 GrowPalmTree）---
-		// 原版：在海洋边缘（X<380 或 X>maxTilesX-380）和绿洲的沙子上种棕榈树。
-		// 无限世界中没有固定海洋边缘，改为在沙漠和森林沙地上以低概率种。
+		// 棕榈树（移植自原版 GrowPalmTree）
 		for (int x = 1; x < geometry.Width - 1; x++)
 		{
 			long globalX = chunkStartX + x;
@@ -3134,7 +3510,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 在地表附近找沙子（原版 GrowPalmTree 条件：上方无图格、墙壁为0、无液体）
 			int sandY = -1;
 			for (int dy = -5; dy <= 5; dy++)
 			{
@@ -3158,25 +3533,19 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				continue;
 			}
 
-			// 棕榈树概率较低
 			long palmHash = globalX * 100003 + (chunkStartY + sandY);
 			if (Hash(palmHash, 3500) % 15 != 0)
 			{
 				continue;
 			}
 
-			// 原版 GrowPalmTree：高度 10-21，frameX/frameY 编码
 			int palmHeight = HashRange(palmHash, 3501, 10, 21);
 			if (sandY - palmHeight < 1)
 			{
 				continue;
 			}
 
-			// 放置棕榈树干（原版 GrowPalmTree frame 编码）
-			// 底部：frameX=66, frameY=0
-			// 中间：frameX=22*random(0,3), frameY=num4（弯曲偏移）
-			// 顶部：frameX=22*random(4,7), frameY=num4
-			int bendTarget = (Hash(palmHash, 3502) % 17 - 8) * 2; // num3: -16 到 16
+			int bendTarget = (Hash(palmHash, 3502) % 17 - 8) * 2;
 			short bendOffset = 0;
 
 			for (int dy = 1; dy <= palmHeight; dy++)
@@ -3189,19 +3558,16 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 				if (dy == 1)
 				{
-					// 底部
 					frameX = 66;
 					frameY = 0;
 				}
 				else if (dy == palmHeight)
 				{
-					// 顶部（树冠）
 					frameX = (short)(22 * HashRange(palmHash + dy, 3503, 4, 7));
 					frameY = bendOffset;
 				}
 				else
 				{
-					// 中间段：计算弯曲
 					double progress = (double)dy / palmHeight;
 					if (bendOffset != bendTarget)
 					{
@@ -3533,7 +3899,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	// ============================================================
 
 	/// <summary>确定性哈希，返回 [0, int.MaxValue) 范围的值。</summary>
-	private int Hash(long value, int salt)
+	internal int Hash(long value, int salt)
 	{
 		unchecked
 		{
@@ -3548,7 +3914,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	/// <summary>确定性哈希，返回 [min, max) 范围的整数。</summary>
-	private int HashRange(long value, int salt, int min, int max)
+	internal int HashRange(long value, int salt, int min, int max)
 	{
 		return min + Hash(value, salt) % (max - min);
 	}
@@ -3558,7 +3924,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 模拟原版 while(random.Next(N) == 0) count++ 的效果：
 	/// 每次以 1/N 的概率继续，返回总次数。
 	/// </summary>
-	private int SampleGeometricCount(long globalX, int salt, int probability)
+	internal int SampleGeometricCount(long globalX, int salt, int probability)
 	{
 		int count = 0;
 		long hashBase = globalX * 31 + salt;
@@ -3577,7 +3943,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// 采样几何分布的累加和。
 	/// 模拟原版 while(random.Next(N) == 0) sum += random.Next(min, max) 的效果。
 	/// </summary>
-	private int SampleGeometricSum(long globalX, int salt, int probability, int min, int max)
+	internal int SampleGeometricSum(long globalX, int salt, int probability, int min, int max)
 	{
 		int sum = 0;
 		long hashBase = globalX * 31 + salt;

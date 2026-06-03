@@ -231,6 +231,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
+		// Sandbox generation must see the unmodified vanilla+tModLoader task list.
+		// The isolated generator enters this scope before invoking WorldGen.
+		if (InfiniteWorldWorldGenScope.IsSandboxWorldGenActive)
+		{
+			return;
+		}
+
 		// Skip all vanilla terrain generation passes since the deterministic generator
 		// will produce terrain on demand. Keep only:
 		// - "Reset": sets up world metadata (seed, evil type, ore tiers, etc.)
@@ -279,10 +286,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		// Ensure the runtime is set up so we have a window and generator.
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_generator ??= new DeterministicTerrainGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer);
+		_generator ??= CreateChunkGenerator();
 
 		// Generate terrain for all chunks covering the initial window.
 		List<ChunkCoord> coords = EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height).ToList();
@@ -1854,10 +1858,74 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_generator ??= new DeterministicTerrainGenerator(
+		_generator ??= CreateChunkGenerator();
+	}
+
+	private static IChunkGenerator CreateChunkGenerator()
+	{
+		// Helper-backed sandbox worldgen will replace this deterministic fallback.
+		var generator = new DeterministicTerrainGenerator(
 			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
 			(int)Main.worldSurface,
 			(int)Main.rockLayer);
+
+		// 参考 WorldGen.GenerateWorld_RunTasksAndFinish：
+		//   SystemLoader.ModifyWorldGenTasks(_generator._passes, ref _generator._totalLoadWeight);
+		//   _passes.RemoveAll(x => !x.Enabled);
+		ModifyChunkGenTasks(generator._passes, ref generator._totalLoadWeight);
+
+		return generator;
+	}
+
+	// --- Chunk 生成步骤修改钩子（参考 SystemLoader.ModifyWorldGenTasks）---
+
+	/// <summary>
+	/// 与原版 <c>SystemLoader.ModifyWorldGenTasks</c> 签名对齐的委托类型，
+	/// 支持 <c>ref double totalWeight</c> 参数。
+	/// </summary>
+	public delegate void ModifyChunkGenTasksDelegate(List<ChunkGenPass> passes, ref double totalWeight);
+
+	private static readonly List<ModifyChunkGenTasksDelegate> _modifyChunkGenTasksHooks = new();
+
+	/// <summary>
+	/// 注册一个 chunk 生成步骤修改回调。参考 <c>SystemLoader</c> 的 HookList 模式，
+	/// 模组应在 <c>Mod.Load()</c> 中调用此方法注册回调。
+	/// <para/>
+	/// 用法与原版 <c>ModSystem.ModifyWorldGenTasks</c> 一致：
+	/// 插入、删除或重排 <see cref="ChunkGenPass"/>。
+	/// <para/>
+	/// 示例：
+	/// <code>
+	/// public override void Load()
+	/// {
+	///     InfiniteWorldSystem.RegisterModifyChunkGenTasks(MyModifyChunkGenTasks);
+	/// }
+	///
+	/// private static void MyModifyChunkGenTasks(List&lt;ChunkGenPass&gt; passes, ref double totalWeight)
+	/// {
+	///     int idx = passes.FindIndex(p => p.Name == "Trees");
+	///     if (idx >= 0)
+	///         passes.Insert(idx, new ChunkGenPassLegacy("My Mod Trees", 100, MyTreePass));
+	/// }
+	/// </code>
+	/// </summary>
+	public static void RegisterModifyChunkGenTasks(ModifyChunkGenTasksDelegate hook)
+	{
+		_modifyChunkGenTasksHooks.Add(hook);
+	}
+
+	/// <summary>
+	/// 参考 <c>SystemLoader.ModifyWorldGenTasks</c>：遍历所有已注册的回调，
+	/// 传入可变 pass 列表和 <c>ref totalWeight</c>，最后移除所有禁用的 pass。
+	/// </summary>
+	private static void ModifyChunkGenTasks(List<ChunkGenPass> passes, ref double totalWeight)
+	{
+		foreach (ModifyChunkGenTasksDelegate hook in _modifyChunkGenTasksHooks)
+		{
+			hook(passes, ref totalWeight);
+		}
+
+		passes.RemoveAll(x => !x.Enabled);
 	}
 
 	private static InfiniteWorldModConfig GetStructureConfig()
