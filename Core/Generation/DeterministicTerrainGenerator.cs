@@ -527,9 +527,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		int num12 = 0;
 		if (Main.maxTilesX >= 8400)
 		{
-			num12 = ctx.HashRange(0, 4894, 0, 100);
+			num12 = 2;
 		}
-		GenVars.templeLocation = GenVars.dungeonLocation + num12;
+		else if (Main.maxTilesX >= 6400)
+		{
+			num12 = 1;
+		}
+		GenVars.extraBastStatueCountMax = 2 + num12;
 	}
 
 	private void PassReset(ChunkGenContext ctx)
@@ -739,7 +743,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				if (Main.tile[caveX, j].HasTile)
 				{
-					TileRunner(caveX, j, ctx.HashRange(i, 4812, 3, 6), ctx.HashRange(i, 4813, 5, 50), -1, addTile: false, (double)ctx.HashRange(i, 4814, -10, 11) * 0.1, 1.0);
+					WorldGenHelper.TileRunner(ctx, caveX, j, ctx.HashRange(i, 4812, 3, 6), ctx.HashRange(i, 4813, 5, 50), -1, addTile: false, (double)ctx.HashRange(i, 4814, -10, 11) * 0.1, 1.0);
 					break;
 				}
 			}
@@ -755,7 +759,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				if (Main.tile[caveX, l].HasTile)
 				{
-					TileRunner(caveX, l, ctx.HashRange(k, 4817, 10, 15), ctx.HashRange(k, 4818, 50, 130), -1, addTile: false, (double)ctx.HashRange(k, 4819, -10, 11) * 0.1, 2.0);
+					WorldGenHelper.TileRunner(ctx, caveX, l, ctx.HashRange(k, 4817, 10, 15), ctx.HashRange(k, 4818, 50, 130), -1, addTile: false, (double)ctx.HashRange(k, 4819, -10, 11) * 0.1, 2.0);
 					break;
 				}
 			}
@@ -771,9 +775,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				if (Main.tile[caveX, n].HasTile)
 				{
-					TileRunner(caveX, n, ctx.HashRange(m, 4822, 12, 25), ctx.HashRange(m, 4823, 150, 500), -1, addTile: false, (double)ctx.HashRange(m, 4824, -10, 11) * 0.1, 4.0);
-					TileRunner(caveX, n, ctx.HashRange(m, 4825, 8, 17), ctx.HashRange(m, 4826, 60, 200), -1, addTile: false, (double)ctx.HashRange(m, 4827, -10, 11) * 0.1, 2.0);
-					TileRunner(caveX, n, ctx.HashRange(m, 4828, 5, 13), ctx.HashRange(m, 4829, 40, 170), -1, addTile: false, (double)ctx.HashRange(m, 4830, -10, 11) * 0.1, 2.0);
+					WorldGenHelper.TileRunner(ctx, caveX, n, ctx.HashRange(m, 4822, 12, 25), ctx.HashRange(m, 4823, 150, 500), -1, addTile: false, (double)ctx.HashRange(m, 4824, -10, 11) * 0.1, 4.0);
+					WorldGenHelper.TileRunner(ctx, caveX, n, ctx.HashRange(m, 4825, 8, 17), ctx.HashRange(m, 4826, 60, 200), -1, addTile: false, (double)ctx.HashRange(m, 4827, -10, 11) * 0.1, 2.0);
+					WorldGenHelper.TileRunner(ctx, caveX, n, ctx.HashRange(m, 4828, 5, 13), ctx.HashRange(m, 4829, 40, 170), -1, addTile: false, (double)ctx.HashRange(m, 4830, -10, 11) * 0.1, 2.0);
 					break;
 				}
 			}
@@ -790,7 +794,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				if (Main.tile[caveX, fj].HasTile)
 				{
-					TileRunner(caveX, fj, ctx.HashRange(fi, 4801, 7, 12), ctx.HashRange(fi, 4802, 150, 250), -1, addTile: false, 0.0, 1.0, noYChange: true);
+					WorldGenHelper.TileRunner(ctx, caveX, fj, ctx.HashRange(fi, 4801, 7, 12), ctx.HashRange(fi, 4802, 150, 250), -1, addTile: false, 0.0, 1.0, noYChange: true);
 					break;
 				}
 			}
@@ -1015,13 +1019,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 		// PlaceFirstPassMud(x, y, 3)
 		GenVars.mudWall = true;
-		WorldGen.TileRunner(x, y, ctx.HashRange(0, 4908, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4909, 50, 150), 59, addTile: false, GenVars.dungeonSide * 3);
+		WorldGenHelper.TileRunner(ctx, x, y, ctx.HashRange(0, 4908, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4909, 50, 150), 59, addTile: false, GenVars.dungeonSide * 3);
 		GenVars.mudWall = false;
 
 		// PlaceGemsAt(x, y, 63, 2)
 		for (int gi = 0; (double)gi < 6.0 * _worldScale; gi++)
 		{
-			WorldGen.TileRunner(x + ctx.HashRange(gi, 4910, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi, 4911, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi, 4912, 3, 7), ctx.HashRange(gi, 4913, 3, 8), ctx.HashRange(gi, 4914, 63, 65));
+			WorldGenHelper.TileRunner(ctx, x + ctx.HashRange(gi, 4910, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi, 4911, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi, 4912, 3, 7), ctx.HashRange(gi, 4913, 3, 8), ctx.HashRange(gi, 4914, 63, 65));
 		}
 
 		// ApplyRandomMovement(250, 150)
@@ -1033,13 +1037,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 		// PlaceFirstPassMud(x, y, 0)
 		GenVars.mudWall = true;
-		WorldGen.TileRunner(x, y, ctx.HashRange(0, 4917, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4918, 50, 150), 59, addTile: false, 0);
+		WorldGenHelper.TileRunner(ctx, x, y, ctx.HashRange(0, 4917, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4918, 50, 150), 59, addTile: false, 0);
 		GenVars.mudWall = false;
 
 		// PlaceGemsAt(x, y, 65, 2)
 		for (int gi2 = 0; (double)gi2 < 6.0 * _worldScale; gi2++)
 		{
-			WorldGen.TileRunner(x + ctx.HashRange(gi2, 4919, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi2, 4920, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi2, 4921, 3, 7), ctx.HashRange(gi2, 4922, 3, 8), ctx.HashRange(gi2, 4923, 65, 67));
+			WorldGenHelper.TileRunner(ctx, x + ctx.HashRange(gi2, 4919, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi2, 4920, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi2, 4921, 3, 7), ctx.HashRange(gi2, 4922, 3, 8), ctx.HashRange(gi2, 4923, 65, 67));
 		}
 
 		int oldX = x;
@@ -1054,13 +1058,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 		// PlaceFirstPassMud(x, y, -3)
 		GenVars.mudWall = true;
-		WorldGen.TileRunner(x, y, ctx.HashRange(0, 4926, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4927, 50, 150), 59, addTile: false, GenVars.dungeonSide * -3);
+		WorldGenHelper.TileRunner(ctx, x, y, ctx.HashRange(0, 4926, (int)(250.0 * _worldScale), (int)(500.0 * _worldScale)), ctx.HashRange(0, 4927, 50, 150), 59, addTile: false, GenVars.dungeonSide * -3);
 		GenVars.mudWall = false;
 
 		// PlaceGemsAt(x, y, 67, 2)
 		for (int gi3 = 0; (double)gi3 < 6.0 * _worldScale; gi3++)
 		{
-			WorldGen.TileRunner(x + ctx.HashRange(gi3, 4928, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi3, 4929, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi3, 4930, 3, 7), ctx.HashRange(gi3, 4931, 3, 8), ctx.HashRange(gi3, 4932, 67, 69));
+			WorldGenHelper.TileRunner(ctx, x + ctx.HashRange(gi3, 4928, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), y + ctx.HashRange(gi3, 4929, -(int)(125.0 * _worldScale), (int)(125.0 * _worldScale)), ctx.HashRange(gi3, 4930, 3, 7), ctx.HashRange(gi3, 4931, 3, 8), ctx.HashRange(gi3, 4932, 67, 69));
 		}
 
 		x = zero.X / 3;
@@ -1069,7 +1073,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		int num2 = (int)(25.0 * worldScale);
 		x = Utils.Clamp(x, GenVars.leftBeachEnd + num / 2 + num2, GenVars.rightBeachStart - num / 2 - num2);
 		GenVars.mudWall = true;
-		WorldGen.TileRunner(x, y, num, 10000, 59, addTile: false, 0.0, -20.0, noYChange: true);
+		WorldGenHelper.TileRunner(ctx, x, y, num, 10000, 59, addTile: false, 0.0, -20.0, noYChange: true);
 
 		// GenerateTunnelToSurface(x, y)
 		{
@@ -1108,7 +1112,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					for (int tl = y1; tl < y2; tl++)
 					{
 						if (Math.Abs((double)tk - pos.X) + Math.Abs((double)tl - pos.Y) < tunnelSize * 0.5 * (1.0 + (double)ctx.HashRange(tunnelStep * 100 + tk, 4938, -10, 11) * 0.015))
-							WorldGen.KillTile(tk, tl);
+							WorldGenHelper.KillTile(ctx, tk, tl);
 					}
 				}
 				branchTimer++;
@@ -1117,7 +1121,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					branchTimer = 0;
 					int bdir = -2;
 					if (ctx.HashRange(tunnelStep, 4940, 0, 2) == 0) bdir = 2;
-					WorldGen.TileRunner((int)pos.X, (int)pos.Y, ctx.HashRange(tunnelStep, 4941, 3, 20), ctx.HashRange(tunnelStep, 4942, 10, 100), -1, addTile: false, bdir);
+					WorldGenHelper.TileRunner(ctx, (int)pos.X, (int)pos.Y, ctx.HashRange(tunnelStep, 4941, 3, 20), ctx.HashRange(tunnelStep, 4942, 10, 100), -1, addTile: false, bdir);
 				}
 				pos += vel;
 				vel.Y += (double)ctx.HashRange(tunnelStep, 4943, -10, 11) * 0.01;
@@ -1147,7 +1151,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				if (++hAttempts > 50) break;
 			}
 			if (hAttempts <= 50)
-				WorldGen.MudWallRunner(hx, hy);
+				WorldGenHelper.MudWallRunner(ctx, hx, hy);
 		}
 
 		// GenerateFinishingTouches(oldX, oldY)
@@ -1158,7 +1162,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				fx += ctx.HashRange(fi, 4951, (int)(-5.0 * worldScale), (int)(6.0 * worldScale));
 				fy += ctx.HashRange(fi, 4952, (int)(-5.0 * worldScale), (int)(6.0 * worldScale));
-				WorldGen.TileRunner(fx, fy, ctx.HashRange(fi, 4953, 40, 100), ctx.HashRange(fi, 4954, 300, 500), 59);
+				WorldGenHelper.TileRunner(ctx, fx, fy, ctx.HashRange(fi, 4953, 40, 100), ctx.HashRange(fi, 4954, 300, 500), 59);
 			}
 			for (int fj = 0; (double)fj <= 10.0 * worldScale; fj++)
 			{
@@ -1178,7 +1182,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					fy += ctx.HashRange(fj * 10 + fk, 4960, -30, 31);
 					int ftype = -1;
 					if (ctx.HashRange(fj * 10 + fk, 4961, 0, 7) == 0) ftype = -2;
-					WorldGen.TileRunner(fx, fy, ctx.HashRange(fj * 10 + fk, 4962, 10, 20), ctx.HashRange(fj * 10 + fk, 4963, 30, 70), ftype);
+					WorldGenHelper.TileRunner(ctx, fx, fy, ctx.HashRange(fj * 10 + fk, 4962, 10, 20), ctx.HashRange(fj * 10 + fk, 4963, 30, 70), ftype);
 				}
 			}
 			for (int fl = 0; (double)fl <= 300.0 * worldScale; fl++)
@@ -1193,11 +1197,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (++fAttempts2 > 50) break;
 				}
 				if (fAttempts2 > 50) continue;
-				WorldGen.TileRunner(fx, fy, ctx.HashRange(fl, 4968, 4, 10), ctx.HashRange(fl, 4969, 5, 30), 1);
+				WorldGenHelper.TileRunner(ctx, fx, fy, ctx.HashRange(fl, 4968, 4, 10), ctx.HashRange(fl, 4969, 5, 30), 1);
 				if (ctx.HashRange(fl, 4970, 0, 4) == 0)
 				{
 					int ftype2 = ctx.HashRange(fl, 4971, 63, 69);
-					WorldGen.TileRunner(fx + ctx.HashRange(fl, 4972, -1, 2), fy + ctx.HashRange(fl, 4973, -1, 2), ctx.HashRange(fl, 4974, 3, 7), ctx.HashRange(fl, 4975, 4, 8), ftype2);
+					WorldGenHelper.TileRunner(ctx, fx + ctx.HashRange(fl, 4972, -1, 2), fy + ctx.HashRange(fl, 4973, -1, 2), ctx.HashRange(fl, 4974, 3, 7), ctx.HashRange(fl, 4975, 4, 8), ftype2);
 				}
 			}
 		}
@@ -1220,7 +1224,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		SmallConsecutivesEliminated = 0;
 		for (int k = 10; k < Main.maxTilesX - 10; k++)
 		{
-			WorldGen.ScanTileColumnAndRemoveClumps(k);
+			WorldGenHelper.ScanTileColumnAndRemoveClumps(ctx, k);
 		}
 	}
 
@@ -1482,16 +1486,16 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							{
 								if (!Main.tile[num12 - 1, num13].HasTile && !Main.tile[num12 + 1, num13].HasTile)
 								{
-									KillTile(num12, num13);
+									WorldGenHelper.KillTile(ctx, num12, num13);
 								}
 								else if (!Main.tile[num12, num13 - 1].HasTile && !Main.tile[num12, num13 + 1].HasTile)
 								{
-									KillTile(num12, num13);
+									WorldGenHelper.KillTile(ctx, num12, num13);
 								}
 							}
 							else if (Main.tile[num12 - 1, num13].HasTile && Main.tile[num12 + 1, num13].HasTile)
 							{
-								PlaceTile(num12, num13, type);
+								WorldGenHelper.PlaceTile(ctx, num12, num13, type);
 								if (Main.tile[num12 - 1, num11].TileType == TileID.MushroomGrass)
 								{
 									Main.tile[num12 - 1, num11].TileType = TileID.Mud;
@@ -1503,7 +1507,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							}
 							else if (Main.tile[num12, num13 - 1].HasTile && Main.tile[num12, num13 + 1].HasTile)
 							{
-								PlaceTile(num12, num13, type);
+								WorldGenHelper.PlaceTile(ctx, num12, num13, type);
 								if (Main.tile[num12, num11 - 1].TileType == TileID.MushroomGrass)
 								{
 									Main.tile[num12, num11 - 1].TileType = TileID.Mud;
@@ -1609,11 +1613,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			if (remixWorldGen)
 			{
-				TileRunner(ctx.HashRange(i * 2, 5032, 0, Main.maxTilesX), ctx.HashRange(i * 2, 5033, (int)Main.worldSurface, (int)GenVars.rockLayerLow), ctx.HashRange(i * 2, 5034, 2, 6), ctx.HashRange(i * 2, 5035, 2, 40), 59, addTile: false, 0.0, 0.0, noYChange: false, overRide: true, 53);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(i * 2, 5032, 0, Main.maxTilesX), ctx.HashRange(i * 2, 5033, (int)Main.worldSurface, (int)GenVars.rockLayerLow), ctx.HashRange(i * 2, 5034, 2, 6), ctx.HashRange(i * 2, 5035, 2, 40), 59, addTile: false, 0.0, 0.0, noYChange: false, overRide: true, 53);
 			}
 			else
 			{
-				TileRunner(ctx.HashRange(i * 2 + 1, 5036, 0, Main.maxTilesX), ctx.HashRange(i * 2 + 1, 5037, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(i * 2 + 1, 5038, 2, 6), ctx.HashRange(i * 2 + 1, 5039, 2, 40), 59, addTile: false, 0.0, 0.0, noYChange: false, overRide: true, 53);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(i * 2 + 1, 5036, 0, Main.maxTilesX), ctx.HashRange(i * 2 + 1, 5037, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(i * 2 + 1, 5038, 2, 6), ctx.HashRange(i * 2 + 1, 5039, 2, 40), 59, addTile: false, 0.0, 0.0, noYChange: false, overRide: true, 53);
 			}
 		}
 	}
@@ -1630,7 +1634,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			}
 			if (Main.tile[num, num2].WallType != WallID.Sandstone && Main.tile[num, num2].WallType != WallID.HardenedSand)
 			{
-				TileRunner(num, num2, ctx.HashRange(i, 4363, 5, 12), ctx.HashRange(i, 4364, 15, 50), 123);
+				WorldGenHelper.TileRunner(ctx, num, num2, ctx.HashRange(i, 4363, 5, 12), ctx.HashRange(i, 4364, 15, 50), 123);
 			}
 		}
 		for (int j = 0; j < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0005); j++)
@@ -1643,7 +1647,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			}
 			if (Main.tile[num3, num4].WallType != WallID.Sandstone && Main.tile[num3, num4].WallType != WallID.HardenedSand)
 			{
-				TileRunner(num3, num4, ctx.HashRange(j, 4368, 2, 5), ctx.HashRange(j, 4369, 2, 5), 123);
+				WorldGenHelper.TileRunner(ctx, num3, num4, ctx.HashRange(j, 4368, 2, 5), ctx.HashRange(j, 4369, 2, 5), 123);
 			}
 		}
 	}
@@ -1665,7 +1669,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(i, 4401, 0, Main.maxTilesX), ctx.HashRange(i, 4402, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(i, 4403, 3, 6), ctx.HashRange(i, 4404, 2, 6), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(i, 4401, 0, Main.maxTilesX), ctx.HashRange(i, 4402, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(i, 4403, 3, 6), ctx.HashRange(i, 4404, 2, 6), GenVars.copper);
 			}
 			for (int j = 0; j < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 8E-05); j++)
 			{
@@ -1680,7 +1684,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(j, 4406, 0, Main.maxTilesX), ctx.HashRange(j, 4407, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(j, 4408, 3, 7), ctx.HashRange(j, 4409, 3, 7), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(j, 4406, 0, Main.maxTilesX), ctx.HashRange(j, 4407, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(j, 4408, 3, 7), ctx.HashRange(j, 4409, 3, 7), GenVars.copper);
 			}
 			for (int k = 0; k < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0002); k++)
 			{
@@ -1695,7 +1699,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(k, 4411, 0, Main.maxTilesX), ctx.HashRange(k, 4412, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(k, 4413, 4, 9), ctx.HashRange(k, 4414, 4, 8), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(k, 4411, 0, Main.maxTilesX), ctx.HashRange(k, 4412, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(k, 4413, 4, 9), ctx.HashRange(k, 4414, 4, 8), GenVars.copper);
 			}
 			for (int l = 0; l < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 3E-05); l++)
 			{
@@ -1710,7 +1714,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(l, 4416, 0, Main.maxTilesX), ctx.HashRange(l, 4417, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(l, 4418, 3, 7), ctx.HashRange(l, 4419, 2, 5), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(l, 4416, 0, Main.maxTilesX), ctx.HashRange(l, 4417, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(l, 4418, 3, 7), ctx.HashRange(l, 4419, 2, 5), GenVars.iron);
 			}
 			for (int m = 0; m < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 8E-05); m++)
 			{
@@ -1725,7 +1729,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(m, 4421, 0, Main.maxTilesX), ctx.HashRange(m, 4422, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(m, 4423, 3, 6), ctx.HashRange(m, 4424, 3, 6), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(m, 4421, 0, Main.maxTilesX), ctx.HashRange(m, 4422, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(m, 4423, 3, 6), ctx.HashRange(m, 4424, 3, 6), GenVars.iron);
 			}
 			for (int n = 0; n < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0002); n++)
 			{
@@ -1740,7 +1744,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(n, 4426, 0, Main.maxTilesX), ctx.HashRange(n, 4427, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(n, 4428, 4, 9), ctx.HashRange(n, 4429, 4, 8), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(n, 4426, 0, Main.maxTilesX), ctx.HashRange(n, 4427, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(n, 4428, 4, 9), ctx.HashRange(n, 4429, 4, 8), GenVars.iron);
 			}
 			for (int num = 0; num < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.6E-05); num++)
 			{
@@ -1755,7 +1759,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num, 4431, 0, Main.maxTilesX), ctx.HashRange(num, 4432, (int)Main.rockLayer - 100, Main.maxTilesY - 250), ctx.HashRange(num, 4433, 3, 6), ctx.HashRange(num, 4434, 3, 6), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num, 4431, 0, Main.maxTilesX), ctx.HashRange(num, 4432, (int)Main.rockLayer - 100, Main.maxTilesY - 250), ctx.HashRange(num, 4433, 3, 6), ctx.HashRange(num, 4434, 3, 6), GenVars.silver);
 			}
 			for (int num2 = 0; num2 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00015); num2++)
 			{
@@ -1770,7 +1774,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num2, 4436, 0, Main.maxTilesX), ctx.HashRange(num2, 4437, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num2, 4438, 4, 9), ctx.HashRange(num2, 4439, 4, 8), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num2, 4436, 0, Main.maxTilesX), ctx.HashRange(num2, 4437, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num2, 4438, 4, 9), ctx.HashRange(num2, 4439, 4, 8), GenVars.silver);
 			}
 			for (int num3 = 0; num3 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00017); num3++)
 			{
@@ -1785,7 +1789,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num3, 4441, 0, Main.maxTilesX), ctx.HashRange(num3, 4442, 0, (int)GenVars.worldSurfaceLow), ctx.HashRange(num3, 4443, 4, 9), ctx.HashRange(num3, 4444, 4, 8), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num3, 4441, 0, Main.maxTilesX), ctx.HashRange(num3, 4442, 0, (int)GenVars.worldSurfaceLow), ctx.HashRange(num3, 4443, 4, 9), ctx.HashRange(num3, 4444, 4, 8), GenVars.silver);
 			}
 			for (int num4 = 0; num4 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00012); num4++)
 			{
@@ -1800,7 +1804,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.gold = 169;
 					}
 				}
-				TileRunner(ctx.HashRange(num4, 4446, 0, Main.maxTilesX), ctx.HashRange(num4, 4447, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num4, 4448, 4, 8), ctx.HashRange(num4, 4449, 4, 8), GenVars.gold);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num4, 4446, 0, Main.maxTilesX), ctx.HashRange(num4, 4447, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num4, 4448, 4, 8), ctx.HashRange(num4, 4449, 4, 8), GenVars.gold);
 			}
 			for (int num5 = 0; num5 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00012); num5++)
 			{
@@ -1815,31 +1819,31 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.gold = 169;
 					}
 				}
-				TileRunner(ctx.HashRange(num5, 4451, 0, Main.maxTilesX), ctx.HashRange(num5, 4452, 0, (int)GenVars.worldSurfaceLow - 20), ctx.HashRange(num5, 4453, 4, 8), ctx.HashRange(num5, 4454, 4, 8), GenVars.gold);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num5, 4451, 0, Main.maxTilesX), ctx.HashRange(num5, 4452, 0, (int)GenVars.worldSurfaceLow - 20), ctx.HashRange(num5, 4453, 4, 8), ctx.HashRange(num5, 4454, 4, 8), GenVars.gold);
 			}
 			if (drunkWorldGen)
 			{
 				for (int num6 = 0; num6 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05 / 2.0); num6++)
 				{
-					TileRunner(ctx.HashRange(num6, 4455, 0, Main.maxTilesX), ctx.HashRange(num6, 4456, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num6, 4457, 3, 6), ctx.HashRange(num6, 4458, 4, 8), 204);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num6, 4455, 0, Main.maxTilesX), ctx.HashRange(num6, 4456, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num6, 4457, 3, 6), ctx.HashRange(num6, 4458, 4, 8), 204);
 				}
 				for (int num7 = 0; num7 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05 / 2.0); num7++)
 				{
-					TileRunner(ctx.HashRange(num7, 4459, 0, Main.maxTilesX), ctx.HashRange(num7, 4460, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num7, 4461, 3, 6), ctx.HashRange(num7, 4462, 4, 8), 22);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num7, 4459, 0, Main.maxTilesX), ctx.HashRange(num7, 4460, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num7, 4461, 3, 6), ctx.HashRange(num7, 4462, 4, 8), 22);
 				}
 			}
 			if (crimson)
 			{
 				for (int num8 = 0; num8 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 4.25E-05); num8++)
 				{
-					TileRunner(ctx.HashRange(num8, 4463, 0, Main.maxTilesX), ctx.HashRange(num8, 4464, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num8, 4465, 3, 6), ctx.HashRange(num8, 4466, 4, 8), 204);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num8, 4463, 0, Main.maxTilesX), ctx.HashRange(num8, 4464, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num8, 4465, 3, 6), ctx.HashRange(num8, 4466, 4, 8), 204);
 				}
 			}
 			else
 			{
 				for (int num9 = 0; num9 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 4.25E-05); num9++)
 				{
-					TileRunner(ctx.HashRange(num9, 4467, 0, Main.maxTilesX), ctx.HashRange(num9, 4468, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num9, 4469, 3, 6), ctx.HashRange(num9, 4470, 4, 8), 22);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num9, 4467, 0, Main.maxTilesX), ctx.HashRange(num9, 4468, (int)Main.worldSurface, (int)Main.rockLayer), ctx.HashRange(num9, 4469, 3, 6), ctx.HashRange(num9, 4470, 4, 8), 22);
 				}
 			}
 		}
@@ -1858,7 +1862,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(num10, 4472, 0, Main.maxTilesX), ctx.HashRange(num10, 4473, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(num10, 4474, 3, 6), ctx.HashRange(num10, 4475, 2, 6), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num10, 4472, 0, Main.maxTilesX), ctx.HashRange(num10, 4473, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(num10, 4474, 3, 6), ctx.HashRange(num10, 4475, 2, 6), GenVars.copper);
 			}
 			for (int num11 = 0; num11 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 8E-05); num11++)
 			{
@@ -1873,7 +1877,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(num11, 4477, 0, Main.maxTilesX), ctx.HashRange(num11, 4478, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num11, 4479, 3, 7), ctx.HashRange(num11, 4480, 3, 7), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num11, 4477, 0, Main.maxTilesX), ctx.HashRange(num11, 4478, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num11, 4479, 3, 7), ctx.HashRange(num11, 4480, 3, 7), GenVars.copper);
 			}
 			for (int num12 = 0; num12 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0002); num12++)
 			{
@@ -1888,7 +1892,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.copper = 166;
 					}
 				}
-				TileRunner(ctx.HashRange(num12, 4482, 0, Main.maxTilesX), ctx.HashRange(num12, 4483, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num12, 4484, 4, 9), ctx.HashRange(num12, 4485, 4, 8), GenVars.copper);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num12, 4482, 0, Main.maxTilesX), ctx.HashRange(num12, 4483, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num12, 4484, 4, 9), ctx.HashRange(num12, 4485, 4, 8), GenVars.copper);
 			}
 			for (int num13 = 0; num13 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 3E-05); num13++)
 			{
@@ -1903,7 +1907,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(num13, 4487, 0, Main.maxTilesX), ctx.HashRange(num13, 4488, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(num13, 4489, 3, 7), ctx.HashRange(num13, 4490, 2, 5), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num13, 4487, 0, Main.maxTilesX), ctx.HashRange(num13, 4488, (int)GenVars.worldSurfaceLow, (int)GenVars.worldSurfaceHigh), ctx.HashRange(num13, 4489, 3, 7), ctx.HashRange(num13, 4490, 2, 5), GenVars.iron);
 			}
 			for (int num14 = 0; num14 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 8E-05); num14++)
 			{
@@ -1918,7 +1922,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(num14, 4492, 0, Main.maxTilesX), ctx.HashRange(num14, 4493, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num14, 4494, 3, 6), ctx.HashRange(num14, 4495, 3, 6), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num14, 4492, 0, Main.maxTilesX), ctx.HashRange(num14, 4493, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num14, 4494, 3, 6), ctx.HashRange(num14, 4495, 3, 6), GenVars.iron);
 			}
 			for (int num15 = 0; num15 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0002); num15++)
 			{
@@ -1933,7 +1937,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.iron = 167;
 					}
 				}
-				TileRunner(ctx.HashRange(num15, 4497, 0, Main.maxTilesX), ctx.HashRange(num15, 4498, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num15, 4499, 4, 9), ctx.HashRange(num15, 4500, 4, 8), GenVars.iron);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num15, 4497, 0, Main.maxTilesX), ctx.HashRange(num15, 4498, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num15, 4499, 4, 9), ctx.HashRange(num15, 4500, 4, 8), GenVars.iron);
 			}
 			for (int num16 = 0; num16 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.6E-05); num16++)
 			{
@@ -1948,7 +1952,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num16, 4502, 0, Main.maxTilesX), ctx.HashRange(num16, 4503, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num16, 4504, 3, 6), ctx.HashRange(num16, 4505, 3, 6), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num16, 4502, 0, Main.maxTilesX), ctx.HashRange(num16, 4503, (int)GenVars.worldSurfaceHigh, (int)GenVars.rockLayerHigh), ctx.HashRange(num16, 4504, 3, 6), ctx.HashRange(num16, 4505, 3, 6), GenVars.silver);
 			}
 			for (int num17 = 0; num17 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00015); num17++)
 			{
@@ -1963,7 +1967,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num17, 4507, 0, Main.maxTilesX), ctx.HashRange(num17, 4508, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num17, 4509, 4, 9), ctx.HashRange(num17, 4510, 4, 8), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num17, 4507, 0, Main.maxTilesX), ctx.HashRange(num17, 4508, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num17, 4509, 4, 9), ctx.HashRange(num17, 4510, 4, 8), GenVars.silver);
 			}
 			for (int num18 = 0; num18 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00017); num18++)
 			{
@@ -1978,7 +1982,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.silver = 168;
 					}
 				}
-				TileRunner(ctx.HashRange(num18, 4512, 0, Main.maxTilesX), ctx.HashRange(num18, 4513, 0, (int)GenVars.worldSurfaceLow), ctx.HashRange(num18, 4514, 4, 9), ctx.HashRange(num18, 4515, 4, 8), GenVars.silver);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num18, 4512, 0, Main.maxTilesX), ctx.HashRange(num18, 4513, 0, (int)GenVars.worldSurfaceLow), ctx.HashRange(num18, 4514, 4, 9), ctx.HashRange(num18, 4515, 4, 8), GenVars.silver);
 			}
 			for (int num19 = 0; num19 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00012); num19++)
 			{
@@ -1993,7 +1997,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.gold = 169;
 					}
 				}
-				TileRunner(ctx.HashRange(num19, 4517, 0, Main.maxTilesX), ctx.HashRange(num19, 4518, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num19, 4519, 4, 8), ctx.HashRange(num19, 4520, 4, 8), GenVars.gold);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num19, 4517, 0, Main.maxTilesX), ctx.HashRange(num19, 4518, (int)GenVars.rockLayerLow, Main.maxTilesY), ctx.HashRange(num19, 4519, 4, 8), ctx.HashRange(num19, 4520, 4, 8), GenVars.gold);
 			}
 			for (int num20 = 0; num20 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.00012); num20++)
 			{
@@ -2008,31 +2012,31 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						GenVars.gold = 169;
 					}
 				}
-				TileRunner(ctx.HashRange(num20, 4522, 0, Main.maxTilesX), ctx.HashRange(num20, 4523, 0, (int)GenVars.worldSurfaceLow - 20), ctx.HashRange(num20, 4524, 4, 8), ctx.HashRange(num20, 4525, 4, 8), GenVars.gold);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num20, 4522, 0, Main.maxTilesX), ctx.HashRange(num20, 4523, 0, (int)GenVars.worldSurfaceLow - 20), ctx.HashRange(num20, 4524, 4, 8), ctx.HashRange(num20, 4525, 4, 8), GenVars.gold);
 			}
 			if (drunkWorldGen)
 			{
 				for (int num21 = 0; num21 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05 / 2.0); num21++)
 				{
-					TileRunner(ctx.HashRange(num21, 4526, 0, Main.maxTilesX), ctx.HashRange(num21, 4527, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num21, 4528, 3, 6), ctx.HashRange(num21, 4529, 4, 8), 204);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num21, 4526, 0, Main.maxTilesX), ctx.HashRange(num21, 4527, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num21, 4528, 3, 6), ctx.HashRange(num21, 4529, 4, 8), 204);
 				}
 				for (int num22 = 0; num22 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05 / 2.0); num22++)
 				{
-					TileRunner(ctx.HashRange(num22, 4530, 0, Main.maxTilesX), ctx.HashRange(num22, 4531, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num22, 4532, 3, 6), ctx.HashRange(num22, 4533, 4, 8), 22);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num22, 4530, 0, Main.maxTilesX), ctx.HashRange(num22, 4531, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num22, 4532, 3, 6), ctx.HashRange(num22, 4533, 4, 8), 22);
 				}
 			}
 			if (crimson)
 			{
 				for (int num23 = 0; num23 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05); num23++)
 				{
-					TileRunner(ctx.HashRange(num23, 4534, 0, Main.maxTilesX), ctx.HashRange(num23, 4535, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num23, 4536, 3, 6), ctx.HashRange(num23, 4537, 4, 8), 204);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num23, 4534, 0, Main.maxTilesX), ctx.HashRange(num23, 4535, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num23, 4536, 3, 6), ctx.HashRange(num23, 4537, 4, 8), 204);
 				}
 			}
 			else
 			{
 				for (int num24 = 0; num24 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 2.25E-05); num24++)
 				{
-					TileRunner(ctx.HashRange(num24, 4538, 0, Main.maxTilesX), ctx.HashRange(num24, 4539, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num24, 4540, 3, 6), ctx.HashRange(num24, 4541, 4, 8), 22);
+					WorldGenHelper.TileRunner(ctx, ctx.HashRange(num24, 4538, 0, Main.maxTilesX), ctx.HashRange(num24, 4539, (int)Main.rockLayer, Main.maxTilesY), ctx.HashRange(num24, 4540, 3, 6), ctx.HashRange(num24, 4541, 4, 8), 22);
 				}
 			}
 		}
@@ -2067,7 +2071,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				j -= num2;
 				if ((double)num > Main.worldSurface || Main.tile[j, num].WallType > WallID.None)
 				{
-					TileRunner(j, num, ctx.HashRange(i, 4553, 4, 11), ctx.HashRange(i, 4554, 2, 4), 51, addTile: true, num2, -1.0, noYChange: false, overRide: false);
+					WorldGenHelper.TileRunner(ctx, j, num, ctx.HashRange(i, 4553, 4, 11), ctx.HashRange(i, 4554, 2, 4), 51, addTile: true, num2, -1.0, noYChange: false, overRide: false);
 				}
 			}
 		}
@@ -2138,7 +2142,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					num3--;
 				}
-				TileRunner(ctx.HashRange(globalM, 4566, 0, Main.maxTilesX), num3 + ctx.HashRange(globalM, 4567, 20, 50), ctx.HashRange(globalM, 4568, 15, 20), 1000, 57, addTile: true, 0.0, ctx.HashRange(globalM, 4569, 1, 3), noYChange: true);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(globalM, 4566, 0, Main.maxTilesX), num3 + ctx.HashRange(globalM, 4567, 20, 50), ctx.HashRange(globalM, 4568, 15, 20), 1000, 57, addTile: true, 0.0, ctx.HashRange(globalM, 4569, 1, 3), noYChange: true);
 			}
 		}
 		Liquid.QuickWater(-2);
@@ -2154,7 +2158,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 				if ((!drunkWorldGen && !remixWorldGen) || ctx.HashRange(globalN, 4571, 0, 3) == 0)
 				{
-					TileRunner(n, num5 - ctx.HashRange(globalN, 4572, 2, 5), ctx.HashRange(globalN, 4573, 5, 30), 1000, 57, addTile: true, 0.0, ctx.HashRange(globalN, 4574, 1, 3), noYChange: true);
+					WorldGenHelper.TileRunner(ctx, n, num5 - ctx.HashRange(globalN, 4572, 2, 5), ctx.HashRange(globalN, 4573, 5, 30), 1000, 57, addTile: true, 0.0, ctx.HashRange(globalN, 4574, 1, 3), noYChange: true);
 				}
 				double num6 = ctx.HashRange(globalN, 4575, 1, 3);
 				if (ctx.HashRange(globalN, 4576, 0, 3) == 0)
@@ -2165,34 +2169,34 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (ctx.HashRange(globalN, 4578, 0, 2) == 0)
 					{
-						TileRunner(n, num5 - ctx.HashRange(globalN, 4579, 2, 5), (int)((double)ctx.HashRange(globalN, 4580, 5, 15) * num6), (int)((double)ctx.HashRange(globalN, 4581, 10, 15) * num6), 57, addTile: true, 1.0, 0.3);
+						WorldGenHelper.TileRunner(ctx, n, num5 - ctx.HashRange(globalN, 4579, 2, 5), (int)((double)ctx.HashRange(globalN, 4580, 5, 15) * num6), (int)((double)ctx.HashRange(globalN, 4581, 10, 15) * num6), 57, addTile: true, 1.0, 0.3);
 					}
 					if (ctx.HashRange(globalN, 4582, 0, 2) == 0)
 					{
 						num6 = ctx.HashRange(globalN, 4583, 1, 3);
-						TileRunner(n, num5 - ctx.HashRange(globalN, 4584, 2, 5), (int)((double)ctx.HashRange(globalN, 4585, 5, 15) * num6), (int)((double)ctx.HashRange(globalN, 4586, 10, 15) * num6), 57, addTile: true, -1.0, 0.3);
+						WorldGenHelper.TileRunner(ctx, n, num5 - ctx.HashRange(globalN, 4584, 2, 5), (int)((double)ctx.HashRange(globalN, 4585, 5, 15) * num6), (int)((double)ctx.HashRange(globalN, 4586, 10, 15) * num6), 57, addTile: true, -1.0, 0.3);
 					}
 				}
-				TileRunner(n + ctx.HashRange(globalN, 4587, -10, 10), num5 + ctx.HashRange(globalN, 4588, -10, 10), ctx.HashRange(globalN, 4589, 5, 15), ctx.HashRange(globalN, 4590, 5, 10), -2, addTile: false, ctx.HashRange(globalN, 4591, -1, 3), ctx.HashRange(globalN, 4592, -1, 3));
+				WorldGenHelper.TileRunner(ctx, n + ctx.HashRange(globalN, 4587, -10, 10), num5 + ctx.HashRange(globalN, 4588, -10, 10), ctx.HashRange(globalN, 4589, 5, 15), ctx.HashRange(globalN, 4590, 5, 10), -2, addTile: false, ctx.HashRange(globalN, 4591, -1, 3), ctx.HashRange(globalN, 4592, -1, 3));
 				if (ctx.HashRange(globalN, 4593, 0, 3) == 0)
 				{
-					TileRunner(n + ctx.HashRange(globalN, 4594, -10, 10), num5 + ctx.HashRange(globalN, 4595, -10, 10), ctx.HashRange(globalN, 4596, 10, 30), ctx.HashRange(globalN, 4597, 10, 20), -2, addTile: false, ctx.HashRange(globalN, 4598, -1, 3), ctx.HashRange(globalN, 4599, -1, 3));
+					WorldGenHelper.TileRunner(ctx, n + ctx.HashRange(globalN, 4594, -10, 10), num5 + ctx.HashRange(globalN, 4595, -10, 10), ctx.HashRange(globalN, 4596, 10, 30), ctx.HashRange(globalN, 4597, 10, 20), -2, addTile: false, ctx.HashRange(globalN, 4598, -1, 3), ctx.HashRange(globalN, 4599, -1, 3));
 				}
 				if (ctx.HashRange(globalN, 4600, 0, 5) == 0)
 				{
-					TileRunner(n + ctx.HashRange(globalN, 4601, -15, 15), num5 + ctx.HashRange(globalN, 4602, -15, 10), ctx.HashRange(globalN, 4603, 15, 30), ctx.HashRange(globalN, 4604, 5, 20), -2, addTile: false, ctx.HashRange(globalN, 4605, -1, 3), ctx.HashRange(globalN, 4606, -1, 3));
+					WorldGenHelper.TileRunner(ctx, n + ctx.HashRange(globalN, 4601, -15, 15), num5 + ctx.HashRange(globalN, 4602, -15, 10), ctx.HashRange(globalN, 4603, 15, 30), ctx.HashRange(globalN, 4604, 5, 20), -2, addTile: false, ctx.HashRange(globalN, 4605, -1, 3), ctx.HashRange(globalN, 4606, -1, 3));
 				}
 			}
 		}
 		for (int num7 = 0; num7 < ctx.Geometry.Width; num7++)
 		{
-			TileRunner(ctx.HashRange(num7, 4607, 20, Main.maxTilesX - 20), ctx.HashRange(num7, 4608, Main.maxTilesY - 180, Main.maxTilesY - 10), ctx.HashRange(num7, 4609, 2, 7), ctx.HashRange(num7, 4610, 2, 7), -2);
+			WorldGenHelper.TileRunner(ctx, ctx.HashRange(num7, 4607, 20, Main.maxTilesX - 20), ctx.HashRange(num7, 4608, Main.maxTilesY - 180, Main.maxTilesY - 10), ctx.HashRange(num7, 4609, 2, 7), ctx.HashRange(num7, 4610, 2, 7), -2);
 		}
 		if (drunkWorldGen || remixWorldGen)
 		{
 			for (int num8 = 0; num8 < Main.maxTilesX * 2; num8++)
 			{
-				TileRunner(ctx.HashRange(num8, 4611, (int)((double)Main.maxTilesX * 0.35), (int)((double)Main.maxTilesX * 0.65)), ctx.HashRange(num8, 4612, Main.maxTilesY - 180, Main.maxTilesY - 10), ctx.HashRange(num8, 4613, 5, 20), ctx.HashRange(num8, 4614, 5, 10), -2);
+				WorldGenHelper.TileRunner(ctx, ctx.HashRange(num8, 4611, (int)((double)Main.maxTilesX * 0.35), (int)((double)Main.maxTilesX * 0.65)), ctx.HashRange(num8, 4612, Main.maxTilesY - 180, Main.maxTilesY - 10), ctx.HashRange(num8, 4613, 5, 20), ctx.HashRange(num8, 4614, 5, 10), -2);
 			}
 		}
 		for (int num9 = 0; num9 < ctx.Geometry.Width; num9++)
@@ -2212,7 +2216,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		for (int num10 = 0; num10 < (int)((double)(Main.maxTilesX * Main.maxTilesY) * 0.0008); num10++)
 		{
-			TileRunner(ctx.HashRange(num10, 4615, 0, Main.maxTilesX), ctx.HashRange(num10, 4616, Main.maxTilesY - 140, Main.maxTilesY), ctx.HashRange(num10, 4617, 2, 7), ctx.HashRange(num10, 4618, 3, 7), 58);
+			WorldGenHelper.TileRunner(ctx, ctx.HashRange(num10, 4615, 0, Main.maxTilesX), ctx.HashRange(num10, 4616, Main.maxTilesY - 140, Main.maxTilesY), ctx.HashRange(num10, 4617, 2, 7), ctx.HashRange(num10, 4618, 3, 7), 58);
 		}
 		if (remixWorldGen)
 		{
@@ -3170,7 +3174,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (num7 > 30)
 					{
 						num5++;
-						num6 = WorldGen.TuneOceanDepth(num5, num6, floridaStyle);
+						num6 = WorldGenHelper.TuneOceanDepth(ctx, num5, num5, num6, floridaStyle);
 					}
 					else
 					{
@@ -3235,7 +3239,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (m < num3 - 30)
 					{
 						num11++;
-						num10 = WorldGen.TuneOceanDepth(num11, num10, floridaStyle2);
+						num10 = WorldGenHelper.TuneOceanDepth(ctx, num11, num11, num10, floridaStyle2);
 					}
 					else
 					{
@@ -3318,7 +3322,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 				if (attempts < 50)
 				{
-					TileRunner(num2, num3, ctx.HashRange(i * 10000 + j, 4645, 2, 6), ctx.HashRange(i * 10000 + j, 4646, 3, 7), i);
+					WorldGenHelper.TileRunner(ctx, num2, num3, ctx.HashRange(i * 10000 + j, 4645, 2, 6), ctx.HashRange(i * 10000 + j, 4646, 3, 7), i);
 				}
 			}
 		}
@@ -4119,7 +4123,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						num10++;
 						int num11 = ctx.HashRange(i * 100 + num10, 5087, num - num5, num + num5 + 1);
 						int num12 = ctx.HashRange(i * 100 + num10, 5088, num2 - num6, num2 + num6 - 2);
-						PlaceTile(num11, num12, 4, mute: true, forced: false, -1, 3);
+						WorldGenHelper.PlaceTile(ctx, num11, num12, 4, mute: true, forced: false, -1, 3);
 						if (TileID.Sets.Torch[Main.tile[num11, num12].TileType])
 						{
 							flag2 = true;
@@ -4486,18 +4490,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 									{
 										if (SolidTile(x - 1, j) && SolidTile(x + 1, j + 2) && !Main.tile[x + 1, j].HasTile && !Main.tile[x + 1, j + 1].HasTile && !Main.tile[x - 1, j - 1].HasTile)
 										{
-											KillTile(x, j);
+											WorldGenHelper.KillTile(ctx, x, j);
 										}
 										else if (SolidTile(x + 1, j) && SolidTile(x - 1, j + 2) && !Main.tile[x - 1, j].HasTile && !Main.tile[x - 1, j + 1].HasTile && !Main.tile[x + 1, j - 1].HasTile)
 										{
-											KillTile(x, j);
+											WorldGenHelper.KillTile(ctx, x, j);
 										}
 										else if (!Main.tile[x - 1, j + 1].HasTile && !Main.tile[x - 1, j].HasTile && SolidTile(x + 1, j) && SolidTile(x, j + 2))
 										{
 											int smoothRand = ctx.HashRange(globalX * 10000 + j, 3602, 0, 5);
 											if (smoothRand == 0)
 											{
-												KillTile(x, j);
+												WorldGenHelper.KillTile(ctx, x, j);
 											}
 											else if (smoothRand == 1)
 											{
@@ -4513,7 +4517,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 											int smoothRand = ctx.HashRange(globalX * 10000 + j, 3603, 0, 5);
 											if (smoothRand == 0)
 											{
-												KillTile(x, j);
+												WorldGenHelper.KillTile(ctx, x, j);
 											}
 											else if (smoothRand == 1)
 											{
@@ -4528,7 +4532,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 								}
 								if (SolidTile(x, j) && !Main.tile[x - 1, j].HasTile && !Main.tile[x + 1, j].HasTile)
 								{
-									KillTile(x, j);
+									WorldGenHelper.KillTile(ctx, x, j);
 								}
 							}
 						}
@@ -4538,11 +4542,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							{
 								if (Main.tile[x + 1, j].TileType == TileID.ShellPile)
 								{
-									PlaceTile(x, j, Main.tile[x + 1, j].TileType);
+									WorldGenHelper.PlaceTile(ctx, x, j, Main.tile[x + 1, j].TileType);
 								}
 								else
 								{
-									PlaceTile(x, j, Main.tile[x, j + 1].TileType);
+									WorldGenHelper.PlaceTile(ctx, x, j, Main.tile[x, j + 1].TileType);
 								}
 								if (ctx.HashRange(globalX * 10000 + j, 3604, 0, 2) == 0)
 								{
@@ -4557,11 +4561,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							{
 								if (Main.tile[x - 1, j].TileType == TileID.ShellPile)
 								{
-									PlaceTile(x, j, Main.tile[x - 1, j].TileType);
+									WorldGenHelper.PlaceTile(ctx, x, j, Main.tile[x - 1, j].TileType);
 								}
 								else
 								{
-									PlaceTile(x, j, Main.tile[x, j + 1].TileType);
+									WorldGenHelper.PlaceTile(ctx, x, j, Main.tile[x, j + 1].TileType);
 								}
 								if (ctx.HashRange(globalX * 10000 + j, 3605, 0, 2) == 0)
 								{
@@ -4857,7 +4861,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					num6--;
 					if (Main.tile[num5, num6].LiquidType != LiquidID.Shimmer)
 					{
-						PlaceTile(num5, num6, x, mute: true, forced: true, -1, y);
+						WorldGenHelper.PlaceTile(ctx, num5, num6, x, mute: true, forced: true, -1, y);
 					}
 					if (Main.tile[num5, num6].HasTile && Main.tile[num5, num6].TileType == x)
 					{
@@ -5052,7 +5056,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					for (int k = GenVars.JChestY[i]; k <= GenVars.JChestY[i] + 2; k++)
 					{
-						KillTile(j, k);
+						WorldGenHelper.KillTile(ctx, j, k);
 					}
 				}
 				for (int l = GenVars.JChestX[i] - 1; l <= GenVars.JChestX[i] + 1; l++)
@@ -5767,9 +5771,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				j--;
 				if (Main.tile[num2, j].LiquidType != LiquidID.Shimmer)
 				{
-					PlaceTile(num2, j, 138, mute: true);
-					PlaceTile(num2 + 2, j, 138, mute: true);
-					PlaceTile(num2 + 1, j - 2, 138, mute: true);
+					WorldGenHelper.PlaceTile(ctx, num2, j, 138, mute: true);
+					WorldGenHelper.PlaceTile(ctx, num2 + 2, j, 138, mute: true);
+					WorldGenHelper.PlaceTile(ctx, num2 + 1, j - 2, 138, mute: true);
 				}
 			}
 			Main.tileSolid[138] = false;
@@ -5892,7 +5896,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						{
 						}
 						j--;
-						PlaceTile(num2, j, 77);
+						WorldGenHelper.PlaceTile(ctx, num2, j, 77);
 						if (Main.tile[num2, j].TileType == TileID.Hellforge)
 						{
 							flag = true;
@@ -6063,7 +6067,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						if (Main.tile[x4, num8].TileType == TileID.Grass && !Main.tile[x4, num8 - 1].HasTile && ctx.HashRange(globalX4 * 10000 + num8, 3702, 0, 20) == 0)
 						{
-							PlaceTile(x4, num8 - 1, 27, mute: true);
+							WorldGenHelper.PlaceTile(ctx, x4, num8 - 1, 27, mute: true);
 						}
 					}
 				}
@@ -6314,7 +6318,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (flag2 && (Main.tile[num5, j - 1].LiquidAmount == 0 || num3 < num4 / 5) && (Main.tile[num5, j].TileType == TileID.Grass || (notTheBees && Main.tile[num5, j].TileType == TileID.JungleGrass)) && (Main.tile[num5 - 1, j].TileType == TileID.Grass || (notTheBees && Main.tile[num5 - 1, j].TileType == TileID.JungleGrass)) && (Main.tile[num5 + 1, j].TileType == TileID.Grass || (notTheBees && Main.tile[num5 + 1, j].TileType == TileID.JungleGrass)))
 					{
 						j--;
-						PlaceTile(num5, j, 488);
+						WorldGenHelper.PlaceTile(ctx, num5, j, 488);
 						if (Main.tile[num5, j].HasTile && Main.tile[num5, j].TileType == TileID.FallenLog)
 						{
 							if (ctx.HashRange(num5 * 100 + j, 5108, 0, 2) == 0)
@@ -6399,11 +6403,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (Main.remixWorld)
 					{
-						WorldGen.placeTNTBarrel(ctx.HashRange(k, 5116, 50, Main.maxTilesX - 50), ctx.HashRange(k, 5117, (int)Main.worldSurface, (int)((double)(Main.maxTilesY - 350) + Main.rockLayer) / 2));
+						WorldGenHelper.PlaceTNTBarrel(ctx, ctx.HashRange(k, 5116, 50, Main.maxTilesX - 50), ctx.HashRange(k, 5117, (int)Main.worldSurface, (int)((double)(Main.maxTilesY - 350) + Main.rockLayer) / 2));
 					}
 					else
 					{
-						WorldGen.placeTNTBarrel(ctx.HashRange(k, 5118, 50, Main.maxTilesX - 50), ctx.HashRange(k, 5119, (int)Main.rockLayer, Main.maxTilesY - 200));
+						WorldGenHelper.PlaceTNTBarrel(ctx, ctx.HashRange(k, 5118, 50, Main.maxTilesX - 50), ctx.HashRange(k, 5119, (int)Main.rockLayer, Main.maxTilesY - 200));
 					}
 				}
 			}
@@ -6548,7 +6552,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						if (Main.tile[num2, j].LiquidType != LiquidID.Shimmer)
 						{
-							PlaceTile(num2, j, num3, mute: true, forced: false, -1, num4);
+							WorldGenHelper.PlaceTile(ctx, num2, j, num3, mute: true, forced: false, -1, num4);
 						}
 						if (Main.tile[num2, j].TileType == TileID.LargePiles || Main.tile[num2, j].TileType == TileID.LargePiles2)
 						{
@@ -6608,7 +6612,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						num10 = ctx.HashRange(m * 100 + num7, 5217, 26, 32);
 					}
-					PlaceTile(num8, n, num9, mute: true, forced: false, -1, num10);
+					WorldGenHelper.PlaceTile(ctx, num8, n, num9, mute: true, forced: false, -1, num10);
 					if (Main.tile[num8, n].TileType == TileID.LargePiles || Main.tile[num8, n].TileType == TileID.LargePiles2)
 					{
 						flag2 = true;
@@ -6679,7 +6683,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 					if (num20 >= 0)
 					{
-						PlaceTile(num18, num19, num17, mute: true, forced: false, -1, num20);
+						WorldGenHelper.PlaceTile(ctx, num18, num19, num17, mute: true, forced: false, -1, num20);
 					}
 					if (Main.tile[num18, num19].TileType == num17)
 					{
@@ -6728,7 +6732,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 					if (num26 >= 0)
 					{
-						PlaceTile(num23, num24, num25, mute: true, forced: false, -1, num26);
+						WorldGenHelper.PlaceTile(ctx, num23, num24, num25, mute: true, forced: false, -1, num26);
 					}
 					if (Main.tile[num23, num24].TileType == num25)
 					{
@@ -7202,7 +7206,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].homeless = true;
 			Main.npc[num].GivenName = Language.GetTextValue("GuideNames.Andrew");
 			BirthdayParty.CelebratingNPCs.Add(num);
-			Point adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX + 2, Main.spawnTileY);
+			Point adjustedFloorPosition = WorldGenHelper.GetAdjustedFloorPosition(ctx, Main.spawnTileX + 2, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.Steampunker);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7210,7 +7214,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].homeless = true;
 			Main.npc[num].GivenName = Language.GetTextValue("SteampunkerNames.Whitney");
 			BirthdayParty.CelebratingNPCs.Add(num);
-			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX - 2, Main.spawnTileY);
+			adjustedFloorPosition = WorldGenHelper.GetAdjustedFloorPosition(ctx, Main.spawnTileX - 2, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.Princess);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7219,7 +7223,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].GivenName = Language.GetTextValue("PrincessNames.Yorai");
 			BirthdayParty.CelebratingNPCs.Add(num);
 			NPC.unlockedPrincessSpawn = true;
-			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX + 4, Main.spawnTileY);
+			adjustedFloorPosition = WorldGenHelper.GetAdjustedFloorPosition(ctx, Main.spawnTileX + 4, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.PartyGirl);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7228,7 +7232,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].GivenName = Language.GetTextValue("PartyGirlNames.Amanda");
 			BirthdayParty.CelebratingNPCs.Add(num);
 			NPC.unlockedPartyGirlSpawn = true;
-			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX - 4, Main.spawnTileY);
+			adjustedFloorPosition = WorldGenHelper.GetAdjustedFloorPosition(ctx, Main.spawnTileX - 4, Main.spawnTileY);
 			if (Main.remixWorld)
 			{
 				num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.TownSlimeRainbow);
@@ -7319,7 +7323,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (Main.tile[j, k].TileType == TileID.Grass && Main.tile[j, k].HasTile && !Main.tile[j, k - 1].HasTile)
 					{
-						PlaceTile(j, k - 1, 27, mute: true);
+						WorldGenHelper.PlaceTile(ctx, j, k - 1, 27, mute: true);
 					}
 					if (Main.tile[j, k].HasTile)
 					{
@@ -7369,8 +7373,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			plantDye(ctx.HashRange(i, 5340, 100, Main.maxTilesX - 100), ctx.HashRange(i, 5341, 100, Main.UnderworldLayer));
 		}
-		WorldGen.MatureTheHerbPlants();
-		WorldGen.GrowGlowTulips();
+		WorldGenHelper.MatureTheHerbPlants(ctx);
+		WorldGenHelper.GrowGlowTulips(ctx);
 	}
 
 	private void PassWebsAndHoney(ChunkGenContext ctx)
@@ -7426,7 +7430,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 					if (flag)
 					{
-						PlaceTile(x, j, 51, mute: true);
+						WorldGenHelper.PlaceTile(ctx, x, j, 51, mute: true);
 						TileFrame(x, j);
 					}
 				}
@@ -7465,7 +7469,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (!Main.tile[x2, m - 1].HasTile)
 					{
-						PlaceTile(x2, m - 1, 3, mute: true);
+						WorldGenHelper.PlaceTile(ctx, x2, m - 1, 3, mute: true);
 						Main.tile[x2, m - 1].CopyPaintAndCoating(Main.tile[x2, m]);
 					}
 				}
@@ -7473,19 +7477,19 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (!Main.tile[x2, m - 1].HasTile)
 					{
-						PlaceTile(x2, m - 1, 24, mute: true);
+						WorldGenHelper.PlaceTile(ctx, x2, m - 1, 24, mute: true);
 					}
 				}
 				else if (Main.tile[x2, m].TileType == TileID.CrimsonGrass && Main.tile[x2, m].HasTile && !Main.tile[x2, m].IsActuated)
 				{
 					if (!Main.tile[x2, m - 1].HasTile)
 					{
-						PlaceTile(x2, m - 1, 201, mute: true);
+						WorldGenHelper.PlaceTile(ctx, x2, m - 1, 201, mute: true);
 					}
 				}
 				else if (Main.tile[x2, m].TileType == TileID.AshGrass && Main.tile[x2, m].HasTile && !Main.tile[x2, m].IsActuated && !Main.tile[x2, m - 1].HasTile)
 				{
-					PlaceTile(x2, m - 1, 637, mute: true);
+					WorldGenHelper.PlaceTile(ctx, x2, m - 1, 637, mute: true);
 				}
 			}
 		}
@@ -7510,14 +7514,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 								GrowTree(x, j);
 								if (!Main.tile[x, j - 1].HasTile)
 								{
-									PlaceTile(x, j - 1, 71, mute: true);
+									WorldGenHelper.PlaceTile(ctx, x, j - 1, 71, mute: true);
 								}
 							}
 						}
 					}
 					if (Main.tile[x, j].TileType == TileID.JungleGrass && !Main.tile[x, j - 1].HasTile)
 					{
-						PlaceTile(x, j - 1, 61, mute: true);
+						WorldGenHelper.PlaceTile(ctx, x, j - 1, 61, mute: true);
 					}
 				}
 			}
@@ -7647,7 +7651,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							{
 								for (int num4 = k + 1; num4 < k + 3; num4++)
 								{
-									KillTile(n, num4);
+									WorldGenHelper.KillTile(ctx, n, num4);
 								}
 							}
 							for (int num5 = x; num5 < x + 2; num5++)
@@ -7697,7 +7701,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							{
 								for (int num10 = k + 1; num10 < k + 3; num10++)
 								{
-									KillTile(num9, num10);
+									WorldGenHelper.KillTile(ctx, num9, num10);
 								}
 							}
 							for (int num11 = x; num11 < x + 2; num11++)
@@ -7847,14 +7851,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 										Main.tile[j, k + 2].TileType = TileID.Grass;
 									}
 								}
-								KillTile(j, k);
+								WorldGenHelper.KillTile(ctx, j, k);
 								if (ctx.HashRange(j * 1000 + k, 5369, 0, 2) == 0)
 								{
 									Tile t49 = Main.tile[j,  k + 1];
 									t49.Slope = (SlopeType)0;
 									t49.IsHalfBlock = false;
 								}
-								PlaceTile(j, k, 3);
+								WorldGenHelper.PlaceTile(ctx, j, k, 3);
 								if (Main.tile[j, k].HasTile && Main.tile[j, k].TileType == TileID.Plants)
 								{
 									Main.tile[j, k].TileFrameX = (short)((num6 + ctx.HashRange(j * 1000 + k, 5370, 0, 3)) * 18);
@@ -7909,14 +7913,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 												Main.tile[m, n + 2].TileType = TileID.Grass;
 											}
 										}
-										KillTile(m, n);
+										WorldGenHelper.KillTile(ctx, m, n);
 										if (ctx.HashRange(m * 1000 + n, 5375, 0, 2) == 0)
 										{
 											Tile t50 = Main.tile[m,  n + 1];
 											t50.Slope = (SlopeType)0;
 											t50.IsHalfBlock = false;
 										}
-										PlaceTile(m, n, 3);
+										WorldGenHelper.PlaceTile(ctx, m, n, 3);
 										if (Main.tile[m, n].HasTile && Main.tile[m, n].TileType == TileID.Plants)
 										{
 											Main.tile[m, n].TileFrameX = (short)((num7 + ctx.HashRange(m * 1000 + n, 5376, 0, 3)) * 18);
@@ -8055,7 +8059,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						if (!Main.tile[j, k].HasTile)
 						{
-							PlaceTile(j, k, 178, mute: true, forced: false, -1, num8);
+							WorldGenHelper.PlaceTile(ctx, j, k, 178, mute: true, forced: false, -1, num8);
 						}
 					}
 				}
@@ -8074,7 +8078,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				int num3 = ctx.HashRange(i, 5402, 0, 12);
 				int num4 = 0;
 				num4 = ((num3 >= 3) ? ((num3 < 6) ? 1 : ((num3 < 8) ? 2 : ((num3 < 10) ? 3 : ((num3 >= 11) ? 5 : 4)))) : 0);
-				PlaceTile(num, num2, 178, mute: true, forced: false, -1, num4);
+				WorldGenHelper.PlaceTile(ctx, num, num2, 178, mute: true, forced: false, -1, num4);
 			}
 		}
 		for (int j = 0; j < ctx.Geometry.Width; j++)
@@ -8093,7 +8097,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						if (!Main.tile[k, l].HasTile)
 						{
-							PlaceTile(k, l, 178, mute: true, forced: false, -1, 6);
+							WorldGenHelper.PlaceTile(ctx, k, l, 178, mute: true, forced: false, -1, 6);
 						}
 					}
 				}
@@ -8133,7 +8137,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						}
 						if (!Main.tile[num, num2].HasTile)
 						{
-							PlaceTile(num, num2, 184, mute: true);
+							WorldGenHelper.PlaceTile(ctx, num, num2, 184, mute: true);
 						}
 					}
 				}
@@ -8196,7 +8200,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 				}
 			}
-			PlaceTile(num, num2, 231, mute: true);
+			WorldGenHelper.PlaceTile(ctx, num, num2, 231, mute: true);
 		}
 		Main.tileSolid[232] = true;
 		Main.tileSolid[162] = true;
@@ -8291,20 +8295,20 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 					if (ctx.HashRange(j * 1000 + k, 5414, 0, 1000) / 1000.0 < num7)
 					{
-						WorldGen.GrowPalmTree(j, k);
+						WorldGenHelper.GrowPalmTree(ctx, j, k);
 					}
-					if (WorldGen.PlantSeaOat(j, k))
+					if (WorldGenHelper.PlantSeaOat(ctx, j, k))
 					{
 						if (ctx.HashRange(j * 1000 + k, 5415, 0, 2) == 0)
 						{
-							WorldGen.GrowSeaOat(j, k);
+							WorldGenHelper.GrowSeaOat(ctx, j, k);
 						}
 						if (ctx.HashRange(j * 1000 + k, 5416, 0, 2) == 0)
 						{
-							WorldGen.GrowSeaOat(j, k);
+							WorldGenHelper.GrowSeaOat(ctx, j, k);
 						}
 					}
-					WorldGen.PlaceOasisPlant(j, k, 530);
+					WorldGenHelper.PlaceOasisPlant(ctx, j, k, 530);
 				}
 			}
 		}
@@ -8361,10 +8365,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 											if (WorldGen.SolidTile(num12, num13) && Main.tile[num12, num13 + 1].TileType == TileID.Sand && Main.tile[num12, num13 + 2].TileType == TileID.Sand)
 											{
 												int maxValue2 = 3;
-												WorldGen.GrowPalmTree(num12, num13);
+												WorldGenHelper.GrowPalmTree(ctx, num12, num13);
 												if (!Main.tile[num12, num13 - 1].HasTile && ctx.HashRange(num12 * 100 + num13, 5421, 0, maxValue2) == 0)
 												{
-													WorldGen.PlantCactus(num12, num13);
+													WorldGenHelper.PlantCactus(ctx, num12, num13);
 												}
 											}
 										}
@@ -8383,12 +8387,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 												int maxValue3 = 4;
 												if (ctx.HashRange(num12 * 100 + num13, 5422, 0, maxValue3) == 0)
 												{
-													WorldGen.GrowPalmTree(num12, num13);
+													WorldGenHelper.GrowPalmTree(ctx, num12, num13);
 												}
 											}
 											else
 											{
-												WorldGen.PlantCactus(num12, num13);
+												WorldGenHelper.PlantCactus(ctx, num12, num13);
 											}
 										}
 									}
@@ -8407,12 +8411,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 											int maxValue4 = 4;
 											if (ctx.HashRange(num12 * 100 + num13, 5423, 0, maxValue4) == 0)
 											{
-												WorldGen.GrowPalmTree(num12, num13);
+												WorldGenHelper.GrowPalmTree(ctx, num12, num13);
 											}
 										}
 										else
 										{
-											WorldGen.PlantCactus(num12, num13);
+											WorldGenHelper.PlantCactus(ctx, num12, num13);
 										}
 									}
 								}
@@ -8422,17 +8426,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 									{
 										if (ctx.HashRange(num12 * 100 + num13, 5424, 0, 2) == 0)
 										{
-											WorldGen.PlaceTile(num12, num13 - 1, 81, mute: true);
+											WorldGenHelper.PlaceTile(ctx, num12, num13 - 1, 81, mute: true);
 										}
 										else
 										{
-											WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGen.RollRandomSeaShellStyle());
+											WorldGenHelper.PlaceTile(ctx, num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGenHelper.RollRandomSeaShellStyle(ctx, (long)num12 * 10000 + num13));
 										}
 										break;
 									}
 									if (Main.tile[num12, num13 - 2].LiquidAmount == 0 && (double)num13 < Main.worldSurface)
 									{
-										WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGen.RollRandomSeaShellStyle());
+										WorldGenHelper.PlaceTile(ctx, num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGenHelper.RollRandomSeaShellStyle(ctx, (long)num12 * 10000 + num13 + 1));
 										break;
 									}
 								}
@@ -8444,18 +8448,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					for (int num20 = 0; (double)num20 < num11; num20++)
 					{
-						if (WorldGen.PlantSeaOat(num12, num20))
+						if (WorldGenHelper.PlantSeaOat(ctx, num12, num20))
 						{
 							if (ctx.HashRange(num12 * 100 + num20, 5425, 0, 2) == 0)
 							{
-								WorldGen.GrowSeaOat(num12, num20);
+								WorldGenHelper.GrowSeaOat(ctx, num12, num20);
 							}
 							if (ctx.HashRange(num12 * 100 + num20, 5426, 0, 2) == 0)
 							{
-								WorldGen.GrowSeaOat(num12, num20);
+								WorldGenHelper.GrowSeaOat(ctx, num12, num20);
 							}
 						}
-						WorldGen.PlaceOasisPlant(num12, num20, 530);
+						WorldGenHelper.PlaceOasisPlant(ctx, num12, num20, 530);
 					}
 				}
 			}
@@ -8479,7 +8483,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 				if (Main.tile[x, j].HasTile && Main.tile[x, j].LiquidAmount > 0 && TileID.Sets.SlowlyDiesInWater[Main.tile[x, j].TileType])
 				{
-					KillTile(x, j);
+					WorldGenHelper.KillTile(ctx, x, j);
 				}
 				if (!Main.tile[x, j].HasTile && Main.tile[x, j].LiquidAmount == 0 && ctx.HashRange(globalX * 10000 + j, 4300, 0, 3) != 0 && SolidTile(x, j - 1))
 				{
@@ -9180,10 +9184,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							}
 						}
 					}
-					if ((!Main.tile[x, j].HasTile || Main.tile[x, j].TileType == TileID.JunglePlants || Main.tile[x, j].TileType == TileID.JunglePlants2) && WorldGen.PlaceBamboo(x, j))
+					if ((!Main.tile[x, j].HasTile || Main.tile[x, j].TileType == TileID.JunglePlants || Main.tile[x, j].TileType == TileID.JunglePlants2) && WorldGenHelper.PlaceBamboo(ctx, x, j))
 					{
 						int num3 = ctx.HashRange(globalX * 10000 + j, 4333, 10, 20);
-						for (int l = 0; l < num3 && WorldGen.PlaceBamboo(x, j - l); l++)
+						for (int l = 0; l < num3 && WorldGenHelper.PlaceBamboo(ctx, x, j - l); l++)
 						{
 						}
 					}
@@ -9657,7 +9661,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					tile = Main.tile[x, num];
 					if (tile.LiquidAmount > 0)
 					{
-						KillTile(x, num);
+						WorldGenHelper.KillTile(ctx, x, num);
 					}
 				}
 				bool[] wallDungeon = Main.wallDungeon;
@@ -9672,7 +9676,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						tile = Main.tile[x, num];
 						if (tile.TileType == TileID.Obsidian)
 						{
-							KillTile(x, num);
+							WorldGenHelper.KillTile(ctx, x, num);
 							tile = Main.tile[x, num];
 							tile.LiquidType = LiquidID.Water;
 							tile = Main.tile[x, num];
@@ -9852,7 +9856,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			WorldGen.FinishRemixWorld();
 		}
-		WorldGen.ShimmerCleanUp();
+		WorldGenHelper.ShimmerCleanUp(ctx);
 		notTheBees = false;
 		getGoodWorldGen = false;
 		noTileActions = false;
@@ -10519,7 +10523,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// Deterministic UnifiedRandom wrapper that uses ctx.HashRange internally.
 	/// Allows passing to vanilla methods that require UnifiedRandom (e.g. RandomizeBackgrounds).
 	/// </summary>
-	private class DeterministicRandom : UnifiedRandom
+	internal class DeterministicRandom : UnifiedRandom
 	{
 		private readonly ChunkGenContext _ctx;
 		private readonly int _salt;
