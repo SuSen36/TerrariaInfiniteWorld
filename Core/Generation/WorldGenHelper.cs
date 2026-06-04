@@ -4,7 +4,7 @@ using Terraria.Utilities;
 using Terraria.WorldBuilding;
 using static Terraria.WorldGen;
 
-namespace TerrariaInfiniteWorld.Core.Chunks;
+namespace TerrariaInfiniteWorld.Core.Generation;
 
 /// <summary>
 /// Provides access to private WorldGen helper methods needed for world generation,
@@ -71,11 +71,11 @@ public static class WorldGenHelper
 								Tile t0 = Main.tile[i, j];
 								if (Main.tileDungeon[t0.TileType] || TileID.Sets.CrackedBricks[t0.TileType])
 								{
-									t0.TileColor = 14;
+									t0.TileColor = PaintID.DeepOrangePaint;
 								}
 								else if (t0.TileType == TileID.LihzahrdBrick)
 								{
-									t0.TileColor = 15;
+									t0.TileColor = PaintID.DeepYellowPaint;
 								}
 								else if (Main.tile[i, j].TileType != TileID.Sunplate && Main.tile[i, j].TileType != TileID.MushroomGrass && Main.tile[i, j].TileType != TileID.Spikes && Main.tile[i, j].TileType != TileID.WoodenSpikes)
 								{
@@ -115,11 +115,11 @@ public static class WorldGenHelper
 					Tile t1 = Main.tile[i, j];
 					if (t1.WallType == WallID.LihzahrdBrickUnsafe)
 					{
-						t1.WallColor = 15;
+						t1.WallColor = PaintID.DeepYellowPaint;
 					}
 					else if (Main.wallDungeon[t1.WallType])
 					{
-						t1.WallColor = 14;
+						t1.WallColor = PaintID.DeepOrangePaint;
 					}
 					else if (Main.tile[i, j].WallType == WallID.DirtUnsafe)
 					{

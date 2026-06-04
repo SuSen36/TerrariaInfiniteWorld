@@ -18,6 +18,7 @@ using Terraria.ObjectData;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
+using TerrariaInfiniteWorld.Core.Generation;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 

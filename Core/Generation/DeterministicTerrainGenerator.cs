@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using Microsoft.Xna.Framework;
@@ -14,9 +14,10 @@ using Terraria.Localization;
 using Terraria.ObjectData;
 using Terraria.Utilities;
 using Terraria.WorldBuilding;
+using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Core.Chunks;
+namespace TerrariaInfiniteWorld.Core.Generation;
 
 /// <summary>
 /// 确定性地形生成器。移植原版 TerrainPass 的地表高度生成逻辑，
@@ -251,7 +252,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		GenVars.numOceanCaveTreasure = 0;
 		GenVars.skipDesertTileCheck = false;
-		TerrariaAccess.GrowGrassUnderground = false;
+		WorldGen.growGrassUnderground = false;
 		gen = true;
 		Liquid.ReInit();
 		noTileActions = true;
@@ -260,12 +261,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		Main.cloudAlpha = 0f;
 		Main.maxRaining = 0f;
 		Main.raining = false;
-		TerrariaAccess.HeartCount = 0;
+		WorldGen.heartCount = 0;
 		GenVars.extraBastStatueCount = 0;
 		GenVars.extraBastStatueCountMax = 2;
 		Main.checkXMas();
 		Main.checkHalloween();
-		TerrariaAccess.ResetGenerator();
+		WorldGen.ResetGenerator();
 		GenVars.UndergroundDesertLocation = Rectangle.Empty;
 		GenVars.UndergroundDesertHiveLocation = Rectangle.Empty;
 		GenVars.numLarva = 0;
@@ -286,7 +287,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		int num = 86400;
 		Main.slimeRainTime = -genRand.Next(num * 2, num * 3);
 		Main.cloudBGActive = -genRand.Next(8640, 86400);
-		TerrariaAccess.SkipFramingDuringGen = false;
+		WorldGen.skipFramingDuringGen = false;
 		SavedOreTiers.Copper = 7;
 		SavedOreTiers.Iron = 6;
 		SavedOreTiers.Silver = 9;
@@ -1135,7 +1136,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		double num = Main.maxTilesX - 20;
 		for (int k = 10; k < Main.maxTilesX - 10; k++)
 		{
-			TerrariaAccess.ScanTileColumnAndRemoveClumps(k);
+			WorldGen.ScanTileColumnAndRemoveClumps(k);
 			double num2 = (double)(k - 10) / num;
 		}
 	}
@@ -3076,7 +3077,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (num7 > 30)
 					{
 						num5++;
-						num6 = TerrariaAccess.TuneOceanDepth(num5, num6, floridaStyle);
+						num6 = WorldGen.TuneOceanDepth(num5, num6, floridaStyle);
 					}
 					else
 					{
@@ -3141,7 +3142,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (m < num3 - 30)
 					{
 						num11++;
-						num10 = TerrariaAccess.TuneOceanDepth(num11, num10, floridaStyle2);
+						num10 = WorldGen.TuneOceanDepth(num11, num10, floridaStyle2);
 					}
 					else
 					{
@@ -6268,11 +6269,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					if (Main.remixWorld)
 					{
-						TerrariaAccess.PlaceTNTBarrel(genRand.Next(50, Main.maxTilesX - 50), genRand.Next((int)Main.worldSurface, (int)((double)(Main.maxTilesY - 350) + Main.rockLayer) / 2));
+						WorldGen.placeTNTBarrel(genRand.Next(50, Main.maxTilesX - 50), genRand.Next((int)Main.worldSurface, (int)((double)(Main.maxTilesY - 350) + Main.rockLayer) / 2));
 					}
 					else
 					{
-						TerrariaAccess.PlaceTNTBarrel(genRand.Next(50, Main.maxTilesX - 50), genRand.Next((int)Main.rockLayer, Main.maxTilesY - 200));
+						WorldGen.placeTNTBarrel(genRand.Next(50, Main.maxTilesX - 50), genRand.Next((int)Main.rockLayer, Main.maxTilesY - 200));
 					}
 				}
 			}
@@ -7065,7 +7066,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].homeless = true;
 			Main.npc[num].GivenName = Language.GetTextValue("GuideNames.Andrew");
 			BirthdayParty.CelebratingNPCs.Add(num);
-			Point adjustedFloorPosition = TerrariaAccess.GetAdjustedFloorPosition(Main.spawnTileX + 2, Main.spawnTileY);
+			Point adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX + 2, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.Steampunker);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7073,7 +7074,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].homeless = true;
 			Main.npc[num].GivenName = Language.GetTextValue("SteampunkerNames.Whitney");
 			BirthdayParty.CelebratingNPCs.Add(num);
-			adjustedFloorPosition = TerrariaAccess.GetAdjustedFloorPosition(Main.spawnTileX - 2, Main.spawnTileY);
+			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX - 2, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.Princess);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7082,7 +7083,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].GivenName = Language.GetTextValue("PrincessNames.Yorai");
 			BirthdayParty.CelebratingNPCs.Add(num);
 			NPC.unlockedPrincessSpawn = true;
-			adjustedFloorPosition = TerrariaAccess.GetAdjustedFloorPosition(Main.spawnTileX + 4, Main.spawnTileY);
+			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX + 4, Main.spawnTileY);
 			num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.PartyGirl);
 			Main.npc[num].homeTileX = adjustedFloorPosition.X;
 			Main.npc[num].homeTileY = adjustedFloorPosition.Y;
@@ -7091,7 +7092,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			Main.npc[num].GivenName = Language.GetTextValue("PartyGirlNames.Amanda");
 			BirthdayParty.CelebratingNPCs.Add(num);
 			NPC.unlockedPartyGirlSpawn = true;
-			adjustedFloorPosition = TerrariaAccess.GetAdjustedFloorPosition(Main.spawnTileX - 4, Main.spawnTileY);
+			adjustedFloorPosition = WorldGen.GetAdjustedFloorPosition(Main.spawnTileX - 4, Main.spawnTileY);
 			if (Main.remixWorld)
 			{
 				num = NPC.NewNPC(new EntitySource_WorldGen(), adjustedFloorPosition.X * 16, adjustedFloorPosition.Y * 16, NPCID.TownSlimeRainbow);
@@ -7232,8 +7233,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			plantDye(genRand.Next(100, Main.maxTilesX - 100), genRand.Next(100, Main.UnderworldLayer));
 		}
-		TerrariaAccess.MatureTheHerbPlants();
-		TerrariaAccess.GrowGlowTulips();
+		WorldGen.MatureTheHerbPlants();
+		WorldGen.GrowGlowTulips();
 	}
 
 	private void PassWebsAndHoney(ChunkGenContext ctx)
@@ -8135,15 +8136,15 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	{
 		// 移植自原版 "Cactus, Palm Trees, & Coral" pass (WorldGen.cs:15934)
 		int num = 8;
-		if (GenVars.remixWorldGen)
+		if (remixWorldGen)
 		{
 			num = 2;
 		}
 		int num2 = 400;
-		int num3 = ctx.Rand.Next(3, 13);
-		int num4 = ctx.Rand.Next(3, 13);
-		ctx.Rand.Next(2, 6);
-		ctx.Rand.Next(2, 6);
+		int num3 = genRand.Next(3, 13);
+		int num4 = genRand.Next(3, 13);
+		genRand.Next(2, 6);
+		genRand.Next(2, 6);
 		int num5 = 380;
 		for (int i = 0; i < GenVars.numOasis; i++)
 		{
@@ -8158,25 +8159,25 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						for (int m = k - num8; m <= k + num8; m++)
 						{
-							if (WorldGen.InWorld(l, m) && Main.tile[l, m] != null && Main.tile[l, m].HasTile && Main.tile[l, m].TileType == 323)
+							if (WorldGen.InWorld(l, m) && Main.tile[l, m] != null && Main.tile[l, m].HasTile && Main.tile[l, m].TileType == TileID.PalmTree)
 							{
 								num7 = 0.13;
 							}
 						}
 					}
-					if (ctx.Rand.NextDouble() < num7)
+					if (genRand.NextDouble() < num7)
 					{
 						WorldGen.GrowPalmTree(j, k);
 					}
-					if (TerrariaAccess.PlantSeaOat(j, k))
+					if (WorldGen.PlantSeaOat(j, k))
 					{
-						if (ctx.Rand.Next(2) == 0)
+						if (genRand.Next(2) == 0)
 						{
-							TerrariaAccess.GrowSeaOat(j, k);
+							WorldGen.GrowSeaOat(j, k);
 						}
-						if (ctx.Rand.Next(2) == 0)
+						if (genRand.Next(2) == 0)
 						{
-							TerrariaAccess.GrowSeaOat(j, k);
+							WorldGen.GrowSeaOat(j, k);
 						}
 					}
 					WorldGen.PlaceOasisPlant(j, k, 530);
@@ -8211,33 +8212,33 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				break;
 			}
 			double num11 = Main.worldSurface - 1.0;
-			if (GenVars.remixWorldGen)
+			if (remixWorldGen)
 			{
 				num11 = Main.maxTilesY - 50;
 			}
 			for (int num12 = num9; num12 < num10; num12++)
 			{
-				if (ctx.Rand.Next(maxValue) == 0)
+				if (genRand.Next(maxValue) == 0)
 				{
 					for (int num13 = 0; (double)num13 < num11; num13++)
 					{
 						Tile tile = Main.tile[num12, num13];
-						if (tile.HasTile && (tile.TileType == 53 || tile.TileType == 112 || tile.TileType == 234))
+						if (tile.HasTile && (tile.TileType == TileID.Sand || tile.TileType == TileID.Ebonsand || tile.TileType == TileID.Crimsand))
 						{
 							Tile tile2 = Main.tile[num12, num13 - 1];
-							if (!tile2.HasTile && tile2.WallType == 0)
+							if (!tile2.HasTile && tile2.WallType == WallID.None)
 							{
 								if (flag)
 								{
-									if (GenVars.remixWorldGen)
+									if (remixWorldGen)
 									{
 										if ((double)num13 > Main.worldSurface)
 										{
-											if (WorldGen.SolidTile(num12, num13) && Main.tile[num12, num13 + 1].TileType == 53 && Main.tile[num12, num13 + 2].TileType == 53)
+											if (WorldGen.SolidTile(num12, num13) && Main.tile[num12, num13 + 1].TileType == TileID.Sand && Main.tile[num12, num13 + 2].TileType == TileID.Sand)
 											{
 												int maxValue2 = 3;
 												WorldGen.GrowPalmTree(num12, num13);
-												if (!Main.tile[num12, num13 - 1].HasTile && ctx.Rand.Next(maxValue2) == 0)
+												if (!Main.tile[num12, num13 - 1].HasTile && genRand.Next(maxValue2) == 0)
 												{
 													WorldGen.PlantCactus(num12, num13);
 												}
@@ -8256,7 +8257,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 											if (num14 / 255 > WorldGen.cactusWaterLimit)
 											{
 												int maxValue3 = 4;
-												if (ctx.Rand.Next(maxValue3) == 0)
+												if (genRand.Next(maxValue3) == 0)
 												{
 													WorldGen.GrowPalmTree(num12, num13);
 												}
@@ -8280,7 +8281,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 										if (num17 / 255 > WorldGen.cactusWaterLimit)
 										{
 											int maxValue4 = 4;
-											if (ctx.Rand.Next(maxValue4) == 0)
+											if (genRand.Next(maxValue4) == 0)
 											{
 												WorldGen.GrowPalmTree(num12, num13);
 											}
@@ -8295,19 +8296,19 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 								{
 									if (Main.tile[num12, num13 - 2].LiquidAmount == byte.MaxValue && Main.tile[num12, num13 - 3].LiquidAmount == byte.MaxValue && Main.tile[num12, num13 - 4].LiquidAmount == byte.MaxValue)
 									{
-										if (ctx.Rand.Next(2) == 0)
+										if (genRand.Next(2) == 0)
 										{
 											WorldGen.PlaceTile(num12, num13 - 1, 81, mute: true);
 										}
 										else
 										{
-											WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, TerrariaAccess.RollRandomSeaShellStyle());
+											WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGen.RollRandomSeaShellStyle());
 										}
 										break;
 									}
 									if (Main.tile[num12, num13 - 2].LiquidAmount == 0 && (double)num13 < Main.worldSurface)
 									{
-										WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, TerrariaAccess.RollRandomSeaShellStyle());
+										WorldGen.PlaceTile(num12, num13 - 1, 324, mute: true, forced: false, -1, WorldGen.RollRandomSeaShellStyle());
 										break;
 									}
 								}
@@ -8319,15 +8320,15 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					for (int num20 = 0; (double)num20 < num11; num20++)
 					{
-						if (TerrariaAccess.PlantSeaOat(num12, num20))
+						if (WorldGen.PlantSeaOat(num12, num20))
 						{
-							if (ctx.Rand.Next(2) == 0)
+							if (genRand.Next(2) == 0)
 							{
-								TerrariaAccess.GrowSeaOat(num12, num20);
+								WorldGen.GrowSeaOat(num12, num20);
 							}
-							if (ctx.Rand.Next(2) == 0)
+							if (genRand.Next(2) == 0)
 							{
-								TerrariaAccess.GrowSeaOat(num12, num20);
+								WorldGen.GrowSeaOat(num12, num20);
 							}
 						}
 						WorldGen.PlaceOasisPlant(num12, num20, 530);
@@ -9049,10 +9050,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 							}
 						}
 					}
-					if ((!Main.tile[i, j].HasTile || Main.tile[i, j].TileType == TileID.JunglePlants || Main.tile[i, j].TileType == TileID.JunglePlants2) && TerrariaAccess.PlaceBamboo(i, j))
+					if ((!Main.tile[i, j].HasTile || Main.tile[i, j].TileType == TileID.JunglePlants || Main.tile[i, j].TileType == TileID.JunglePlants2) && WorldGen.PlaceBamboo(i, j))
 					{
 						int num3 = genRand.Next(10, 20);
-						for (int l = 0; l < num3 && TerrariaAccess.PlaceBamboo(i, j - l); l++)
+						for (int l = 0; l < num3 && WorldGen.PlaceBamboo(i, j - l); l++)
 						{
 						}
 					}
@@ -9695,15 +9696,15 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		if (noTrapsWorldGen)
 		{
-			TerrariaAccess.FinishNoTraps();
+			WorldGen.FinishNoTraps();
 		}
 		if (Main.tenthAnniversaryWorld)
 		{
-			TerrariaAccess.FinishTenthAnniversaryWorld();
+			WorldGen.FinishTenthAnniversaryWorld();
 		}
 		if (drunkWorldGen)
 		{
-			TerrariaAccess.FinishDrunkGen();
+			WorldGen.FinishDrunkGen();
 		}
 		if (notTheBees)
 		{
@@ -9712,13 +9713,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		if (getGoodWorldGen)
 		{
-			TerrariaAccess.FinishGetGoodWorld();
+			WorldGen.FinishGetGoodWorld();
 		}
 		if (remixWorldGen)
 		{
-			TerrariaAccess.FinishRemixWorld();
+			WorldGen.FinishRemixWorld();
 		}
-		TerrariaAccess.ShimmerCleanUp();
+		WorldGen.ShimmerCleanUp();
 		notTheBees = false;
 		getGoodWorldGen = false;
 		noTileActions = false;
@@ -9727,7 +9728,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		Main.tileSolid[484] = true;
 		gen = false;
 		Main.AnglerQuestSwap();
-		TerrariaAccess.SkipFramingDuringGen = false;
+		WorldGen.skipFramingDuringGen = false;
 	}
 
 

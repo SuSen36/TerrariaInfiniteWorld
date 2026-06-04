@@ -1,3 +1,4 @@
+using TerrariaInfiniteWorld.Core.Generation;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -27,26 +28,6 @@ public sealed class ChunkGenContext
 	/// <summary>当前 chunk 左上角的全局 Y 坐标。</summary>
 	public int ChunkStartY { get; }
 
-	// --- 世界参数 ---
-
-	/// <summary>世界种子。</summary>
-	public int Seed => _generator._seed;
-
-	/// <summary>世界最大 Y 图格数（近似值）。</summary>
-	public int MaxTilesY => _generator._maxTilesY;
-
-	/// <summary>基础地表高度。</summary>
-	public double WorldSurfaceBase => _generator._worldSurfaceBase;
-
-	/// <summary>基础岩石层高度。</summary>
-	public double RockLayerBase => _generator._rockLayerBase;
-
-	/// <summary>水线 Y 坐标。</summary>
-	public int WaterLine => _generator._waterLine;
-
-	/// <summary>岩浆线 Y 坐标。</summary>
-	public int LavaLine => _generator._lavaLine;
-
 	internal ChunkGenContext(DeterministicTerrainGenerator generator, ChunkData chunk,
 		ChunkCoord coord, ChunkGeometry geometry)
 	{
@@ -57,24 +38,7 @@ public sealed class ChunkGenContext
 		ChunkStartX = geometry.GetChunkStartX(coord);
 		ChunkStartY = geometry.GetChunkStartY(coord);
 	}
-
-	// --- 地形查询 ---
-
-	/// <summary>获取指定全局 X 坐标的地表高度。</summary>
-	public double GetWorldSurface(long globalX) => _generator.GetWorldSurface(globalX);
-
-	/// <summary>获取指定全局 X 坐标的岩石层高度。</summary>
-	public double GetRockLayer(long globalX) => _generator.GetRockLayer(globalX);
-
-	/// <summary>获取指定全局 X 坐标的群系类型。</summary>
-	public BiomeType GetBiome(long globalX) => _generator.GetBiome(globalX);
-
-	/// <summary>获取群系过渡因子（0=边缘，1=核心）。</summary>
-	public double GetBiomeTransitionFactor(long globalX) => _generator.GetBiomeTransitionFactor(globalX);
-
-	/// <summary>获取地狱层地表高度。</summary>
-	public double GetHellSurface(long globalX) => _generator.GetHellSurface(globalX);
-
+	
 	// --- 确定性哈希工具 ---
 
 	/// <summary>确定性哈希，返回 [0, int.MaxValue) 范围的值。</summary>

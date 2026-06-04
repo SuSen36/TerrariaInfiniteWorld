@@ -20,7 +20,15 @@
 	<PropertyGroup>
 		<Nullable>annotations</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<PublicizeAll>true</PublicizeAll>
+		<PublicizerLogFilePath>$(MSBuildProjectDirectory)\publicizer.log</PublicizerLogFilePath>
 	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="Krafs.Publicizer" Version="2.2.1">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+	</ItemGroup>
 	<ItemGroup>
 	  <Compile Remove="Systems\RedirectedWorldgenCompatibilityHooks.cs" />
 	  <Compile Remove="Systems\RedirectedWorldgenChunkGenerator.cs" />
