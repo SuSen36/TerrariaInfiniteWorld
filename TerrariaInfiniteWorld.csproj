@@ -22,6 +22,9 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<PublicizeAll>true</PublicizeAll>
 		<PublicizerLogFilePath>$(MSBuildProjectDirectory)\publicizer.log</PublicizerLogFilePath>
+		<!-- Skip tModLoader in-game compiler (uses Roslyn without Publicizer).
+		     We rely on MSBuild + Publicizer for compilation, then noCompile=true in build.txt loads the precompiled DLL. -->
+		<BuildMod>false</BuildMod>
 	</PropertyGroup>
 	<ItemGroup>
 		<PackageReference Include="Krafs.Publicizer" Version="2.2.1">
@@ -35,5 +38,15 @@
 	  <Compile Remove="Core\Worldgen\RedirectedWorldgenCompatibilityContext.cs" />
 	  <Compile Remove="Core\Worldgen\GenVarProjectionScope.cs" />
 	</ItemGroup>
+	<ItemGroup>
+	  <None Include=".trae\rules\AI_CONSTRAINTS.md" />
+	</ItemGroup>
+
+	<!-- PostBuild: copy DLL to mod root for tModLoader noCompile loading -->
+	<Target Name="CopyDllToModRoot" AfterTargets="Build">
+		<Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildProjectDirectory)" SkipUnchangedFiles="true" />
+		<Copy SourceFiles="$(TargetPath.Replace('.dll', '.pdb'))" DestinationFolder="$(MSBuildProjectDirectory)" SkipUnchangedFiles="true" Condition="Exists('$(TargetPath.Replace(&quot;.dll&quot;, &quot;.pdb&quot;))')" />
+		<Message Importance="high" Text="Copied $(TargetFileName) to mod root for noCompile loading" />
+	</Target>
 
 </Project>
