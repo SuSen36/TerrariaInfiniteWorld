@@ -64,6 +64,24 @@ public sealed class ChunkGenContext
 	public int SampleGeometricSum(long globalX, int salt, int probability, int min, int max)
 		=> _generator.SampleGeometricSum(globalX, salt, probability, min, max);
 
+	// --- 世界坐标 ↔ chunk 局部坐标转换 ---
+
+	/// <summary>
+	/// 将全局 X 坐标转换为当前 chunk 的局部 X 坐标。
+	/// 如果 worldX 不在当前 chunk 范围内，返回 -1。
+	/// </summary>
+	public int WorldToLocalX(long worldX)
+	{
+		if (worldX < ChunkStartX || worldX >= ChunkStartX + Geometry.Width) return -1;
+		return (int)(worldX - ChunkStartX);
+	}
+
+	/// <summary>
+	/// 将全局 X 坐标转换为当前 chunk 的局部 X 坐标，不做范围检查。
+	/// 用于已知 worldX 在范围内的快速路径。
+	/// </summary>
+	public int WorldToLocalXUnchecked(long worldX) => (int)(worldX - ChunkStartX);
+
 	// --- TileRunner ---
 
 	/// <summary>
