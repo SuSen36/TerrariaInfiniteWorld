@@ -131,7 +131,7 @@ public sealed class InfiniteWorldPylonUI : ModSystem
 		Vector2 titlePos = new(panelX + PanelWidth / 2f - titleSize.X / 2f, panelY + PanelPadding + 2);
 		ChatManager.DrawColorCodedString(spriteBatch, FontAssets.DeathText.Value, title, titlePos, Color.White, 0f, Vector2.Zero, new Vector2(0.5f));
 
-		Texture2D pylonTexture = TextureAssets.Extra[182].Value;
+		Texture2D pylonTexture = TextureAssets.Extra[ExtrasID.PylonMapIcons].Value;
 		int frameWidth = pylonTexture.Width / 9;
 		int entryY = panelY + PanelPadding + HeaderHeight;
 
