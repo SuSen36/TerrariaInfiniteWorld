@@ -23,8 +23,6 @@
 		<PublicizeAll>true</PublicizeAll>
 		<PublicizerLogFilePath>$(MSBuildProjectDirectory)\publicizer.log</PublicizerLogFilePath>
 		
-		<PlatformTarget>AnyCPU</PlatformTarget>
-		
 		<BuildMod>false</BuildMod>
 	</PropertyGroup>
 

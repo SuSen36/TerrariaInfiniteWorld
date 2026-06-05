@@ -47,6 +47,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
+
 	private bool _boundaryCoverageCached;
 	private long _boundaryCoverageOriginX;
 	private int _boundaryCoverageWidth;
@@ -258,52 +259,39 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		// Insert the deterministic terrain fill pass before all kept passes,
-		// so the initial window has ground tiles when "Spawn Point" runs.
-		tasks.Insert(0, new PassLegacy(
-			"InfiniteWorld Initial Terrain",
-			(GenerationProgress progress, GameConfiguration passConfig) =>
-			{
-				progress.Message = Lang.gen[0].Value;
-				FillInitialWindowTerrain(progress);
-			},
-			0.8));
+		tasks.Insert(0, new PassLegacy("InfiniteWorld Initial Terrain", FillInitialWindowTerrain, 1.0));
 	}
 
-	private void FillInitialWindowTerrain(GenerationProgress progress)
+	private void FillInitialWindowTerrain(GenerationProgress progress, GameConfiguration _)
 	{
-		// TerrainPass is removed from the task list, so Main.worldSurface and
-		// Main.rockLayer are still 0. Set them to reasonable defaults based on
-		// world size (matching the vanilla TerrainPass calculation).
+		progress.Message = Lang.gen[0].Value;
+
 		if (Main.worldSurface <= 0)
-		{
 			Main.worldSurface = (int)(Main.maxTilesY * 0.3);
-		}
-
 		if (Main.rockLayer <= 0)
-		{
 			Main.rockLayer = (int)(Main.worldSurface + Main.maxTilesY * 0.2);
-		}
 
-		// Ensure the runtime is set up so we have a window and generator.
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		_generator ??= CreateChunkGenerator();
+		if (_generator is DeterministicTerrainGenerator detGen)
+			detGen.Progress = progress;
 
-		// Generate terrain for all chunks covering the initial window.
 		List<ChunkCoord> coords = EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height).ToList();
-		for (int i = 0; i < coords.Count; i++)
+		int total = coords.Count;
+
+		for (int i = 0; i < total; i++)
 		{
 			ChunkData chunk = _generator.Generate(coords[i], _geometry);
+			chunk.Dirty = true;
 			ApplyChunk(chunk);
 			_generatedChunks.Add(coords[i]);
-			progress.Set((double)i / coords.Count * 0.7);
+			progress.Set((double)i / total * 0.7);
 		}
 
-		// Frame tiles so the spawn point search can detect solid ground.
-		for (int i = 0; i < coords.Count; i++)
+		for (int i = 0; i < total; i++)
 		{
 			FrameChunk(coords[i]);
-			progress.Set(0.7 + (double)i / coords.Count * 0.3);
+			progress.Set(0.7 + (double)i / total * 0.3);
 		}
 	}
 
@@ -399,7 +387,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_boundaries.RestoreFinite();
 		CompletePendingLoadedWorldChunking();
-		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
+		VanillaChunkDataAdapter.RemoveUnsafeLiquidUpdates();
 	}
 
 	public override void PostUpdateWorld()
@@ -652,7 +640,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long oldOriginX = _window.OriginX;
 		long newOriginX = globalTileX - _window.Width / 2L;
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaChunkDataAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		_window.MoveOrigin(newOriginX);
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
@@ -2131,7 +2119,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaChunkDataAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		int shiftTiles = GetRecenterShiftTiles();
 		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
@@ -2162,7 +2150,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long oldOriginX = _window.OriginX;
 		long newOriginX = globalTileX - _window.Width / 2L;
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaChunkDataAdapter.CaptureActiveNpcKeys(_window);
 		FlushActiveWindow();
 		_window.MoveOrigin(newOriginX);
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
@@ -2374,7 +2362,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		chunk.Dirty = true;
 		ActiveWindow captureWindow = captureRange.HasValue ? new ActiveWindow(windowOriginX, _window!.Width, _window.Height) : _window!;
-		VanillaPersistenceAdapter.Capture(chunk, _geometry, captureWindow);
+		VanillaChunkDataAdapter.Capture(chunk, _geometry, captureWindow);
 		return chunk;
 	}
 
@@ -2439,7 +2427,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
-		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
+		VanillaChunkDataAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
 		for (int x = 0; x < chunk.Width; x++)
 		{
 			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
@@ -2456,7 +2444,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
+		VanillaChunkDataAdapter.Restore(chunk, _window!, carriedNpcs);
 	}
 
 	private void FrameChunk(ChunkCoord coord)

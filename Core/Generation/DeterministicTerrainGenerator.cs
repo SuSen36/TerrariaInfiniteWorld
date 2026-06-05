@@ -263,6 +263,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 	private bool _globalInitialized;
 
+	/// <summary>设置后，Generate() 会在每个 pass 执行前更新 Message 显示当前 pass 名称。</summary>
+	internal GenerationProgress? Progress { get; set; }
+
 	public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
 	{
 		ChunkData chunk = new(coord, geometry.Width, geometry.Height)
@@ -283,6 +286,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		// 已在 ModifyChunkGenTasks 中 RemoveAll(!Enabled)，此处无需再检查。
 		foreach (ChunkGenPass pass in _passes)
 		{
+			if (Progress != null)
+				Progress.Message = pass.Name;
 			pass.Apply(context);
 		}
 
@@ -2101,7 +2106,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				WorldGenHelper.TileRunner(ctx, ctx.HashRange(globalM, 4566, 0, Main.maxTilesX), hellHouseY + ctx.HashRange(globalM, 4567, 20, 50), ctx.HashRange(globalM, 4568, 15, 20), 1000, 57, addTile: true, 0.0, ctx.HashRange(globalM, 4569, 1, 3), noYChange: true);
 			}
 		}
-		Liquid.QuickWater(-2);
+		WorldGenHelper.QuickWater(ctx, -2);
 		for (int n = 0; n < ctx.Geometry.Width; n++)
 		{
 			long globalN = ctx.ChunkStartX + n;
@@ -2184,7 +2189,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int corridorCeiling = Main.maxTilesY - 135;
 			int corridorFloor = Main.maxTilesY - 160;
 			bool reachedCeiling = false;
-			Liquid.QuickWater(-2);
+			WorldGenHelper.QuickWater(ctx, -2);
 			for (; corridorY < Main.maxTilesY - 1 || corridorX < corridorRight; corridorX++)
 			{
 				if (!reachedCeiling)
@@ -2242,7 +2247,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					t6.TileType = TileID.Ash;
 				}
 			}
-			Liquid.QuickWater(-2);
+			WorldGenHelper.QuickWater(ctx, -2);
 			for (int grassX = corridorLeft; grassX < corridorRight + 15; grassX++)
 			{
 				for (int grassY = Main.maxTilesY - 300; grassY < corridorCeiling + 20; grassY++)
@@ -3880,8 +3885,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					int checkRadius = 10;
 					bool flag2 = false;
+					// BUG: 反编译器错误，原版 IL 中比较的是 x + checkRadius，反编译输出为 i + checkRadius 导致无限循环
+					// TODO: 修复为 i <= x + checkRadius
 					for (int i = x - checkRadius; i <= i + checkRadius; i++)
 					{
+						// BUG: 反编译器错误，原版 IL 中上界是 templeY + checkRadius，反编译输出为 checkRadius 导致 Y 范围错误
+						// TODO: 修复为 j < templeY + checkRadius
 						for (int j = templeY - checkRadius; j < checkRadius; j++)
 						{
 							if (Main.tile[i, j].TileType == TileID.LivingWood || Main.tileDungeon[Main.tile[i, j].TileType])
@@ -4140,7 +4149,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			WorldGenHelper.NotTheBees(ctx);
 		}
 		Liquid.worldGenTilesIgnoreWater(ignoreSolids: true);
-		Liquid.QuickWater(3);
+		WorldGenHelper.QuickWater(ctx, 3);
 		WaterCheck();
 		int settlePass = 0;
 		Liquid.quickSettle = true;
@@ -6076,7 +6085,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					_ = Main.maxTilesY;
 					int desertBottom = Main.maxTilesY - 135;
 					_ = Main.maxTilesY;
-					Liquid.QuickWater(-2);
+					WorldGenHelper.QuickWater(ctx, -2);
 					for (int x6 = 0; x6 < ctx.Geometry.Width; x6++)
 					{
 						long globalX6 = ctx.ChunkStartX + x6;
@@ -8193,7 +8202,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			WorldGenHelper.NotTheBees(ctx);
 		}
 		Liquid.worldGenTilesIgnoreWater(ignoreSolids: true);
-		Liquid.QuickWater(3);
+		WorldGenHelper.QuickWater(ctx, 3);
 		WaterCheck();
 		int num = 0;
 		Liquid.quickSettle = true;
@@ -9127,6 +9136,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				{
 					int x = ctx.HashRange(j * 10150 + k, 5436, 200, Main.maxTilesX - 200);
 					int y = ctx.HashRange(j * 10150 + k, 5437, GenVars.lavaLine - 100, Main.maxTilesY - 210);
+					//TODO:placeLavaTrap是原版方法
 					if (placeLavaTrap(x, y))
 					{
 						break;

@@ -777,4 +777,198 @@ public static class WorldGenHelper
 		if (value) tile.LiquidType = liquidId;
 		else if (tile.LiquidType == liquidId) tile.LiquidType = LiquidID.Water;
 	}
+
+	// ============================================================
+	// Chunk-scoped QuickWater (replaces Liquid.QuickWater for infinite worlds)
+	// ============================================================
+
+	/// <summary>
+	/// Chunk-scoped equivalent of <c>Liquid.QuickWater</c>.
+	/// Only scans and settles liquids within the current chunk's X range instead of the entire world width.
+	/// The algorithm is otherwise identical to vanilla.
+	/// </summary>
+	public static void QuickWater(ChunkGenContext ctx, int verbose = 0, int minY = -1, int maxY = -1)
+	{
+		if (gen)
+		{
+			ShimmerRemoveWater();
+			if (noTrapsWorldGen)
+			{
+				Main.tileSolid[138] = false;
+			}
+		}
+		Main.tileSolid[379] = true;
+		Liquid.tilesIgnoreWater(ignoreSolids: true);
+		if (minY == -1)
+		{
+			minY = 3;
+		}
+		if (maxY == -1)
+		{
+			maxY = Main.maxTilesY - 3;
+		}
+		int startX = Math.Max(4, (int)ctx.ChunkStartX);
+		int endX = Math.Min(Main.maxTilesX - 4, (int)(ctx.ChunkStartX + ctx.Geometry.Width));
+		for (int num = maxY; num >= minY; num--)
+		{
+			for (int i = startX; i < endX; i++)
+			{
+				if (Main.tile[i, num].LiquidAmount != 0)
+				{
+					SettleWaterAtChunk(ctx, i, num, startX, endX);
+				}
+			}
+		}
+		Liquid.tilesIgnoreWater(ignoreSolids: false);
+		if (gen)
+		{
+			ShimmerRemoveWater();
+			if (noTrapsWorldGen)
+			{
+				Main.tileSolid[138] = true;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Chunk-scoped equivalent of <c>Liquid.SettleWaterAt</c>.
+	/// Identical to vanilla except horizontal spread is clamped to [startX, endX).
+	/// </summary>
+	private static void SettleWaterAtChunk(ChunkGenContext ctx, int originX, int originY, int startX, int endX)
+	{
+		Tile tile = Main.tile[originX, originY];
+		Liquid.tilesIgnoreWater(ignoreSolids: true);
+		if (tile.LiquidAmount == 0)
+		{
+			return;
+		}
+		int num = originX;
+		int num2 = originY;
+		bool tileAtXYHasLava = tile.lava();
+		bool flag = tile.honey();
+		bool flag2 = tile.shimmer();
+		int num3 = tile.LiquidAmount;
+		byte b = tile.liquidType();
+		tile.LiquidAmount = 0;
+		bool flag3 = true;
+		while (true)
+		{
+			Tile tile2 = Main.tile[num, num2 + 1];
+			bool flag4 = false;
+			while (num2 < Main.maxTilesY - 5 && tile2.LiquidAmount == 0 && (!tile2.nactive() || !Main.tileSolid[tile2.type] || Main.tileSolidTop[tile2.type]))
+			{
+				num2++;
+				flag4 = true;
+				flag3 = false;
+				tile2 = Main.tile[num, num2 + 1];
+			}
+			if (gen && flag4 && !flag && !flag2)
+			{
+				if (remixWorldGen)
+				{
+					b = ((num2 > GenVars.lavaLine && ((double)num2 < Main.rockLayer - 80.0 || num2 > Main.maxTilesY - 350) && !oceanDepths(num, num2)) ? ((byte)1) : ((byte)0));
+				}
+				else if (num2 > GenVars.waterLine)
+				{
+					b = 1;
+				}
+			}
+			int num4 = -1;
+			int num5 = 0;
+			int num6 = -1;
+			int num7 = 0;
+			bool flag5 = false;
+			bool flag6 = false;
+			bool flag7 = false;
+			while (true)
+			{
+				int probeX = num + num5 * num4;
+				if (Main.tile[probeX, num2].LiquidAmount == 0)
+				{
+					num6 = num4;
+					num7 = num5;
+				}
+				if (num4 == -1 && probeX < startX)
+				{
+					flag6 = true;
+				}
+				else if (num4 == 1 && probeX >= endX)
+				{
+					flag5 = true;
+				}
+				tile2 = Main.tile[probeX, num2 + 1];
+				if (tile2.LiquidAmount != 0 && tile2.LiquidAmount != byte.MaxValue && tile2.liquidType() == b)
+				{
+					int num8 = 255 - tile2.LiquidAmount;
+					if (num8 > num3)
+					{
+						num8 = num3;
+					}
+					tile2.LiquidAmount += (byte)num8;
+					num3 -= num8;
+					if (num3 == 0)
+					{
+						break;
+					}
+				}
+				if (num2 < Main.maxTilesY - 5 && tile2.LiquidAmount == 0 && (!tile2.nactive() || !Main.tileSolid[tile2.type] || Main.tileSolidTop[tile2.type]))
+				{
+					flag7 = true;
+					break;
+				}
+				Tile tile3 = Main.tile[num + (num5 + 1) * num4, num2];
+				if ((tile3.LiquidAmount != 0 && (!flag3 || num4 != 1)) || (tile3.nactive() && Main.tileSolid[tile3.type] && !Main.tileSolidTop[tile3.type]))
+				{
+					if (num4 == 1)
+					{
+						flag5 = true;
+					}
+					else
+					{
+						flag6 = true;
+					}
+				}
+				if (flag6 && flag5)
+				{
+					break;
+				}
+				if (flag5)
+				{
+					num4 = -1;
+					num5++;
+				}
+				else if (flag6)
+				{
+					if (num4 == 1)
+					{
+						num5++;
+					}
+					num4 = 1;
+				}
+				else
+				{
+					if (num4 == 1)
+					{
+						num5++;
+					}
+					num4 = -num4;
+				}
+			}
+			num += num7 * num6;
+			if (num3 == 0 || !flag7)
+			{
+				break;
+			}
+			num2++;
+		}
+		Main.tile[num, num2].LiquidAmount = (byte)num3;
+		Main.tile[num, num2].liquidType(b);
+		if (Main.tile[num, num2].LiquidAmount > 0)
+		{
+			Liquid.AttemptToMoveLava(num, num2, tileAtXYHasLava);
+			Liquid.AttemptToMoveHoney(num, num2, flag);
+			Liquid.AttemptToMoveShimmer(num, num2, flag2);
+		}
+		Liquid.tilesIgnoreWater(ignoreSolids: false);
+	}
 }

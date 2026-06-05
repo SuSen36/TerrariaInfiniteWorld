@@ -8,8 +8,7 @@ namespace TerrariaInfiniteWorld.Systems;
 
 /// <summary>
 /// 肉山（Wall of Flesh）全局 NPC 钩子。
-/// 在无限世界中限制肉山移动距离，防止其超出可加载范围。
-/// 超过 <see cref="MaxMovementTiles"/> 图格后强制击杀。
+/// 在无限世界中限制肉山移动距离，超过 <see cref="MaxMovementTiles"/> 图格后强制击杀。
 /// </summary>
 public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 {

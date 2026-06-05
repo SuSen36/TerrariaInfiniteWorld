@@ -25,7 +25,7 @@ internal readonly record struct NpcPersistenceKey(string Mod, string Name, int N
 /// Main.sign、TileEntity 等）和 chunk 持久化列表之间进行双向同步。
 /// </summary>
 // TODO: Capture/Restore 方法众多，可通过泛型或委托模式减少重复代码
-internal static class VanillaPersistenceAdapter
+internal static class VanillaChunkDataAdapter
 {
 	private const int LiquidUpdatePadding = 5;
 	private static readonly Dictionary<GlobalTilePosition, StoredUnloadedBlockData> UnloadedModBlockData = new();
