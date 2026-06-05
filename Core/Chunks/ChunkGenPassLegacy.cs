@@ -18,8 +18,8 @@ public sealed class ChunkGenPassLegacy : ChunkGenPass
 		_method = method;
 	}
 
-	public ChunkGenPassLegacy(string name, double weight, Action<ChunkGenContext> method)
-		: base(name, weight)
+	public ChunkGenPassLegacy(string name, double weight, Action<ChunkGenContext> method, bool isWorldScope = false)
+		: base(name, weight, isWorldScope)
 	{
 		_method = method;
 	}

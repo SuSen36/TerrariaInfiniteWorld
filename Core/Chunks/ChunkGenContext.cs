@@ -67,6 +67,19 @@ public sealed class ChunkGenContext
 	public int SampleGeometricSum(long globalX, int salt, int probability, int min, int max)
 		=> _generator.SampleGeometricSum(globalX, salt, probability, min, max);
 
+	// --- 地形查询 ---
+
+	/// <summary>
+	/// 确定性计算指定全局 X 坐标的地表高度（worldSurface）。
+	/// 使用分段边界缓存，查询复杂度 O(segment 长度)。
+	/// </summary>
+	public double GetWorldSurface(long globalX) => _generator.GetWorldSurface(globalX);
+
+	/// <summary>
+	/// 确定性计算指定全局 X 坐标的岩石层高度（rockLayer）。
+	/// </summary>
+	public double GetRockLayer(long globalX) => _generator.GetRockLayer(globalX);
+
 	// --- 世界坐标 ↔ chunk 局部坐标转换 ---
 
 	/// <summary>

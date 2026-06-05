@@ -100,6 +100,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	// 跟踪已缓存的最大正/负段索引，避免每次线性扫描整个字典。
 	private readonly Dictionary<long, long> _segmentStartCache = new();
 	private readonly Dictionary<long, long> _biomeRegionStartCache = new();
+	private readonly Dictionary<long, BiomeType> _biomeRegionTypeCache = new();
 	private long _maxCachedSegmentIdx = -1;   // 已缓存的最大正段索引
 	private long _minCachedSegmentIdx = 1;    // 已缓存的最小负段索引
 	
@@ -145,7 +146,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		// --- 对齐原版 WorldGen.AddGenPasses 注册顺序 ---
 		AddChunkGenPass("Reset", 0.9667, PassReset);
 		AddChunkGenPass("Terrain", 507.352, PassTerrain);
-		AddChunkGenPass("Dunes", 239.7913, PassDunes);
+		AddChunkGenPass("Dunes", 239.7913, PassDunes, isWorldScope: true);
 		AddChunkGenPass("Ocean Sand", 10.4129, PassOceanSand);
 		AddChunkGenPass("Surface Caves", 42.3857, PassSurfaceCaves);
 		AddChunkGenPass("Wavy Caves", 4.3622, PassWavyCaves);
@@ -164,8 +165,8 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		AddChunkGenPass("Webs", 50.6646, PassWebs);
 		AddChunkGenPass("Underworld", 8936.494, PassUnderworld);
 		AddChunkGenPass("Corruption", 1094.237, PassCorruption);
-		AddChunkGenPass("Lakes", 12.1766, PassLakes);
-		AddChunkGenPass("Dungeon", 477.1963, PassDungeon);
+		AddChunkGenPass("Lakes", 12.1766, PassLakes, isWorldScope: true);
+		AddChunkGenPass("Dungeon", 477.1963, PassDungeon, isWorldScope: true);
 		AddChunkGenPass("Slush", 55.1857, PassSlush);
 		AddChunkGenPass("Mountain Caves", 11.4819, PassMountainCaves);
 		AddChunkGenPass("Beaches", 7.8287, PassBeaches);
@@ -174,13 +175,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		AddChunkGenPass("Create Ocean Caves", 1f, PassCreateOceanCaves);
 		AddChunkGenPass("Shimmer", 1f, PassShimmer);
 		AddChunkGenPass("Clean Up Dirt", 697.0276, PassCleanUpDirt);
-		AddChunkGenPass("Pyramids", 6.6884f, PassPyramids);
+		AddChunkGenPass("Pyramids", 6.6884f, PassPyramids, isWorldScope: true);
 		AddChunkGenPass("Dirt Rock Wall Runner", 24.7648f, PassDirtRockWallRunner);
 		AddChunkGenPass("Living Trees", 4.937f, PassLivingTrees);
 		AddChunkGenPass("Wood Tree Walls", 76.8709f, PassWoodTreeWalls);
 		AddChunkGenPass("Altars", 72.6607f, PassAltars);
 		AddChunkGenPass("Wet Jungle", 23.492f, PassWetJungle);
-		AddChunkGenPass("Jungle Temple", 595.8422f, PassJungleTemple);
+		AddChunkGenPass("Jungle Temple", 595.8422f, PassJungleTemple, isWorldScope: true);
 		AddChunkGenPass("Hives", 371.392f, PassHives);
 		AddChunkGenPass("Jungle Chests", 0.5896f, PassJungleChests);
 		AddChunkGenPass("Settle Liquids", 9398.525f, PassSettleLiquids);
@@ -200,10 +201,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		AddChunkGenPass("Spider Caves", 475.4143f, PassSpiderCaves);
 		AddChunkGenPass("Gem Caves", 36.0143f, PassGemCaves);
 		AddChunkGenPass("Moss", 655.8314, PassMoss);
-		AddChunkGenPass("Temple", 5.6917f, PassTemple);
+		AddChunkGenPass("Temple", 5.6917f, PassTemple, isWorldScope: true);
 		AddChunkGenPass("Cave Walls", 1f, PassCaveWalls);
 		AddChunkGenPass("Jungle Trees", 817.2459, PassJungleTrees);
-		AddChunkGenPass("Floating Island Houses", 1.5022f, PassFloatingIslandHouses);
+		AddChunkGenPass("Floating Island Houses", 1.5022f, PassFloatingIslandHouses, isWorldScope: true);
 		AddChunkGenPass("Quick Cleanup", 1374.467f, PassQuickCleanup);
 		AddChunkGenPass("Pots", 1638.6091, PassPots);
 		AddChunkGenPass("Hellforge", 2.8645f, PassHellforge);
@@ -243,9 +244,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	}
 
 	/// <summary>参考 <c>WorldGen.AddGenerationPass</c>，注册到字典。</summary>
-	private void AddChunkGenPass(string name, double weight, Action<ChunkGenContext> method)
+	private void AddChunkGenPass(string name, double weight, Action<ChunkGenContext> method, bool isWorldScope = false)
 	{
-		_vanillaChunkGenPasses.Add(name, new ChunkGenPassLegacy(name, weight, method));
+		_vanillaChunkGenPasses.Add(name, new ChunkGenPassLegacy(name, weight, method, isWorldScope));
 	}
 
 	/// <summary>
@@ -284,6 +285,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 		// 参考 WorldGenerator.GenerateWorld：遍历 _passes 执行 Apply。
 		// 已在 ModifyChunkGenTasks 中 RemoveAll(!Enabled)，此处无需再检查。
+		// 世界级 pass（IsWorldScope）暂仍全部执行，待 Phase 4 逐个迁移后改为过滤执行。
 		foreach (ChunkGenPass pass in _passes)
 		{
 			if (Progress != null)
@@ -544,9 +546,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	// REVIEW: ctx.Geometry.Width → Main.maxTilesX for world-scale calculations (vanilla: WorldGen.AddGenPasses "Dunes")
 	private void PassDunes(ChunkGenContext ctx)
 	{
-		// TODO: 原版使用 passConfig.Get<WorldGenRange>("Count") 按 WorldWidth 缩放，默认 Min=1, Max=2
+		// 原版使用 passConfig.Get<WorldGenRange>("Count") 按 WorldWidth 缩放，默认 Min=1, Max=2
 		int duneCount = ctx.HashRange(0, 5500, 1, 3);
-		// TODO: 原版使用 passConfig.Get<double>("ChanceOfPyramid")，默认 0.8
+		// 原版使用 passConfig.Get<double>("ChanceOfPyramid")，默认 0.8
 		double chanceOfPyramid = 0.8;
 		if (drunkWorldGen)
 		{
@@ -556,42 +558,60 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		GenVars.PyrX = new int[duneCount + 3];
 		GenVars.PyrY = new int[duneCount + 3];
 		DunesBiome dunesBiome = GenVars.configuration.CreateBiome<DunesBiome>();
+
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		for (int i = 0; i < duneCount; i++)
 		{
-			Point dunePoint = Point.Zero;
-			bool validLocation = false;
+			// 确定性预计算沙丘中心位置
+			// 原版用 RandomWorldPoint(0, 500, 0, 500) 在活跃窗口内随机取点
+			// 无限世界中用确定性哈希计算全局 X 坐标
+			int duneCenterX = ctx.HashRange(i, 5501, 50, Main.maxTilesX - 50);
+			int duneCenterY = (int)ctx.GetWorldSurface(duneCenterX);
+
+			// 避开丛林/雪地/中心区域
+			bool tooCloseToJungle = Math.Abs(duneCenterX - GenVars.jungleOriginX) < (int)(600.0 * worldScale);
+			bool tooCloseToCenter = Math.Abs(duneCenterX - Main.maxTilesX / 2) < 300;
+			bool tooCloseToSnow = duneCenterX > GenVars.snowOriginLeft - 300 && duneCenterX < GenVars.snowOriginRight + 300;
+
+			// 确定性拒绝采样：用不同 salt 生成候选位置
 			int attempts = 0;
-			while (!validLocation)
+			int salt = 5502;
+			while ((tooCloseToJungle || tooCloseToCenter || tooCloseToSnow) && attempts < Main.maxTilesX * 2)
 			{
-				dunePoint = RandomWorldPoint(0, 500, 0, 500);
-				bool tooCloseToJungle = Math.Abs(dunePoint.X - GenVars.jungleOriginX) < (int)(600.0 * worldScale);
-				bool tooCloseToCenter = Math.Abs(dunePoint.X - Main.maxTilesX / 2) < 300;
-				bool tooCloseToSnow = dunePoint.X > GenVars.snowOriginLeft - 300 && dunePoint.X < GenVars.snowOriginRight + 300;
+				duneCenterX = ctx.HashRange(i, salt++, 50, Main.maxTilesX - 50);
+				duneCenterY = (int)ctx.GetWorldSurface(duneCenterX);
+				tooCloseToJungle = Math.Abs(duneCenterX - GenVars.jungleOriginX) < (int)(600.0 * worldScale);
+				if (attempts >= Main.maxTilesX) tooCloseToJungle = false;
+				tooCloseToCenter = Math.Abs(duneCenterX - Main.maxTilesX / 2) < 300;
+				tooCloseToSnow = duneCenterX > GenVars.snowOriginLeft - 300 && duneCenterX < GenVars.snowOriginRight + 300;
+				if (attempts >= Main.maxTilesX * 2) tooCloseToSnow = false;
 				attempts++;
-				if (attempts >= Main.maxTilesX)
-				{
-					tooCloseToJungle = false;
-				}
-				if (attempts >= Main.maxTilesX * 2)
-				{
-					tooCloseToSnow = false;
-				}
-				validLocation = !(tooCloseToJungle || tooCloseToCenter || tooCloseToSnow);
 			}
+
+			// 注册世界级特征（沙丘约 100-200 格宽）
+			const int duneBoundingRadius = 200;
+			FeatureRegistry.Register(new WorldFeature("Dunes", duneCenterX, duneBoundingRadius));
+
+			// chunk 过滤：只对与当前 chunk 重叠的沙丘执行 Place
+			long featureMinX = duneCenterX - duneBoundingRadius;
+			long featureMaxX = duneCenterX + duneBoundingRadius;
+			if (featureMinX > chunkMaxX || featureMaxX < chunkMinX)
+				continue;
+
+			Point dunePoint = new(duneCenterX, duneCenterY);
 			dunesBiome.Place(dunePoint, GenVars.structures);
+
+			// 金字塔坐标
 			if (ctx.HashRange(i, 4783, 0, 1000000) / 1000000.0 <= chanceOfPyramid)
 			{
-				int pyramidX = ctx.HashRange(i, 4784, dunePoint.X - 200, dunePoint.X + 200);
-				for (int j = 0; j < Main.maxTilesY; j++)
-				{
-					if (Main.tile[pyramidX, j].HasTile)
-					{
-						GenVars.PyrX[GenVars.numPyr] = pyramidX;
-						GenVars.PyrY[GenVars.numPyr] = j + 20;
-						GenVars.numPyr++;
-						break;
-					}
-				}
+				int pyramidX = ctx.HashRange(i, 4784, duneCenterX - 200, duneCenterX + 200);
+				// 用 GetWorldSurface 替代扫描 Main.tile 查找地表 Y
+				int pyramidY = (int)ctx.GetWorldSurface(pyramidX) + 20;
+				GenVars.PyrX[GenVars.numPyr] = pyramidX;
+				GenVars.PyrY[GenVars.numPyr] = pyramidY;
+				GenVars.numPyr++;
 			}
 		}
 	}
@@ -1227,12 +1247,11 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			for (int x = 50; x < Main.maxTilesX - 50; x++)
 			{
-				long globalX = ctx.ChunkStartX + x;
-				for (int j = (int)Main.rockLayer + ctx.HashRange(globalX, 4340, -1, 2); j < Main.maxTilesY - 50; j++)
+				for (int j = (int)Main.rockLayer + ctx.HashRange(x, 4340, -1, 2); j < Main.maxTilesY - 50; j++)
 				{
 					if ((Main.tile[x, j].TileType == TileID.Sandstone || Main.tile[x, j].TileType == TileID.HardenedSand || Main.tile[x, j].TileType == TileID.Sand) && !WorldGenHelper.SolidTile(ctx, x, j - 1))
 					{
-						int sandDepth = ctx.HashRange(globalX * 10000 + j, 4341, 4, 7);
+						int sandDepth = ctx.HashRange(x * 10000 + j, 4341, 4, 7);
 						for (int k = j; k < j + sandDepth && Main.tile[x, k + 1].HasTile && (Main.tile[x, k].TileType == TileID.Sandstone || Main.tile[x, k].TileType == TileID.HardenedSand); k++)
 						{
 							Main.tile[x, k].TileType = TileID.Sand;
@@ -1250,6 +1269,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		int islandCount = (int)((double)Main.maxTilesX * 0.0008);
 		int islandPlaced = 0;
 		double totalFeatures = islandCount + GenVars.skyLakes;
+
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		for (int i = 0; (double)i < totalFeatures; i++)
 		{
 			int searchCounter = Main.maxTilesX;
@@ -1267,61 +1290,66 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 				if (validLocation)
 				{
-					validLocation = false;
-					int surfaceY = 0;
-					for (int k = 200; (double)k < Main.worldSurface; k++)
-					{
-						if (Main.tile[islandX, k].HasTile)
-						{
-							surfaceY = k;
-							validLocation = true;
-							break;
-						}
-					}
-					if (validLocation)
+					// 用 GetWorldSurface 替代扫描 Main.tile 查找地表 Y
+					int surfaceY = (int)ctx.GetWorldSurface(islandX);
+					if (surfaceY > 0)
 					{
 						int islandStyle = 0;
 						searchCounter = -1;
 						int islandAltitude = ctx.HashRange(i * 100 + islandX, 4899, 90, surfaceY - 100);
 						islandAltitude = Math.Min(islandAltitude, (int)GenVars.worldSurfaceLow - 50);
-						if (islandPlaced >= islandCount)
+
+						// 注册世界级特征（浮空岛约 80-150 格宽）
+						const int islandBoundingRadius = 150;
+						FeatureRegistry.Register(new WorldFeature("FloatingIslands", islandX, islandBoundingRadius));
+
+						// chunk 过滤：只对与当前 chunk 重叠的浮空岛执行 Place
+						long featureMinX = islandX - islandBoundingRadius;
+						long featureMaxX = islandX + islandBoundingRadius;
+						bool overlapsChunk = featureMinX <= chunkMaxX && featureMaxX >= chunkMinX;
+
+						if (overlapsChunk)
 						{
-							GenVars.skyLake[GenVars.numIslandHouses] = true;
-							CloudLake(islandX, islandAltitude);
-						}
-						else
-						{
-							GenVars.skyLake[GenVars.numIslandHouses] = false;
-							if (drunkWorldGen && !remixWorldGen)
+							if (islandPlaced >= islandCount)
 							{
-								if (ctx.HashRange(i * 100 + islandX, 4900, 0, 2) == 0)
-								{
-									islandStyle = 3;
-									SnowCloudIsland(islandX, islandAltitude);
-								}
-								else
-								{
-									islandStyle = 1;
-									DesertCloudIsland(islandX, islandAltitude);
-								}
+								GenVars.skyLake[GenVars.numIslandHouses] = true;
+								CloudLake(islandX, islandAltitude);
 							}
 							else
 							{
-								if (remixWorldGen && drunkWorldGen)
+								GenVars.skyLake[GenVars.numIslandHouses] = false;
+								if (drunkWorldGen && !remixWorldGen)
 								{
-									islandStyle = ((GenVars.crimsonLeft && islandX < Main.maxTilesX / 2) ? 5 : ((GenVars.crimsonLeft || islandX <= Main.maxTilesX / 2) ? 4 : 5));
+									if (ctx.HashRange(i * 100 + islandX, 4900, 0, 2) == 0)
+									{
+										islandStyle = 3;
+										SnowCloudIsland(islandX, islandAltitude);
+									}
+									else
+									{
+										islandStyle = 1;
+										DesertCloudIsland(islandX, islandAltitude);
+									}
 								}
-								else if (getGoodWorldGen || remixWorldGen)
+								else
 								{
-									islandStyle = ((!crimson) ? 4 : 5);
+									if (remixWorldGen && drunkWorldGen)
+									{
+										islandStyle = ((GenVars.crimsonLeft && islandX < Main.maxTilesX / 2) ? 5 : ((GenVars.crimsonLeft || islandX <= Main.maxTilesX / 2) ? 4 : 5));
+									}
+									else if (getGoodWorldGen || remixWorldGen)
+									{
+										islandStyle = ((!crimson) ? 4 : 5);
+									}
+									else if (Main.tenthAnniversaryWorld)
+									{
+										islandStyle = 6;
+									}
+									CloudIsland(islandX, islandAltitude);
 								}
-								else if (Main.tenthAnniversaryWorld)
-								{
-									islandStyle = 6;
-								}
-								CloudIsland(islandX, islandAltitude);
 							}
 						}
+
 						GenVars.floatingIslandHouseX[GenVars.numIslandHouses] = islandX;
 						GenVars.floatingIslandHouseY[GenVars.numIslandHouses] = islandAltitude;
 						GenVars.floatingIslandStyle[GenVars.numIslandHouses] = islandStyle;
@@ -2382,7 +2410,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		if (isCrimson)
 		{
-			for (int k = 0; (double)k < evilPatchCount; k++)
+			for (int k = 0; k < evilPatchCount; k++)
 			{
 				int crimSnowLeft = snowRightMost;
 				int crimSnowRight = snowLeftMost;
@@ -2482,8 +2510,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 					if (!crimPositionValid) whileAttempt++;
 				}
-				CrimStart(crimCenterX, (int)GenVars.worldSurfaceLow - 10);
-				for (int l = crimLeftBound; l < crimRightBound; l++)
+				// Skip CrimStart if crimCenterX is outside the chunk's active window.
+				// CrimStart internally calls SolidTile without bounds checking, so it
+				// can only safely run when its target X is within the active tile array.
+				if (WorldGenHelper.IsInChunkX(ctx, crimCenterX))
+				{
+					CrimStart(crimCenterX, (int)GenVars.worldSurfaceLow - 10);
+				}
+				// Restrict tile conversion loops to the chunk's X range to avoid
+				// accessing Main.tile with out-of-bounds world X coordinates.
+				int crimLoopStart = Math.Max(crimLeftBound, (int)ctx.ChunkStartX);
+				int crimLoopEnd = Math.Min(crimRightBound, (int)(ctx.ChunkStartX + ctx.Geometry.Width));
+				for (int l = crimLoopStart; l < crimLoopEnd; l++)
 				{
 					for (int m = (int)GenVars.worldSurfaceLow; (double)m < Main.worldSurface - 1.0; m++)
 					{
@@ -2502,7 +2540,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 				}
 				double crimSurfaceDepth = Main.worldSurface + 40.0;
-				for (int crimX = crimLeftBound; crimX < crimRightBound; crimX++)
+				for (int crimX = crimLoopStart; crimX < crimLoopEnd; crimX++)
 				{
 					crimSurfaceDepth += (double)ctx.HashRange(crimX, 4984, -2, 3);
 					if (crimSurfaceDepth < Main.worldSurface + 30.0)
@@ -2584,6 +2622,14 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						altarAttempt++;
 						int x = ctx.HashRange(altarIdx * 100 + altarAttempt, 4990, crimLeftBound - altarExpand, crimRightBound + altarExpand);
+						// Skip if x is outside the chunk's active window —
+						// Main.tile[x, ...] would be out of bounds.
+						if (!WorldGenHelper.IsInChunkX(ctx, x))
+						{
+							if (altarExpand > 100) altarPlaced = true;
+							else altarExpand++;
+							continue;
+						}
 						int altarY = ctx.HashRange(altarIdx * 100 + altarAttempt, 4991, (int)(Main.worldSurface - (double)(altarExpand / 2)), (int)(Main.worldSurface + 100.0 + (double)altarExpand));
 						while (WorldGenHelper.OceanDepths(ctx, x, altarY))
 						{
@@ -2597,7 +2643,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						}
 						if (!Main.tile[x, altarY].HasTile)
 						{
-							for (; !Main.tile[x, altarY].HasTile; altarY++)
+							for (; altarY < Main.maxTilesY && !Main.tile[x, altarY].HasTile; altarY++)
 							{
 							}
 							altarY--;
@@ -2632,7 +2678,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		if (!isCrimson)
 		{
-			for (int corruptIdx = 0; (double)corruptIdx < evilPatchCount; corruptIdx++)
+			for (int corruptIdx = 0; corruptIdx < evilPatchCount; corruptIdx++)
 			{
 				int corruptSnowLeft = snowRightMost;
 				int corruptSnowRight = snowLeftMost;
@@ -2717,7 +2763,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					if (!corruptPositionValid) whileAttempt2++;
 				}
 				int chasmCooldown = 0;
-				for (int chasmX = corruptLeftBound; chasmX < corruptRightBound; chasmX++)
+				// Restrict chasm and tile conversion loops to the chunk's X range.
+				int corruptLoopStart = Math.Max(corruptLeftBound, (int)ctx.ChunkStartX);
+				int corruptLoopEnd = Math.Min(corruptRightBound, (int)(ctx.ChunkStartX + ctx.Geometry.Width));
+				for (int chasmX = corruptLoopStart; chasmX < corruptLoopEnd; chasmX++)
 				{
 					if (chasmCooldown > 0)
 					{
@@ -2732,13 +2781,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 								if (chasmX == corruptCenterX)
 								{
 									chasmCooldown = 20;
-									ChasmRunner(chasmX, chasmY, ctx.HashRange(chasmX, 4999, 0, 150) + 150, makeOrb: true);
+									WorldGenHelper.ChasmRunner(ctx, chasmX, chasmY, ctx.HashRange(chasmX, 4999, 0, 150) + 150, makeOrb: true);
 								}
 								else if (ctx.HashRange(chasmX, 5000, 0, 35) == 0 && chasmCooldown == 0)
 								{
 									chasmCooldown = 30;
 									bool makeOrb = true;
-									ChasmRunner(chasmX, chasmY, ctx.HashRange(chasmX, 5001, 0, 50) + 50, makeOrb);
+									WorldGenHelper.ChasmRunner(ctx, chasmX, chasmY, ctx.HashRange(chasmX, 5001, 0, 50) + 50, makeOrb);
 								}
 								break;
 							}
@@ -2761,7 +2810,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					}
 				}
 				double corruptSurfaceDepth = Main.worldSurface + 40.0;
-				for (int corruptX = corruptLeftBound; corruptX < corruptRightBound; corruptX++)
+				for (int corruptX = corruptLoopStart; corruptX < corruptLoopEnd; corruptX++)
 				{
 					corruptSurfaceDepth += (double)ctx.HashRange(corruptX, 5005, -2, 3);
 					if (corruptSurfaceDepth < Main.worldSurface + 30.0)
@@ -2833,7 +2882,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 						}
 					}
 				}
-				for (int orbScanX = corruptLeftBound; orbScanX < corruptRightBound; orbScanX++)
+				for (int orbScanX = corruptLoopStart; orbScanX < corruptLoopEnd; orbScanX++)
 				{
 					for (int orbScanY = 0; orbScanY < Main.maxTilesY - 50; orbScanY++)
 					{
@@ -2879,6 +2928,10 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	{
 		double worldScale = (double)Main.maxTilesX / 4200.0;
 		int lakeCount = ctx.HashRange(0, 5014, (int)(worldScale * 3.0), (int)(worldScale * 6.0));
+
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		for (int i = 0; i < lakeCount; i++)
 		{
 			int searchAttempt = Main.maxTilesX / 4;
@@ -2886,7 +2939,6 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				break;
 			}
-			double value = (double)i / (double)lakeCount;
 			while (searchAttempt > 0)
 			{
 				bool lakeRejected = false;
@@ -2927,26 +2979,34 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				}
 				if (!lakeRejected)
 				{
-					int lakeY = (int)GenVars.worldSurfaceLow - 20;
-					while (!Main.tile[lakeX, lakeY].HasTile)
-					{
-						lakeY++;
-						if ((double)lakeY >= Main.worldSurface || Main.tile[lakeX, lakeY].WallType > WallID.None)
-						{
-							lakeRejected = true;
-							break;
-						}
-					}
-					if (Main.tile[lakeX, lakeY].TileType == TileID.Sand)
+					// 用 GetWorldSurface 替代扫描 Main.tile 查找地表 Y
+					int lakeY = (int)ctx.GetWorldSurface(lakeX);
+					if (lakeY <= 0 || lakeY >= Main.maxTilesY)
 					{
 						lakeRejected = true;
 					}
-					if (!lakeRejected)
+					// 原版检查：地表 Y 不能太高（有墙壁意味着在地下）
+					if (!lakeRejected && lakeY < (int)GenVars.worldSurfaceLow - 20)
 					{
+						lakeY = (int)GenVars.worldSurfaceLow - 20;
+					}
+
+					// 注册世界级特征（湖泊约 60-120 格宽）
+					const int lakeBoundingRadius = 120;
+					FeatureRegistry.Register(new WorldFeature("Lakes", lakeX, lakeBoundingRadius));
+
+					// chunk 过滤：只对与当前 chunk 重叠的湖泊执行 Place
+					long featureMinX = lakeX - lakeBoundingRadius;
+					long featureMaxX = lakeX + lakeBoundingRadius;
+					bool overlapsChunk = featureMinX <= chunkMaxX && featureMaxX >= chunkMinX;
+
+					if (!lakeRejected && overlapsChunk)
+					{
+						// 检查邪恶生物群系（仍需扫描 Main.tile，因为这是 Place 前的验证）
 						int evilCheckRadius = 50;
-						for (int m = lakeX - evilCheckRadius; m <= lakeX + evilCheckRadius; m++)
+						for (int m = Math.Max(0, lakeX - evilCheckRadius); m <= Math.Min(Main.maxTilesX - 1, lakeX + evilCheckRadius); m++)
 						{
-							for (int n = lakeY - evilCheckRadius; n <= lakeY + evilCheckRadius; n++)
+							for (int n = Math.Max(0, lakeY - evilCheckRadius); n <= Math.Min(Main.maxTilesY - 1, lakeY + evilCheckRadius); n++)
 							{
 								if (Main.tile[m, n].TileType == TileID.Crimstone || Main.tile[m, n].TileType == TileID.Ebonstone)
 								{
@@ -2965,17 +3025,20 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 								if ((double)lakeY > Main.worldSurface - 50.0)
 								{
 									lakeRejected = true;
+									break;
 								}
 							}
-							if (lakeY - lakeStartY <= 10)
+							if (!lakeRejected && lakeY - lakeStartY <= 10)
 							{
 								int surfaceCheckRadius = 60;
 								for (int surfaceCheckX = lakeX - surfaceCheckRadius; surfaceCheckX <= lakeX + surfaceCheckRadius; surfaceCheckX++)
 								{
 									int y = lakeY - 20;
-									if (Main.tile[surfaceCheckX, y].HasTile || Main.tile[surfaceCheckX, y].WallType > WallID.None)
+									if (surfaceCheckX >= 0 && surfaceCheckX < Main.maxTilesX && y >= 0 && y < Main.maxTilesY
+										&& (Main.tile[surfaceCheckX, y].HasTile || Main.tile[surfaceCheckX, y].WallType > WallID.None))
 									{
 										lakeRejected = true;
+										break;
 									}
 								}
 								if (!lakeRejected)
@@ -3033,7 +3096,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		{
 			i = (int)Main.worldSurface + 70;
 		}
-		MakeDungeon(dungeonLocation, i);
+
+		// 注册世界级特征（地牢约 100-200 格宽）
+		FeatureRegistry.Register(new WorldFeature("Dungeon", dungeonLocation, 200));
+
+		// chunk 过滤：只对与当前 chunk 重叠的地牢执行 MakeDungeon
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+		if (dungeonLocation - 200 <= chunkMaxX && dungeonLocation + 200 >= chunkMinX)
+		{
+			MakeDungeon(dungeonLocation, i);
+		}
 	}
 
 	private void PassSlush(ChunkGenContext ctx)
@@ -3089,7 +3162,9 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 	private void PassBeaches(ChunkGenContext ctx)
 	{
-		int beachMargin = 50;
+		// 原版 Beaches 遍历世界最左端和最右端的海洋区域。
+		// 无限世界改造：通过 GetBiome 判断 Ocean 群系区域，海洋像其他群系一样随机出现。
+		// Ocean 群系区域内部：中心最深，两侧为海滩过渡。
 		bool floridaStyle = false;
 		bool floridaStyle2 = false;
 		if (ctx.HashRange(0, 5018, 0, 4) == 0)
@@ -3103,138 +3178,121 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 				floridaStyle2 = true;
 			}
 		}
-		for (int i = 0; i < 2; i++)
+
+		for (int x = 0; x < ctx.Geometry.Width; x++)
 		{
-			int beachStartX = 0;
-			int beachEndX = 0;
-			if (i == 0)
+			long globalX = ctx.ChunkStartX + x;
+
+			// 只处理 Ocean 群系的列
+			if (GetBiome(globalX) != BiomeType.Ocean)
+				continue;
+
+			// 计算当前列在 Ocean 区域内的深度
+			long regionIdx = GetBiomeRegionIndex(globalX);
+			long regionStart = GetBiomeRegionStartX(regionIdx);
+			long regionEnd = GetBiomeRegionStartX(regionIdx + 1);
+			long distFromStart = globalX - regionStart;
+			long distFromEnd = regionEnd - 1 - globalX;
+
+			// depthCounter = 距离区域最近边缘的距离（越靠近中心越深）
+			// 原版：左海洋 depthCounter = leftOceanEnd - globalX，右海洋 depthCounter = globalX - rightOceanStart
+			// 这里取两侧距离的最小值，模拟"中心深两侧浅"的完整海洋
+			int depthCounter = (int)Math.Min(distFromStart, distFromEnd);
+
+			// 确定性计算该列的地表 Y
+			double ws = ctx.GetWorldSurface(globalX);
+			int surfaceY = (int)ws;
+			if (surfaceY <= 0 || surfaceY >= Main.maxTilesY)
+				continue;
+
+			// 用区域索引做 hash seed，使同一 Ocean 区域使用一致的 florida 风格
+			bool useFloridaLeft = floridaStyle;
+			bool useFloridaRight = floridaStyle2;
+
+			// 选择该侧的 florida 风格
+			bool useFlorida = (distFromStart <= distFromEnd) ? useFloridaLeft : useFloridaRight;
+
+			surfaceY += ctx.HashRange(globalX, 5021, 1, 5);
+
+			// 累积 oceanDepth，与原版逻辑一致
+			double oceanDepth = 1.0;
+			for (int dc = 0; dc < depthCounter; dc++)
 			{
-				beachStartX = 0;
-				beachEndX = ctx.HashRange(i, 5020, GenVars.oceanWaterStartRandomMin, GenVars.oceanWaterStartRandomMax);
-				if (GenVars.dungeonSide == 1)
+				// 原版在 depthCounter > 30 时使用递减系数，否则直接 +1
+				// 无限世界海洋区域宽度可能不同，用区域宽度代替原版的固定 30
+				long regionWidth = regionEnd - regionStart;
+				long edgeThreshold = Math.Max(regionWidth / 7, 30);
+				long distFromEdge = (distFromStart <= distFromEnd) ? distFromStart - dc : distFromEnd - dc;
+				if (distFromEdge > edgeThreshold - 30)
 				{
-					beachEndX = GenVars.oceanWaterForcedJungleLength;
-				}
-				int leftBeachLimit = GenVars.leftBeachEnd - beachMargin;
-				if (beachEndX > leftBeachLimit)
-				{
-					beachEndX = leftBeachLimit;
-				}
-				int depthCounter = 0;
-				double oceanDepth = 1.0;
-				int j;
-				for (j = 0; !Main.tile[beachEndX - 1, j].HasTile; j++)
-				{
-				}
-				GenVars.shellStartYLeft = j;
-				j += ctx.HashRange(i, 5021, 1, 5);
-				for (int leftX = beachEndX - 1; leftX >= beachStartX; leftX--)
-				{
-					if (leftX > 30)
+					double increment = ctx.HashRange(dc, 9902, 10, 20);
+					if (!useFlorida)
 					{
-						depthCounter++;
-						oceanDepth = WorldGenHelper.TuneOceanDepth(ctx, depthCounter, depthCounter, oceanDepth, floridaStyle);
+						if (dc < 3) oceanDepth += increment * 0.2;
+						else if (dc < 6) oceanDepth += increment * 0.15;
+						else if (dc < 9) oceanDepth += increment * 0.1;
+						else if (dc < 15) oceanDepth += increment * 0.07;
+						else if (dc < 50) oceanDepth += increment * 0.05;
+						else if (dc < 75) oceanDepth += increment * 0.04;
+						else if (dc < 100) oceanDepth += increment * 0.03;
+						else if (dc < 125) oceanDepth += increment * 0.02;
+						else if (dc < 150) oceanDepth += increment * 0.01;
+						else if (dc < 175) oceanDepth += increment * 0.005;
+						else if (dc < 200) oceanDepth += increment * 0.001;
+						else if (dc < 230) oceanDepth += increment * 0.01;
+						else if (dc < 235) oceanDepth += increment * 0.05;
+						else if (dc < 240) oceanDepth += increment * 0.1;
+						else if (dc < 245) oceanDepth += increment * 0.05;
+						else if (dc < 255) oceanDepth += increment * 0.01;
 					}
 					else
 					{
-						oceanDepth += 1.0;
+						if (dc < 3) oceanDepth += increment * 0.001;
+						else if (dc < 6) oceanDepth += increment * 0.002;
+						else if (dc < 9) oceanDepth += increment * 0.004;
+						else if (dc < 15) oceanDepth += increment * 0.007;
+						else if (dc < 50) oceanDepth += increment * 0.01;
+						else if (dc < 75) oceanDepth += increment * 0.014;
+						else if (dc < 100) oceanDepth += increment * 0.019;
+						else if (dc < 125) oceanDepth += increment * 0.027;
+						else if (dc < 150) oceanDepth += increment * 0.038;
+						else if (dc < 175) oceanDepth += increment * 0.052;
+						else if (dc < 200) oceanDepth += increment * 0.08;
+						else if (dc < 230) oceanDepth += increment * 0.12;
+						else if (dc < 235) oceanDepth += increment * 0.16;
+						else if (dc < 240) oceanDepth += increment * 0.27;
+						else if (dc < 245) oceanDepth += increment * 0.43;
+						else if (dc < 255) oceanDepth += increment * 0.6;
 					}
-					int depthVariation = ctx.HashRange(leftX, 5022, 15, 20);
-					for (int k = 0; (double)k < (double)j + oceanDepth + (double)depthVariation; k++)
-					{
-						if ((double)k < (double)j + oceanDepth * 0.75 - 3.0)
-						{
-							Tile t10 = Main.tile[leftX,  k];
-							t10.HasTile = false;
-							if (k > j)
-							{
-								Main.tile[leftX, k].LiquidAmount = byte.MaxValue;
-								Tile t11 = Main.tile[leftX,  k];
-								t11.LiquidType = LiquidID.Water;
-							}
-							else if (k == j)
-							{
-								Main.tile[leftX, k].LiquidAmount = 127;
-								if (GenVars.shellStartXLeft == 0)
-								{
-									GenVars.shellStartXLeft = leftX;
-								}
-							}
-						}
-						else if (k > j)
-						{
-							Main.tile[leftX, k].TileType = TileID.Sand;
-							Tile t12 = Main.tile[leftX,  k];
-							t12.HasTile = true;
-						}
-						Main.tile[leftX, k].WallType = WallID.None;
-					}
+				}
+				else
+				{
+					oceanDepth += 1.0;
 				}
 			}
-			else
+
+			int depthVariation = ctx.HashRange(globalX, 5022, 15, 20);
+			for (int k = 0; k < Main.maxTilesY && (double)k < (double)surfaceY + oceanDepth + (double)depthVariation; k++)
 			{
-				beachStartX = Main.maxTilesX - ctx.HashRange(i, 5023, GenVars.oceanWaterStartRandomMin, GenVars.oceanWaterStartRandomMax);
-				beachEndX = Main.maxTilesX;
-				if (GenVars.dungeonSide == -1)
+				if ((double)k < (double)surfaceY + oceanDepth * 0.75 - 3.0)
 				{
-					beachStartX = Main.maxTilesX - GenVars.oceanWaterForcedJungleLength;
-				}
-				int rightBeachLimit = GenVars.rightBeachStart + beachMargin;
-				if (beachStartX < rightBeachLimit)
-				{
-					beachStartX = rightBeachLimit;
-				}
-				double rightOceanDepth = 1.0;
-				int rightDepthCounter = 0;
-				int l;
-				for (l = 0; !Main.tile[beachStartX, l].HasTile; l++)
-				{
-				}
-				GenVars.shellStartXRight = 0;
-				GenVars.shellStartYRight = l;
-				l += ctx.HashRange(i, 5024, 1, 5);
-				for (int m = beachStartX; m < beachEndX; m++)
-				{
-					if (m < beachEndX - 30)
+					Main.tile[x, k].HasTile = false;
+					if (k > surfaceY)
 					{
-						rightDepthCounter++;
-						rightOceanDepth = WorldGenHelper.TuneOceanDepth(ctx, rightDepthCounter, rightDepthCounter, rightOceanDepth, floridaStyle2);
+						Main.tile[x, k].LiquidAmount = byte.MaxValue;
+						Main.tile[x, k].LiquidType = LiquidID.Water;
 					}
-					else
+					else if (k == surfaceY)
 					{
-						rightOceanDepth += 1.0;
-					}
-					int rightDepthVariation = ctx.HashRange(m, 5025, 15, 20);
-					for (int n = 0; (double)n < (double)l + rightOceanDepth + (double)rightDepthVariation; n++)
-					{
-						if ((double)n < (double)l + rightOceanDepth * 0.75 - 3.0)
-						{
-							Tile t13 = Main.tile[m,  n];
-							t13.HasTile = false;
-							if (n > l)
-							{
-								Main.tile[m, n].LiquidAmount = byte.MaxValue;
-								Tile t14 = Main.tile[m,  n];
-								t14.LiquidType = LiquidID.Water;
-							}
-							else if (n == l)
-							{
-								Main.tile[m, n].LiquidAmount = 127;
-								if (GenVars.shellStartXRight == 0)
-								{
-									GenVars.shellStartXRight = m;
-								}
-							}
-						}
-						else if (n > l)
-						{
-							Main.tile[m, n].TileType = TileID.Sand;
-							Tile t15 = Main.tile[m,  n];
-							t15.HasTile = true;
-						}
-						Main.tile[m, n].WallType = WallID.None;
+						Main.tile[x, k].LiquidAmount = 127;
 					}
 				}
+				else if (k > surfaceY)
+				{
+					Main.tile[x, k].TileType = TileID.Sand;
+					Main.tile[x, k].HasTile = true;
+				}
+				Main.tile[x, k].WallType = WallID.None;
 			}
 		}
 	}
@@ -3541,11 +3599,23 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	private void PassPyramids(ChunkGenContext ctx)
 	{
 		Rectangle undergroundDesertLocation = GenVars.UndergroundDesertLocation;
+
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		if (Main.tenthAnniversaryWorld)
 		{
 			int x = undergroundDesertLocation.Center.X;
 			int j = undergroundDesertLocation.Top - 10;
-			Pyramid(x, j);
+
+			// 注册世界级特征
+			FeatureRegistry.Register(new WorldFeature("Pyramids", x, 100));
+
+			// chunk 过滤
+			if (x - 100 <= chunkMaxX && x + 100 >= chunkMinX)
+			{
+				Pyramid(x, j);
+			}
 		}
 		for (int i = 0; i < GenVars.numPyr; i++)
 		{
@@ -3553,29 +3623,43 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int k = GenVars.PyrY[i];
 			if (pyrX > 300 && pyrX < Main.maxTilesX - 300 && (GenVars.dungeonSide >= 0 || !((double)pyrX < (double)GenVars.dungeonX + (double)Main.maxTilesX * 0.15)) && (GenVars.dungeonSide <= 0 || !((double)pyrX > (double)GenVars.dungeonX - (double)Main.maxTilesX * 0.15)) && (!Main.tenthAnniversaryWorld || !undergroundDesertLocation.Contains(pyrX, k)))
 			{
-				for (; !Main.tile[pyrX, k].HasTile && (double)k < Main.worldSurface; k++)
+				// 用 GetWorldSurface 替代扫描 Main.tile 查找地表 Y
+				int surfaceY = (int)ctx.GetWorldSurface(pyrX);
+				if (surfaceY > 0 && surfaceY < Main.maxTilesY)
 				{
+					k = surfaceY;
 				}
-				if (!((double)k >= Main.worldSurface) && Main.tile[pyrX, k].TileType == TileID.Sand)
+				if (!((double)k >= Main.worldSurface))
 				{
-					int minDistToOtherPyr = Main.maxTilesX;
-					for (int l = 0; l < i; l++)
+					// 检查沙子：仍需读 Main.tile，因为这是 Place 前验证
+					if (k >= 0 && k < Main.maxTilesY && Main.tile[pyrX, k].TileType == TileID.Sand)
 					{
-						int dist = Math.Abs(pyrX - GenVars.PyrX[l]);
-						if (dist < minDistToOtherPyr)
+						int minDistToOtherPyr = Main.maxTilesX;
+						for (int l = 0; l < i; l++)
 						{
-							minDistToOtherPyr = dist;
+							int dist = Math.Abs(pyrX - GenVars.PyrX[l]);
+							if (dist < minDistToOtherPyr)
+							{
+								minDistToOtherPyr = dist;
+							}
 						}
-					}
-					int minSpacing = 220;
-					if (drunkWorldGen)
-					{
-						minSpacing /= 2;
-					}
-					if (minDistToOtherPyr >= minSpacing)
-					{
-						k--;
-						Pyramid(pyrX, k);
+						int minSpacing = 220;
+						if (drunkWorldGen)
+						{
+							minSpacing /= 2;
+						}
+						if (minDistToOtherPyr >= minSpacing)
+						{
+							// 注册世界级特征
+							FeatureRegistry.Register(new WorldFeature("Pyramids", pyrX, 100));
+
+							// chunk 过滤
+							if (pyrX - 100 <= chunkMaxX && pyrX + 100 >= chunkMinX)
+							{
+								k--;
+								Pyramid(pyrX, k);
+							}
+						}
 					}
 				}
 			}
@@ -3855,6 +3939,12 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		long innerIter = 0L;
 		double spreadFactor = 0.25;
 		bool flag = false;
+		int templeX = 0;
+		int templeY = 0;
+
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		while (true)
 		{
 			int yMin = (int)Main.rockLayer;
@@ -3863,37 +3953,36 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			{
 				yMin = yMax - 1;
 			}
-			int templeY = ctx.HashRange(attempt, 5069, yMin, yMax);
-			int x = (int)(((ctx.HashDouble(attempt, 5070) * spreadFactor + 0.1) * (double)(-GenVars.dungeonSide) + 0.5) * (double)Main.maxTilesX);
+			templeY = ctx.HashRange(attempt, 5069, yMin, yMax);
+			templeX = (int)(((ctx.HashDouble(attempt, 5070) * spreadFactor + 0.1) * (double)(-GenVars.dungeonSide) + 0.5) * (double)Main.maxTilesX);
 			if (remixWorldGen)
 			{
 				if (notTheBees)
 				{
-					x = ((GenVars.dungeonSide <= 0) ? ctx.HashRange(attempt, 5071, (int)((double)Main.maxTilesX * 0.6), (int)((double)Main.maxTilesX * 0.8)) : ctx.HashRange(attempt, 5072, (int)((double)Main.maxTilesX * 0.2), (int)((double)Main.maxTilesX * 0.4)));
+					templeX = ((GenVars.dungeonSide <= 0) ? ctx.HashRange(attempt, 5071, (int)((double)Main.maxTilesX * 0.6), (int)((double)Main.maxTilesX * 0.8)) : ctx.HashRange(attempt, 5072, (int)((double)Main.maxTilesX * 0.2), (int)((double)Main.maxTilesX * 0.4)));
 				}
 				else
 				{
 					// 原版拒绝采样 → HashRangeSplit
-					x = ctx.HashRangeSplit(attempt, 5073, (int)(Main.maxTilesX * 0.2), (int)(Main.maxTilesX * 0.8) + 1, (int)(Main.maxTilesX * 0.4) + 1, (int)(Main.maxTilesX * 0.6));
+					templeX = ctx.HashRangeSplit(attempt, 5073, (int)(Main.maxTilesX * 0.2), (int)(Main.maxTilesX * 0.8) + 1, (int)(Main.maxTilesX * 0.4) + 1, (int)(Main.maxTilesX * 0.6));
 				}
-				while (Main.tile[x, templeY].HasTile || Main.tile[x, templeY].WallType > WallID.None || (double)templeY > Main.worldSurface - 5.0)
+				while (Main.tile[templeX, templeY].HasTile || Main.tile[templeX, templeY].WallType > WallID.None || (double)templeY > Main.worldSurface - 5.0)
 				{
 					templeY--;
 				}
 				templeY++;
-				if (Main.tile[x, templeY].HasTile && (Main.tile[x, templeY].TileType == TileID.JungleGrass || Main.tile[x, templeY].TileType == TileID.Mud))
+				if (Main.tile[templeX, templeY].HasTile && (Main.tile[templeX, templeY].TileType == TileID.JungleGrass || Main.tile[templeX, templeY].TileType == TileID.Mud))
 				{
 					int checkRadius = 10;
 					bool flag2 = false;
-					// BUG: 反编译器错误，原版 IL 中比较的是 x + checkRadius，反编译输出为 i + checkRadius 导致无限循环
-					// TODO: 修复为 i <= x + checkRadius
-					for (int i = x - checkRadius; i <= i + checkRadius; i++)
+					// 修复反编译器错误：原版 IL 中上界是 templeX + checkRadius
+					for (int i = templeX - checkRadius; i <= templeX + checkRadius; i++)
 					{
-						// BUG: 反编译器错误，原版 IL 中上界是 templeY + checkRadius，反编译输出为 checkRadius 导致 Y 范围错误
-						// TODO: 修复为 j < templeY + checkRadius
-						for (int j = templeY - checkRadius; j < checkRadius; j++)
+						// 修复反编译器错误：原版 IL 中上界是 templeY + checkRadius
+						for (int j = templeY - checkRadius; j < templeY + checkRadius; j++)
 						{
-							if (Main.tile[i, j].TileType == TileID.LivingWood || Main.tileDungeon[Main.tile[i, j].TileType])
+							if (i >= 0 && i < Main.maxTilesX && j >= 0 && j < Main.maxTilesY
+								&& (Main.tile[i, j].TileType == TileID.LivingWood || Main.tileDungeon[Main.tile[i, j].TileType]))
 							{
 								flag2 = true;
 							}
@@ -3903,15 +3992,13 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 					{
 						flag = true;
 						templeY -= 10 + ctx.HashRange(attempt, 5075, 0, 10);
-						makeTemple(x, templeY);
 						break;
 					}
 				}
 			}
-			else if (Main.tile[x, templeY].HasTile && Main.tile[x, templeY].TileType == TileID.JungleGrass)
+			else if (Main.tile[templeX, templeY].HasTile && Main.tile[templeX, templeY].TileType == TileID.JungleGrass)
 			{
 				flag = true;
-				makeTemple(x, templeY);
 				break;
 			}
 			if (innerIter++ > 2000000)
@@ -3930,13 +4017,22 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		}
 		if (!flag)
 		{
-			int x2 = Main.maxTilesX - GenVars.dungeonX;
-			int y = (int)Main.rockLayer + 100;
+			templeX = Main.maxTilesX - GenVars.dungeonX;
+			templeY = (int)Main.rockLayer + 100;
 			if (remixWorldGen)
 			{
-				x2 = (notTheBees ? ((GenVars.dungeonSide > 0) ? ((int)((double)Main.maxTilesX * 0.3)) : ((int)((double)Main.maxTilesX * 0.7))) : ((GenVars.dungeonSide > 0) ? ((int)((double)Main.maxTilesX * 0.4)) : ((int)((double)Main.maxTilesX * 0.6))));
+				templeX = (notTheBees ? ((GenVars.dungeonSide > 0) ? ((int)((double)Main.maxTilesX * 0.3)) : ((int)((double)Main.maxTilesX * 0.7))) : ((GenVars.dungeonSide > 0) ? ((int)((double)Main.maxTilesX * 0.4)) : ((int)((double)Main.maxTilesX * 0.6))));
 			}
-			makeTemple(x2, y);
+		}
+
+		// 注册世界级特征（丛林神庙约 60x40 格）
+		const int templeBoundingRadius = 60;
+		FeatureRegistry.Register(new WorldFeature("JungleTemple", templeX, templeBoundingRadius));
+
+		// chunk 过滤：只对与当前 chunk 重叠的神庙执行 makeTemple
+		if (templeX - templeBoundingRadius <= chunkMaxX && templeX + templeBoundingRadius >= chunkMinX)
+		{
+			makeTemple(templeX, templeY);
 		}
 	}
 
@@ -5447,7 +5543,20 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	{
 		Main.tileSolid[162] = false;
 		Main.tileSolid[226] = true;
-		templePart2();
+
+		// templePart2 操作的是 makeTemple 已创建的神庙区域，与 JungleTemple 相同的 chunk 过滤逻辑
+		WorldFeature jungleTempleFeature = FeatureRegistry.Find("JungleTemple");
+		if (jungleTempleFeature != null)
+		{
+			long chunkMinX = ctx.ChunkStartX;
+			long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+			if (jungleTempleFeature.CenterGlobalX - jungleTempleFeature.BoundingRadius <= chunkMaxX
+				&& jungleTempleFeature.CenterGlobalX + jungleTempleFeature.BoundingRadius >= chunkMinX)
+			{
+				templePart2();
+			}
+		}
+
 		Main.tileSolid[232] = false;
 	}
 
@@ -5589,11 +5698,20 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 	private void PassFloatingIslandHouses(ChunkGenContext ctx)
 	{
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
+
 		for (int i = 0; i < GenVars.numIslandHouses; i++)
 		{
 			if (!GenVars.skyLake[i])
 			{
-				IslandHouse(GenVars.floatingIslandHouseX[i], GenVars.floatingIslandHouseY[i], GenVars.floatingIslandStyle[i]);
+				int houseX = GenVars.floatingIslandHouseX[i];
+				// chunk 过滤：浮空岛房屋约 20x15 格
+				const int houseRadius = 20;
+				if (houseX - houseRadius <= chunkMaxX && houseX + houseRadius >= chunkMinX)
+				{
+					IslandHouse(houseX, GenVars.floatingIslandHouseY[i], GenVars.floatingIslandStyle[i]);
+				}
 			}
 		}
 	}
@@ -9842,7 +9960,7 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		if (notTheBees)
 		{
 			WorldGenHelper.NotTheBees(ctx);
-			WorldGenHelper.FinishNotTheBees();
+			WorldGenHelper.FinishNotTheBees(ctx);
 		}
 		if (getGoodWorldGen)
 		{
@@ -10095,7 +10213,17 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	private readonly Dictionary<long, double> _rockLayerCache = new();
 	private readonly Dictionary<long, TerrainFeatureType> _featureTypeCache = new();
 	private readonly Dictionary<long, int> _featureRemainingCache = new();
-	private long _maxCachedSurfaceX = long.MinValue; // 已缓存的最大 worldSurface X 坐标
+
+	// 分段边界缓存：存储每个 segment 起始 X 处的 worldSurface 值。
+	// 查询任意 globalX 时，先定位所属 segment，从边界缓存开始累积，
+	// 复杂度 O(segment 长度) 而非 O(globalX)。
+	private readonly Dictionary<long, double> _segmentBoundarySurfaceCache = new();
+
+	/// <summary>
+	/// 世界级特征注册表。存储所有已预计算的世界级特征位置，
+	/// 用于 chunk 过滤执行世界级 pass。
+	/// </summary>
+	public WorldFeatureRegistry FeatureRegistry { get; } = new();
 
 	/// <summary>
 	/// 获取指定段的地形特征类型和剩余步数。
@@ -10229,34 +10357,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 	/// <summary>
 	/// 确定性计算指定全局 X 坐标的地表高度。
 	/// 移植自 TerrainPass.ApplyPass 中的随机游走逻辑。
+	/// 使用分段边界缓存，查询复杂度 O(segment 长度)。
 	/// </summary>
 	internal double GetWorldSurface(long globalX)
 	{
 		if (_worldSurfaceCache.TryGetValue(globalX, out double cached))
 			return cached;
 
-		// 原版 TerrainPass 初始化：
-		// num3 = (double)Main.maxTilesY * 0.3;
-		// num3 *= (double)GenBase._random.Next(90, 110) * 0.005;
-		double worldSurface = _worldSurfaceBase;
-
-		// 从 X=0 逐步累积偏移到 globalX
-		// 使用段（segment）来复用特征类型
 		long segIdx = GetSegmentIndex(globalX);
 		long segStart = GetSegmentStartX(segIdx);
 
-		// 计算段起始处的 worldSurface
-		if (segStart > 0 && _worldSurfaceCache.TryGetValue(segStart, out double segStartSurface))
-		{
-			worldSurface = segStartSurface;
-		}
-		else
-		{
-			// 需要从更早的缓存点或 X=0 开始累积
-			worldSurface = ComputeWorldSurfaceUpTo(globalX);
-			_worldSurfaceCache[globalX] = worldSurface;
-			return worldSurface;
-		}
+		// 获取段起始处的 worldSurface（从分段边界缓存）
+		double worldSurface = GetSegmentBoundarySurface(segIdx);
 
 		// 从段起始到 globalX 逐步累积偏移
 		GetTerrainFeature(segIdx, out TerrainFeatureType featureType, out _);
@@ -10280,48 +10392,120 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			}
 
 			_worldSurfaceCache[x] = worldSurface;
-			if (x > _maxCachedSurfaceX)
-				_maxCachedSurfaceX = x;
+		}
+
+		// 缓存段边界（段结束处的 surface Y 供下一段使用）
+		long segEnd = segStart + GetSegmentLength(segIdx) - 1;
+		if (globalX >= segEnd && !_segmentBoundarySurfaceCache.ContainsKey(segIdx + 1))
+		{
+			_segmentBoundarySurfaceCache[segIdx + 1] = worldSurface;
 		}
 
 		return worldSurface;
 	}
 
 	/// <summary>
-	/// 从 X=0 逐步计算到指定 X 的 worldSurface。
+	/// 获取指定段索引起始处的 worldSurface 值。
+	/// 使用分段边界缓存，递归计算前序段边界直到命中缓存。
+	/// 首次访问远距离段时需要计算所有中间段边界，后续访问 O(1)。
 	/// </summary>
-	private double ComputeWorldSurfaceUpTo(long targetX)
+	private double GetSegmentBoundarySurface(long segmentIndex)
 	{
-		// 利用 _maxCachedSurfaceX 快速定位最近的缓存点，避免线性扫描字典
-		long startX = 0;
-		double surface = _worldSurfaceBase;
+		if (_segmentBoundarySurfaceCache.TryGetValue(segmentIndex, out double cached))
+			return cached;
 
-		if (_maxCachedSurfaceX >= 0 && _maxCachedSurfaceX <= targetX
-			&& _worldSurfaceCache.TryGetValue(_maxCachedSurfaceX, out double cachedSurface))
+		// 段 0 的起始处就是 _worldSurfaceBase
+		if (segmentIndex == 0)
 		{
-			startX = _maxCachedSurfaceX + 1;
-			surface = cachedSurface;
+			_segmentBoundarySurfaceCache[0] = _worldSurfaceBase;
+			return _worldSurfaceBase;
 		}
 
-		for (long x = startX; x <= targetX; x++)
+		if (segmentIndex > 0)
 		{
-			long segIdx = GetSegmentIndex(x);
-			GetTerrainFeature(segIdx, out TerrainFeatureType featureType, out _);
-			surface += GenerateWorldSurfaceOffset(x, featureType);
+			// 正方向：迭代计算前序段边界（避免深度递归导致栈溢出）
+			// 找到最近的已缓存段边界，从那里开始逐段正向计算
+			long cachedSeg = segmentIndex - 1;
+			while (cachedSeg >= 0 && !_segmentBoundarySurfaceCache.ContainsKey(cachedSeg))
+				cachedSeg--;
 
-			double surfaceMin = (double)_maxTilesY * 0.17;
-			double surfaceMax = (double)_maxTilesY * 0.26;
-			if (surface < surfaceMin)
-				surface = surfaceMin;
-			else if (surface > surfaceMax)
-				surface = surfaceMax;
+			if (cachedSeg < 0)
+			{
+				// 段 0 的边界
+				_segmentBoundarySurfaceCache[0] = _worldSurfaceBase;
+				cachedSeg = 0;
+			}
 
-			_worldSurfaceCache[x] = surface;
-			if (x > _maxCachedSurfaceX)
-				_maxCachedSurfaceX = x;
+			// 从 cachedSeg+1 逐段计算到 segmentIndex
+			for (long s = cachedSeg + 1; s <= segmentIndex; s++)
+			{
+				if (_segmentBoundarySurfaceCache.ContainsKey(s))
+					continue;
+
+				double prevBoundary = _segmentBoundarySurfaceCache[s - 1];
+				long prevSegStart = GetSegmentStartX(s - 1);
+				int prevSegLength = GetSegmentLength(s - 1);
+
+				GetTerrainFeature(s - 1, out TerrainFeatureType featureType, out _);
+				double surface = prevBoundary;
+				for (long x = prevSegStart; x < prevSegStart + prevSegLength; x++)
+				{
+					surface += GenerateWorldSurfaceOffset(x, featureType);
+
+					double surfaceMin = (double)_maxTilesY * 0.17;
+					double surfaceMax = (double)_maxTilesY * 0.26;
+					if (surface < surfaceMin)
+						surface = surfaceMin;
+					else if (surface > surfaceMax)
+						surface = surfaceMax;
+
+					_worldSurfaceCache[x] = surface;
+				}
+
+				_segmentBoundarySurfaceCache[s] = surface;
+			}
+
+			return _segmentBoundarySurfaceCache[segmentIndex];
 		}
+		else
+		{
+			// 负方向：从最左边的目标段开始，以 _worldSurfaceBase 为起点正向累积。
+			// surface Y 是从左到右累积的随机游走，无法从右到左反推（clamp 不可逆）。
+			// 因此从 segmentIndex 对应的起始 X 开始，以 _worldSurfaceBase 为起点正向计算，
+			// 逐段缓存边界，直到段 0。
+			long targetSegStart = GetSegmentStartX(segmentIndex);
+			double surface = _worldSurfaceBase;
 
-		return surface;
+			for (long x = targetSegStart; x < 0; x++)
+			{
+				long si = GetSegmentIndex(x);
+				GetTerrainFeature(si, out TerrainFeatureType ft, out _);
+				surface += GenerateWorldSurfaceOffset(x, ft);
+
+				double surfaceMin = (double)_maxTilesY * 0.17;
+				double surfaceMax = (double)_maxTilesY * 0.26;
+				if (surface < surfaceMin)
+					surface = surfaceMin;
+				else if (surface > surfaceMax)
+					surface = surfaceMax;
+
+				_worldSurfaceCache[x] = surface;
+
+				// 在段边界处缓存
+				long segS = GetSegmentStartX(si);
+				int segL = GetSegmentLength(si);
+				if (x == segS + segL - 1)
+				{
+					long nextSegIdx = si + 1;
+					if (!_segmentBoundarySurfaceCache.ContainsKey(nextSegIdx))
+						_segmentBoundarySurfaceCache[nextSegIdx] = surface;
+				}
+			}
+
+			// 段 segmentIndex 起始处 = _worldSurfaceBase（起点）
+			_segmentBoundarySurfaceCache[segmentIndex] = _worldSurfaceBase;
+			return _worldSurfaceBase;
+		}
 	}
 
 	/// <summary>
@@ -10357,14 +10541,18 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 
 	/// <summary>
 	/// 获取指定全局 X 坐标的群系类型。
-	/// 使用确定性哈希分配群系区域。
+	/// 使用确定性哈希分配群系区域，与原版一致无邻接约束。
+	/// Ocean 包含深水+海滩过渡，原版海洋区域不区分 Ocean/Beach。
+	/// Desert 避开 Jungle/Snow 由 PassFullDesert 的 tile 级拒绝采样处理。
 	/// </summary>
 	internal BiomeType GetBiome(long globalX)
 	{
-		// 群系区域划分：使用段索引来分配群系
-		// 每个群系区域跨越多个段
 		long regionIdx = GetBiomeRegionIndex(globalX);
-		return (BiomeType)HashRange(regionIdx, 500, 0, (int)BiomeType.Marble + 1);
+		if (_biomeRegionTypeCache.TryGetValue(regionIdx, out BiomeType cached))
+			return cached;
+		BiomeType type = (BiomeType)HashRange(regionIdx, 500, 0, (int)BiomeType.Marble + 1);
+		_biomeRegionTypeCache[regionIdx] = type;
+		return type;
 	}
 
 	/// <summary>

@@ -18,10 +18,17 @@ public abstract class ChunkGenPass
 	/// <summary>是否启用。禁用的步骤在执行时会被跳过。</summary>
 	public bool Enabled { get; private set; } = true;
 
-	protected ChunkGenPass(string name, double weight)
+	/// <summary>
+	/// 是否为世界级 pass。世界级 pass 放置跨 chunk 的大型特征（沙漠、浮空岛等），
+	/// 原版只执行一次，在无限世界中需要通过特征注册表 + chunk 过滤执行。
+	/// </summary>
+	public bool IsWorldScope { get; }
+
+	protected ChunkGenPass(string name, double weight, bool isWorldScope = false)
 	{
 		Name = name;
 		Weight = weight;
+		IsWorldScope = isWorldScope;
 	}
 
 	/// <summary>子类实现具体的生成逻辑。</summary>

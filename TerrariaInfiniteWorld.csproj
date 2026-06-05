@@ -42,6 +42,7 @@
 
 	<ItemGroup>
 		<None Include=".trae\rules\AI_CONSTRAINTS.md" />
+		<None Remove="description_workshop.txt" />
 	</ItemGroup>
 
 	<!-- PostBuild: copy DLL to mod root for tModLoader noCompile loading -->

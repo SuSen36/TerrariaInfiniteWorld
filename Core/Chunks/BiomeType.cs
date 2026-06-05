@@ -16,6 +16,8 @@ public enum BiomeType
 	Desert,
 	/// <summary>海滩：完整沙滩，两侧渐变，地下深沙层，水面填充</summary>
 	Beach,
+	/// <summary>海洋：深水区域，与海滩成对出现</summary>
+	Ocean,
 	/// <summary>腐化：Grass→CorruptGrass, Stone→Ebonstone</summary>
 	Corruption,
 	/// <summary>猩红：Grass→CrimsonGrass, Stone→Crimstone</summary>
