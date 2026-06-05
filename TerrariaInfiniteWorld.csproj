@@ -22,24 +22,28 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<PublicizeAll>true</PublicizeAll>
 		<PublicizerLogFilePath>$(MSBuildProjectDirectory)\publicizer.log</PublicizerLogFilePath>
-		<!-- Skip tModLoader in-game compiler (uses Roslyn without Publicizer).
-		     We rely on MSBuild + Publicizer for compilation, then noCompile=true in build.txt loads the precompiled DLL. -->
+		
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		
 		<BuildMod>false</BuildMod>
 	</PropertyGroup>
+
 	<ItemGroup>
 		<PackageReference Include="Krafs.Publicizer" Version="2.2.1">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
 	</ItemGroup>
+
 	<ItemGroup>
-	  <Compile Remove="Systems\RedirectedWorldgenCompatibilityHooks.cs" />
-	  <Compile Remove="Systems\RedirectedWorldgenChunkGenerator.cs" />
-	  <Compile Remove="Core\Worldgen\RedirectedWorldgenCompatibilityContext.cs" />
-	  <Compile Remove="Core\Worldgen\GenVarProjectionScope.cs" />
+		<Compile Remove="Systems\RedirectedWorldgenCompatibilityHooks.cs" />
+		<Compile Remove="Systems\RedirectedWorldgenChunkGenerator.cs" />
+		<Compile Remove="Core\Worldgen\RedirectedWorldgenCompatibilityContext.cs" />
+		<Compile Remove="Core\Worldgen\GenVarProjectionScope.cs" />
 	</ItemGroup>
+
 	<ItemGroup>
-	  <None Include=".trae\rules\AI_CONSTRAINTS.md" />
+		<None Include=".trae\rules\AI_CONSTRAINTS.md" />
 	</ItemGroup>
 
 	<!-- PostBuild: copy DLL to mod root for tModLoader noCompile loading -->

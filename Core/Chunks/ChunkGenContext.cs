@@ -47,6 +47,9 @@ public sealed class ChunkGenContext
 	/// <summary>确定性哈希，返回 [min, max) 范围的整数。</summary>
 	public int HashRange(long value, int salt, int min, int max) => _generator.HashRange(value, salt, min, max);
 
+	/// <summary>在 [min, max) 内生成值，跳过 [exLow, exHigh) 区间。等价于在 [min, exLow) ∪ [exHigh, max) 内均匀随机。</summary>
+	public int HashRangeSplit(long value, int salt, int min, int max, int exLow, int exHigh) => _generator.HashRangeSplit(value, salt, min, max, exLow, exHigh);
+
 	/// <summary>确定性哈希，返回 [0.0, 1.0) 范围的双精度浮点数。</summary>
 	public double HashDouble(long value, int salt) => (uint)_generator.Hash(value, salt) / (double)uint.MaxValue;
 
