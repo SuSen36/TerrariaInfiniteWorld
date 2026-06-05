@@ -256,7 +256,7 @@ public static class WorldGenHelper
 				long cellKey = (long)i * Main.maxTilesY + j;
 				if ((double)j > Main.rockLayer
 					&& (Main.tile[i, j + 1].TileType == TileID.Mud || Main.tile[i, j + 1].TileType == TileID.Dirt)
-					&& SolidTile(i, j + 1)
+					&& WorldGen.SolidTile(i, j + 1)
 					&& !Main.tile[i, j].HasTile
 					&& Main.tile[i, j].LiquidAmount == 0
 					&& ctx.HashDouble(cellKey, 9903) < 1.0 / 25.0)
@@ -405,7 +405,7 @@ public static class WorldGenHelper
 
 				if (distStretched < smallRadius)
 				{
-					Convert(j, i, 0, 3, true, true);
+					WorldGen.Convert(j, i, 0, 3, true, true);
 				}
 			}
 		}
@@ -441,7 +441,7 @@ public static class WorldGenHelper
 				if (Main.tile[i, j].TileType == TileID.Vines)
 					Main.tile[i, j].TileType = TileID.JungleVines;
 
-				if ((SolidOrSlopedTile(i, j) || TileID.Sets.CrackedBricks[Main.tile[i, j].TileType]) && !TileID.Sets.Ore[Main.tile[i, j].TileType] && Main.tile[i, j].TileType != TileID.Silt && Main.tile[i, j].TileType != TileID.ClayBlock)
+				if ((WorldGen.SolidOrSlopedTile(i, j) || TileID.Sets.CrackedBricks[Main.tile[i, j].TileType]) && !TileID.Sets.Ore[Main.tile[i, j].TileType] && Main.tile[i, j].TileType != TileID.Silt && Main.tile[i, j].TileType != TileID.ClayBlock)
 				{
 					if (Main.tile[i, j].TileType == TileID.LivingWood || Main.tile[i, j].TileType == TileID.LivingMahogany)
 					{
@@ -544,7 +544,7 @@ public static class WorldGenHelper
 					continue;
 				if (Main.tile[i, j].TileType == TileID.Vines)
 					Main.tile[i, j].TileType = TileID.JungleVines;
-				if ((SolidOrSlopedTile(i, j) || TileID.Sets.CrackedBricks[Main.tile[i, j].TileType]) && !TileID.Sets.Ore[Main.tile[i, j].TileType] && Main.tile[i, j].TileType != TileID.Silt && Main.tile[i, j].TileType != TileID.ClayBlock)
+				if ((WorldGen.SolidOrSlopedTile(i, j) || TileID.Sets.CrackedBricks[Main.tile[i, j].TileType]) && !TileID.Sets.Ore[Main.tile[i, j].TileType] && Main.tile[i, j].TileType != TileID.Silt && Main.tile[i, j].TileType != TileID.ClayBlock)
 				{
 					if (Main.tile[i, j].TileType == TileID.LivingWood || Main.tile[i, j].TileType == TileID.LivingMahogany)
 					{ if (!remixWorldGen) Main.tile[i, j].TileType = TileID.LivingMahogany; }
@@ -610,7 +610,7 @@ public static class WorldGenHelper
 		{
 			for (int l = 25; l < Main.maxTilesY - 25; l++)
 			{
-				if (Main.tile[k, l].TileType == TileID.Bamboo) TileFrame(k, l);
+				if (Main.tile[k, l].TileType == TileID.Bamboo) WorldGen.TileFrame(k, l);
 				int num2 = remixWorldGen ? 10 : 20;
 				if (Main.tile[k, l].TileType == TileID.Ebonstone || (remixWorldGen && Main.tile[k, l].TileType == TileID.CorruptGrass && (double)l < Main.worldSurface))
 				{
@@ -621,8 +621,8 @@ public static class WorldGenHelper
 					for (int num3 = k - num2; num3 <= k + num2; num3++) { for (int num4 = l - num2; num4 <= l + num2; num4++) { if (Main.tile[num3, num4].TileType == TileID.JungleGrass) { if (Main.tile[num3, num4 + 1].TileType == TileID.BeeHive) WorldGen.KillTile(num3, num4 + 1); Main.tile[num3, num4].TileType = TileID.CrimsonJungleGrass; if (Main.tile[num3, num4 - 1].TileType == TileID.JunglePlants || Main.tile[num3, num4 - 1].TileType == TileID.JunglePlants2) { Tile t3 = Main.tile[num3, num4 - 1]; t3.HasTile = false; WorldGen.PlaceTile(num3, num4 - 1, 201); } else if (Main.tile[num3, num4 - 1].TileType == TileID.PlantDetritus || Main.tile[num3, num4 - 1].TileType == TileID.ImmatureHerbs) WorldGen.KillTile(num3, num4 - 1); } } }
 				}
 				if (Main.tile[k, l].TileType == TileID.VineFlowers || Main.tile[k, l].TileType == TileID.Vines) Main.tile[k, l].TileType = TileID.JungleVines;
-				if (l > GenVars.lavaLine + genRand.Next(-2, 3) + 2) { if (!remixWorldGen) SpreadGrass(k, l, 59, 70); }
-				else SpreadGrass(k, l, 59, 60);
+				if (l > GenVars.lavaLine + genRand.Next(-2, 3) + 2) { if (!remixWorldGen) WorldGen.SpreadGrass(k, l, 59, 70); }
+				else WorldGen.SpreadGrass(k, l, 59, 60);
 				if ((double)l > Main.rockLayer + 20.0 + (double)genRand.Next(-2, 3) && l <= GenVars.lavaLine + 2 - 20 - genRand.Next(-2, 3) && (k < beachDistance + 200 - 20 - genRand.Next(-2, 3) || k > Main.maxTilesX - beachDistance - 200 + 20 + genRand.Next(-2, 3)))
 				{
 					if (Main.tile[k, l].LiquidAmount > 0) { SetIsLiquidType(Main.tile[k, l], 2, false); SetIsLiquidType(Main.tile[k, l], 1, false); }
@@ -646,9 +646,126 @@ public static class WorldGenHelper
 					if (Main.tile[num8, num7].TileType == TileID.JungleGrass) { Main.tile[num8, num7].TileType = TileID.Grass; if (genRand.Next(2) == 0) GrowTreeWithSettings(num8, num7, GrowTreeSettings.Profiles.VanityTree_Willow); else GrowTreeWithSettings(num8, num7, GrowTreeSettings.Profiles.VanityTree_Sakura); if (!Main.tile[num8, num7 - 1].HasTile) WorldGen.PlaceTile(num8, num7 - 1, 3); }
 					if (Main.tile[num8, num7].TileType == TileID.Mud) Main.tile[num8, num7].TileType = TileID.Dirt;
 				}
-				else GrowTree(num8, num7);
+				else WorldGen.GrowTree(num8, num7);
 			}
 		}
+	}
+
+	// ============================================================
+	// Read-only chunk-aware wrappers
+	// These check chunk bounds and delegate to the original WorldGen method.
+	// For read-only methods, out-of-bounds X returns false (matching vanilla
+	// behavior when accessing tiles outside the world).
+	// ============================================================
+
+	/// <summary>Chunk-aware WorldGen.SolidTile. Returns false if x is outside chunk.</summary>
+	public static bool SolidTile(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.SolidTile(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.SolidOrSlopedTile. Returns false if x is outside chunk.</summary>
+	public static bool SolidOrSlopedTile(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.SolidOrSlopedTile(x, y);
+	}
+
+	// ============================================================
+	// Write-operation chunk-aware wrappers
+	// These skip the operation if the target X is outside the chunk.
+	// ============================================================
+
+	/// <summary>Chunk-aware WorldGen.SpreadGrass.</summary>
+	public static void SpreadGrass(ChunkGenContext ctx, int x, int y, int soil, int grass, bool repeat = true)
+	{
+		if (!IsInChunkX(ctx, x)) return;
+		WorldGen.SpreadGrass(x, y, soil, grass, repeat);
+	}
+
+	/// <summary>Chunk-aware WorldGen.SpreadGrass (2-arg overload).</summary>
+	public static void SpreadGrass(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return;
+		WorldGen.SpreadGrass(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.PlaceSmallPile.</summary>
+	public static bool PlaceSmallPile(ChunkGenContext ctx, int x, int y, int width, int style, ushort type)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.PlaceSmallPile(x, y, width, style, type);
+	}
+
+	/// <summary>Chunk-aware WorldGen.GrowTree.</summary>
+	public static bool GrowTree(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.GrowTree(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.TileFrame.</summary>
+	public static void TileFrame(ChunkGenContext ctx, int x, int y, bool resetFrame = true, bool noBreak = false)
+	{
+		if (!IsInChunkX(ctx, x)) return;
+		WorldGen.TileFrame(x, y, resetFrame, noBreak);
+	}
+
+	/// <summary>Chunk-aware WorldGen.PlacePot.</summary>
+	public static bool PlacePot(ChunkGenContext ctx, int x, int y, ushort type, int style)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.PlacePot(x, y, type, style);
+	}
+
+	/// <summary>Chunk-aware WorldGen.placeTrap.</summary>
+	public static bool PlaceTrap(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return false;
+		return WorldGen.placeTrap(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.Place3x2.</summary>
+	public static void Place3x2(ChunkGenContext ctx, int x, int y, ushort type, int style = 0)
+	{
+		if (!IsInChunkX(ctx, x)) return;
+		WorldGen.Place3x2(x, y, type, style);
+	}
+
+	/// <summary>Chunk-aware WorldGen.ShroomPatch.</summary>
+	public static void ShroomPatch(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return;
+		WorldGen.ShroomPatch(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.oceanDepths. Returns true if x is outside chunk (treat as ocean).</summary>
+	public static bool OceanDepths(ChunkGenContext ctx, int x, int y)
+	{
+		if (!IsInChunkX(ctx, x)) return true;
+		return WorldGen.oceanDepths(x, y);
+	}
+
+	/// <summary>Chunk-aware WorldGen.Convert (4-arg overload).</summary>
+	public static void Convert(ChunkGenContext ctx, int i, int j, int conversionType, int size)
+	{
+		if (!IsInChunkX(ctx, i)) return;
+		WorldGen.Convert(i, j, conversionType, size);
+	}
+
+	/// <summary>Chunk-aware WorldGen.Convert (6-arg overload).</summary>
+	public static void Convert(ChunkGenContext ctx, int i, int j, int conversionType, int size, bool tiles, bool walls)
+	{
+		if (!IsInChunkX(ctx, i)) return;
+		WorldGen.Convert(i, j, conversionType, size, tiles, walls);
+	}
+
+	/// <summary>Chunk-aware WorldGen.AddBuriedChest (7-arg overload).</summary>
+	public static bool AddBuriedChest(ChunkGenContext ctx, int i, int j, int contain, bool notNearOtherChests, int style, bool trySlope, ushort chestTileType)
+	{
+		if (!IsInChunkX(ctx, i)) return false;
+		return WorldGen.AddBuriedChest(i, j, contain, notNearOtherChests, style, trySlope, chestTileType);
 	}
 
 	/// <summary>
