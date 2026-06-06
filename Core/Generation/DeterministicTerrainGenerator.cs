@@ -3274,25 +3274,26 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 			int depthVariation = ctx.HashRange(globalX, 5022, 15, 20);
 			for (int k = 0; k < Main.maxTilesY && (double)k < (double)surfaceY + oceanDepth + (double)depthVariation; k++)
 			{
+				Tile t = Main.tile[x, k];
 				if ((double)k < (double)surfaceY + oceanDepth * 0.75 - 3.0)
 				{
-					Main.tile[x, k].HasTile = false;
+					t.HasTile = false;
 					if (k > surfaceY)
 					{
-						Main.tile[x, k].LiquidAmount = byte.MaxValue;
-						Main.tile[x, k].LiquidType = LiquidID.Water;
+						t.LiquidAmount = byte.MaxValue;
+						t.LiquidType = LiquidID.Water;
 					}
 					else if (k == surfaceY)
 					{
-						Main.tile[x, k].LiquidAmount = 127;
+						t.LiquidAmount = 127;
 					}
 				}
 				else if (k > surfaceY)
 				{
-					Main.tile[x, k].TileType = TileID.Sand;
-					Main.tile[x, k].HasTile = true;
+					t.TileType = TileID.Sand;
+					t.HasTile = true;
 				}
-				Main.tile[x, k].WallType = WallID.None;
+				t.WallType = WallID.None;
 			}
 		}
 	}
@@ -10539,20 +10540,79 @@ public sealed class DeterministicTerrainGenerator : IChunkGenerator
 		return rockLayer;
 	}
 
+	// Markov 链群系转移权重
+	// 索引顺序: Forest=0, Snow=1, Jungle=2, Desert=3, Beach=4, Ocean=5, Corruption=6, Crimson=7
+	// Granite/Marble 不作为独立地表群系，由岩石层叠加逻辑处理
+	private static readonly int[] _biomeInitialWeights = { 40, 15, 15, 15, 0, 0, 8, 7 };
+	private static readonly int[,] _biomeTransitionWeights = {
+		//              Forest  Snow  Jungle  Desert  Beach  Ocean  Corruption  Crimson
+		/* Forest     */ { 25,   12,   12,     12,     0,     8,     8,          8      },
+		/* Snow       */ { 25,   8,    5,      5,      0,     8,     8,          8      },
+		/* Jungle     */ { 25,   5,    8,      5,      0,     8,     8,          8      },
+		/* Desert     */ { 25,   5,    5,      8,      0,     8,     8,          8      },
+		/* Beach      */ { 30,   10,   12,     12,     0,     0,     8,          8      },
+		/* Ocean      */ { 0,    0,    0,      0,      100,   0,     0,          0      }, // Ocean 后必定接 Beach
+		/* Corruption */ { 25,   10,   10,     10,     0,     8,     0,          0      }, // Corruption 与 Crimson 不接壤
+		/* Crimson    */ { 25,   10,   10,     10,     0,     8,     0,          0      }, // Crimson 与 Corruption 不接壤
+	};
+	private static readonly BiomeType[] _surfaceBiomeTypes = {
+		BiomeType.Forest, BiomeType.Snow, BiomeType.Jungle, BiomeType.Desert,
+		BiomeType.Beach, BiomeType.Ocean, BiomeType.Corruption, BiomeType.Crimson
+	};
+
 	/// <summary>
 	/// 获取指定全局 X 坐标的群系类型。
-	/// 使用确定性哈希分配群系区域，与原版一致无邻接约束。
-	/// Ocean 包含深水+海滩过渡，原版海洋区域不区分 Ocean/Beach。
-	/// Desert 避开 Jungle/Snow 由 PassFullDesert 的 tile 级拒绝采样处理。
+	/// 使用 Markov 链分配群系区域，确保群系过渡自然。
+	/// Ocean 后必定接 Beach（成对完整出现），Corruption 与 Crimson 不接壤。
+	/// Granite/Marble 不作为独立地表群系，由岩石层叠加逻辑处理。
 	/// </summary>
 	internal BiomeType GetBiome(long globalX)
 	{
 		long regionIdx = GetBiomeRegionIndex(globalX);
 		if (_biomeRegionTypeCache.TryGetValue(regionIdx, out BiomeType cached))
 			return cached;
-		BiomeType type = (BiomeType)HashRange(regionIdx, 500, 0, (int)BiomeType.Marble + 1);
+		BiomeType type = ComputeBiomeForRegion(regionIdx);
 		_biomeRegionTypeCache[regionIdx] = type;
 		return type;
+	}
+
+	private BiomeType ComputeBiomeForRegion(long regionIdx)
+	{
+		if (regionIdx == 0)
+			return PickWeightedBiome(_biomeInitialWeights, regionIdx, 700);
+
+		// 获取前一个区域的群系（递归但带缓存，实际为顺序计算）
+		BiomeType prevBiome;
+		if (!_biomeRegionTypeCache.TryGetValue(regionIdx - 1, out prevBiome))
+			prevBiome = ComputeBiomeForRegion(regionIdx - 1);
+
+		int prevIdx = Array.IndexOf(_surfaceBiomeTypes, prevBiome);
+		if (prevIdx < 0)
+			return PickWeightedBiome(_biomeInitialWeights, regionIdx, 700);
+
+		// 提取转移权重行
+		int[] weights = new int[_surfaceBiomeTypes.Length];
+		for (int i = 0; i < weights.Length; i++)
+			weights[i] = _biomeTransitionWeights[prevIdx, i];
+		return PickWeightedBiome(weights, regionIdx, 700);
+	}
+
+	private BiomeType PickWeightedBiome(int[] weights, long regionIdx, int hashSeed)
+	{
+		int totalWeight = 0;
+		for (int i = 0; i < weights.Length; i++)
+			totalWeight += weights[i];
+		if (totalWeight <= 0)
+			return BiomeType.Forest;
+		int roll = HashRange(regionIdx, hashSeed, 0, totalWeight);
+		int cumulative = 0;
+		for (int i = 0; i < weights.Length; i++)
+		{
+			cumulative += weights[i];
+			if (roll < cumulative)
+				return _surfaceBiomeTypes[i];
+		}
+		return _surfaceBiomeTypes[0];
 	}
 
 	/// <summary>
