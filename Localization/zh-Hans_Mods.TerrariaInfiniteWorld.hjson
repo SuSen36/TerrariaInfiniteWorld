@@ -1,0 +1,188 @@
+Configs: {
+	InfiniteWorldModConfig: {
+		DisplayName: 无限世界模组配置
+
+		AutoDetectModWorldgenStructures: {
+			Label: 自动检测模组世界生成结构
+			Tooltip: ""
+		}
+
+		AutoModStructureMinTilesPerColumn: {
+			Label: 模组结构每列最少物块数
+			Tooltip: ""
+		}
+
+		AutoModStructureMinWidth: {
+			Label: 模组结构最小宽度
+			Tooltip: ""
+		}
+
+		AutoModStructureMaxWidth: {
+			Label: 模组结构最大宽度
+			Tooltip: ""
+		}
+
+		AutoModStructureMaxColumnGap: {
+			Label: 模组结构最大列间距
+			Tooltip: ""
+		}
+
+		AutoModStructurePadding: {
+			Label: 模组结构边距
+			Tooltip: ""
+		}
+
+		ManualGlobalWorldFeatureCalibrations: {
+			Label: 手动全局世界特征校准
+			Tooltip: ""
+		}
+	}
+
+	ManualGlobalWorldFeatureCalibration: {
+		Tooltip: ""
+
+		Enabled: {
+			Label: 启用
+			Tooltip: ""
+		}
+
+		Id: {
+			Label: 标识
+			Tooltip: ""
+		}
+
+		SourceMod: {
+			Label: 来源模组
+			Tooltip: ""
+		}
+
+		FeatureKey: {
+			Label: 特征键
+			Tooltip: ""
+		}
+
+		Kind: {
+			Label: 类型
+			Tooltip: ""
+		}
+
+		GlobalLeft: {
+			Label: 全局左边界
+			Tooltip: ""
+		}
+
+		GlobalRight: {
+			Label: 全局右边界
+			Tooltip: ""
+		}
+
+		UseSeparateSourceRange: {
+			Label: 使用独立来源范围
+			Tooltip: ""
+		}
+
+		SourceLeft: {
+			Label: 来源左边界
+			Tooltip: ""
+		}
+
+		SourceRight: {
+			Label: 来源右边界
+			Tooltip: ""
+		}
+
+		MinY: {
+			Label: 最小 Y
+			Tooltip: ""
+		}
+
+		MaxY: {
+			Label: 最大 Y
+			Tooltip: ""
+		}
+
+		AnchorX: {
+			Label: 锚点 X
+			Tooltip: ""
+		}
+
+		AnchorY: {
+			Label: 锚点 Y
+			Tooltip: ""
+		}
+
+		IsSourceIsolated: {
+			Label: 来源是否隔离
+			Tooltip: ""
+		}
+
+		RequiresFirstView: {
+			Label: 需要首次视野
+			Tooltip: ""
+		}
+
+		Variant: {
+			Label: 变体
+			Tooltip: ""
+		}
+
+		Data: {
+			Label: 数据
+			Tooltip: ""
+		}
+	}
+
+	GlobalWorldFeatureKind: {
+		Tooltip: ""
+
+		Ocean: {
+			Label: 海洋
+			Tooltip: ""
+		}
+
+		Dungeon: {
+			Label: 地牢
+			Tooltip: ""
+		}
+
+		JungleTemple: {
+			Label: 丛林神庙
+			Tooltip: ""
+		}
+
+		Shimmer: {
+			Label: 微光
+			Tooltip: ""
+		}
+
+		Underworld: {
+			Label: 地狱
+			Tooltip: ""
+		}
+
+		EvilBiome: {
+			Label: 邪恶生物群落
+			Tooltip: ""
+		}
+
+		Meteor: {
+			Label: 陨石
+			Tooltip: ""
+		}
+
+		HardmodeVConversion: {
+			Label: 困难模式 V 转化
+			Tooltip: ""
+		}
+
+		ModStructure: {
+			Label: 模组结构
+			Tooltip: ""
+		}
+
+		Custom: {
+			Label: 自定义
+			Tooltip: ""
+		}
+	}
+}

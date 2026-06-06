@@ -1,12 +1,17 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using Microsoft.Xna.Framework;
 using ReLogic.Utilities;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
+using Terraria.ModLoader.IO;
 using Terraria.Utilities;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Persistence;
+using TerrariaInfiniteWorld.Systems;
 using static Terraria.WorldGen;
 
 namespace TerrariaInfiniteWorld.Core.Generation;
@@ -684,6 +689,174 @@ public static class WorldGenHelper
 		WorldGen.Place3x2(x, y, type, style);
 	}
 
+	/// <summary>Chunk-aware WorldGen.Place2xX.</summary>
+	public static void Place2xX(ChunkGenContext ctx, int x, int y, ushort type, int style = 0)
+	{
+		if (!IsInChunkX(ctx, x) || !IsInChunkX(ctx, x + 1)) return;
+
+		int frameX = style * 36;
+		int frameY = 0;
+		int height = 3;
+		if (type == 105 && style == 34)
+		{
+			type = 349;
+			style = 0;
+			frameX = 0;
+		}
+		if (type == 105)
+		{
+			int frameRowGroup = style / 55;
+			frameX -= 1980 * frameRowGroup;
+			frameY += 54 * frameRowGroup;
+		}
+		if (type == 104)
+		{
+			height = 5;
+		}
+		if (type == 207)
+		{
+			height = 4;
+		}
+
+		int topY = y - height + 1;
+		if (topY < ctx.ChunkStartY || y + 1 >= ctx.ChunkStartY + ctx.Geometry.Height)
+		{
+			return;
+		}
+
+		int localX = ctx.WorldToLocalXUnchecked(x);
+		int localX2 = ctx.WorldToLocalXUnchecked(x + 1);
+		bool canPlace = true;
+		for (int worldY = topY; worldY <= y; worldY++)
+		{
+			int localY = worldY - ctx.ChunkStartY;
+			if (ctx.Chunk[localX, localY].HasTile || ctx.Chunk[localX2, localY].HasTile)
+			{
+				canPlace = false;
+				break;
+			}
+		}
+		if (!canPlace)
+		{
+			return;
+		}
+
+		TileSnapshot belowLeft = ctx.Chunk[localX, y + 1 - ctx.ChunkStartY];
+		TileSnapshot belowRight = ctx.Chunk[localX2, y + 1 - ctx.ChunkStartY];
+		if (!belowLeft.HasTile || !belowRight.HasTile
+			|| !Main.tileSolid[belowLeft.TileType] || Main.tileSolidTop[belowLeft.TileType] || belowLeft.Slope != 0 || belowLeft.HalfBlock || belowLeft.Inactive
+			|| !Main.tileSolid[belowRight.TileType] || Main.tileSolidTop[belowRight.TileType] || belowRight.Slope != 0 || belowRight.HalfBlock || belowRight.Inactive)
+		{
+			return;
+		}
+
+		for (int row = 0; row < height; row++)
+		{
+			int localY = topY - ctx.ChunkStartY + row;
+
+			TileSnapshot left = ctx.Chunk[localX, localY];
+			left.HasTile = true;
+			left.TileType = type;
+			left.FrameX = (short)frameX;
+			left.FrameY = (short)(frameY + row * 18);
+			left.Slope = 0;
+			left.HalfBlock = false;
+			left.Inactive = false;
+			ctx.Chunk[localX, localY] = left;
+
+			TileSnapshot right = ctx.Chunk[localX2, localY];
+			right.HasTile = true;
+			right.TileType = type;
+			right.FrameX = (short)(frameX + 18);
+			right.FrameY = (short)(frameY + row * 18);
+			right.Slope = 0;
+			right.HalfBlock = false;
+			right.Inactive = false;
+			ctx.Chunk[localX2, localY] = right;
+		}
+	}
+
+	/// <summary>Chunk-aware WorldGen.PlaceStatueTrap.</summary>
+	public static void PlaceStatueTrap(ChunkGenContext ctx, int x, int y)
+	{
+		for (int i = -10; i <= 10; i++)
+		{
+			for (int j = -10; j <= 10; j++)
+			{
+				int trapX = x + i;
+				int trapY = y + j;
+				if (!InWorld(ctx, trapX, trapY) || !InWorld(ctx, trapX, trapY + 1))
+				{
+					continue;
+				}
+
+				int localX = ctx.WorldToLocalXUnchecked(trapX);
+				int localY = trapY - ctx.ChunkStartY;
+				TileSnapshot testTile = ctx.Chunk[localX, localY + 1];
+				TileSnapshot tile = ctx.Chunk[localX, localY];
+				if (!tile.HasTile
+					&& testTile.HasTile
+					&& Main.tileSolid[testTile.TileType]
+					&& testTile.Slope == 0
+					&& !testTile.HalfBlock
+					&& !testTile.Inactive
+					&& testTile.TileType != 162)
+				{
+					tile.HasTile = true;
+					tile.TileType = 135;
+					tile.FrameX = 0;
+					tile.FrameY = 0;
+					tile.Slope = 0;
+					tile.HalfBlock = false;
+					tile.Inactive = false;
+					ctx.Chunk[localX, localY] = tile;
+					if (ctx.Chunk[localX, localY].HasTile && ctx.Chunk[localX, localY].TileType == 135)
+					{
+						int lineStartX = x;
+						int lineEndX = trapX;
+						int lineStartY = y;
+						int lineEndY = trapY;
+						if (lineEndX < lineStartX)
+						{
+							Utils.Swap(ref lineEndX, ref lineStartX);
+						}
+						if (lineEndY < lineStartY)
+						{
+							Utils.Swap(ref lineEndY, ref lineStartY);
+						}
+						for (int wireX = lineStartX; wireX <= lineEndX; wireX++)
+						{
+							if (!InWorld(ctx, wireX, y))
+							{
+								continue;
+							}
+
+							int wireLocalX = ctx.WorldToLocalXUnchecked(wireX);
+							int wireLocalY = y - ctx.ChunkStartY;
+							TileSnapshot wireTile = ctx.Chunk[wireLocalX, wireLocalY];
+							wireTile.WireRed = true;
+							ctx.Chunk[wireLocalX, wireLocalY] = wireTile;
+						}
+						for (int wireY = lineStartY; wireY <= lineEndY; wireY++)
+						{
+							if (!InWorld(ctx, trapX, wireY))
+							{
+								continue;
+							}
+
+							int wireLocalX = ctx.WorldToLocalXUnchecked(trapX);
+							int wireLocalY = wireY - ctx.ChunkStartY;
+							TileSnapshot wireTile = ctx.Chunk[wireLocalX, wireLocalY];
+							wireTile.WireRed = true;
+							ctx.Chunk[wireLocalX, wireLocalY] = wireTile;
+						}
+						return;
+					}
+				}
+			}
+		}
+	}
+
 	/// <summary>Chunk-aware WorldGen.ShroomPatch.</summary>
 	public static void ShroomPatch(ChunkGenContext ctx, int x, int y)
 	{
@@ -691,11 +864,104 @@ public static class WorldGenHelper
 		WorldGen.ShroomPatch(x, y);
 	}
 
-	/// <summary>Chunk-aware WorldGen.oceanDepths. Returns true if x is outside chunk (treat as ocean).</summary>
+	/// <summary>
+	/// 确保坐标不在 Ocean/Beach 区域。如果当前坐标在 Ocean/Beach，
+	/// 向两侧搜索最近的非 Ocean 群系区域，将 x 修正到该区域内。
+	/// 替代原版 while(oceanDepths) 拒绝采样——HashRange 是确定性函数，拒绝采样可能无限循环。
+	/// </summary>
+	public static void EnsureNonOcean(ChunkGenContext ctx, ref int x, int y)
+	{
+		BiomeType biome = ctx.GetBiome(x);
+		if (biome != BiomeType.Ocean && biome != BiomeType.Beach)
+			return;
+
+		// 向两侧搜索最近的非 Ocean/Beach 群系区域
+		// 每步偏移约一个群系区域宽度（3-7 段 × 段宽度），最多搜索 50 步
+		for (int offset = 1; offset <= 50; offset++)
+		{
+			int step = offset * 200; // 每步约 200 tiles（一个群系区域的近似宽度）
+			int rightX = x + step;
+			int leftX = x - step;
+			if (leftX < 0) leftX = 0;
+			if (rightX >= Main.maxTilesX) rightX = Main.maxTilesX - 1;
+
+			BiomeType rightBiome = ctx.GetBiome(rightX);
+			if (rightBiome != BiomeType.Ocean && rightBiome != BiomeType.Beach)
+			{
+				x = rightX;
+				return;
+			}
+			if (leftX > 0)
+			{
+				BiomeType leftBiome = ctx.GetBiome(leftX);
+				if (leftBiome != BiomeType.Ocean && leftBiome != BiomeType.Beach)
+				{
+					x = leftX;
+					return;
+				}
+			}
+		}
+		// 兜底：使用世界中心（不应到达此处，Forest 是主导群系）
+		x = Main.maxTilesX / 2;
+	}
+
+	/// <summary>Chunk-aware WorldGen.oceanDepths. Uses GetBiome for infinite world ocean detection.</summary>
 	public static bool OceanDepths(ChunkGenContext ctx, int x, int y)
 	{
-		if (!IsInChunkX(ctx, x)) return true;
-		return WorldGen.oceanDepths(x, y);
+		// 无限世界改造：用群系区域判断替代原版固定坐标范围
+		BiomeType biome = ctx.GetBiome(x);
+		return biome == BiomeType.Ocean || biome == BiomeType.Beach;
+	}
+
+	/// <summary>
+	/// 为 Water Chests pass 查找当前 chunk 内可用的液体坐标。
+	/// 替代原版 while(不是水) 拒绝采样，避免在确定性 HashRange 下反复命中无效点。
+	/// 保留原有“首次采样”和“后续重采样”使用不同 salt 的语义。
+	/// </summary>
+	public static bool TryFindWaterChestLocation(ChunkGenContext ctx, long salt, int initialXSalt, int initialYSalt, int retryXSalt, int retryYSalt, int minY, int maxY, bool allowRemixWater, out int x, out int y, ref int attempt, int maxAttempts = 10000)
+	{
+		x = 0;
+		y = 0;
+		while (attempt <= maxAttempts)
+		{
+			int candidateX;
+			int candidateY;
+			if (attempt == 0)
+			{
+				candidateX = ctx.HashRange(salt * 100 + attempt, initialXSalt, 50, Main.maxTilesX - 50);
+				candidateY = ctx.HashRange(salt * 100 + attempt, initialYSalt, minY, maxY);
+			}
+			else
+			{
+				candidateX = ctx.HashRange(salt * 100 + attempt, retryXSalt, 50, Main.maxTilesX - 50);
+				candidateY = ctx.HashRange(salt * 100 + attempt, retryYSalt, minY, maxY);
+			}
+
+			if (!IsInChunkX(ctx, candidateX))
+			{
+				attempt++;
+				continue;
+			}
+
+			Tile tile = Main.tile[candidateX, candidateY];
+			if (tile.LiquidAmount < 250)
+			{
+				attempt++;
+				continue;
+			}
+
+			if (tile.LiquidType != LiquidID.Water && !notTheBees && !allowRemixWater)
+			{
+				attempt++;
+				continue;
+			}
+
+			x = candidateX;
+			y = candidateY;
+			return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>Chunk-aware WorldGen.Convert (4-arg overload).</summary>
@@ -715,8 +981,201 @@ public static class WorldGenHelper
 	/// <summary>Chunk-aware WorldGen.AddBuriedChest (7-arg overload).</summary>
 	public static bool AddBuriedChest(ChunkGenContext ctx, int i, int j, int contain, bool notNearOtherChests, int style, bool trySlope, ushort chestTileType)
 	{
-		if (!IsInChunkX(ctx, i)) return false;
-		return WorldGen.AddBuriedChest(i, j, contain, notNearOtherChests, style, trySlope, chestTileType);
+		if (!IsInChunkX(ctx, i))
+		{
+			return false;
+		}
+
+		if (chestTileType == 0)
+		{
+			chestTileType = 21;
+		}
+
+		int chunkWorldXStart = (int)ctx.ChunkStartX;
+		int chunkWorldXEnd = chunkWorldXStart + ctx.Geometry.Width;
+		int chunkWorldYStart = ctx.ChunkStartY;
+		int chunkWorldYEnd = chunkWorldYStart + ctx.Geometry.Height;
+		if (j < chunkWorldYStart)
+		{
+			j = chunkWorldYStart;
+		}
+		if (j >= chunkWorldYEnd || j >= Main.maxTilesY - 10)
+		{
+			return false;
+		}
+
+		static bool SolidTile(TileSnapshot tile)
+			=> tile.HasTile
+				&& Main.tileSolid[tile.TileType]
+				&& !Main.tileSolidTop[tile.TileType]
+				&& !tile.HalfBlock
+				&& tile.Slope == 0
+				&& !tile.Inactive;
+
+		static StoredItem[] CaptureItems(Item[] items)
+		{
+			StoredItem[] storedItems = new StoredItem[Chest.maxItems];
+			for (int idx = 0; idx < storedItems.Length; idx++)
+			{
+				Item item = idx < items.Length ? items[idx] : null;
+				if (item == null || item.IsAir)
+				{
+					storedItems[idx] = new StoredItem();
+					continue;
+				}
+
+				using MemoryStream stream = new();
+				TagIO.ToStream(ItemIO.Save(item), stream, compress: false);
+				storedItems[idx] = new StoredItem
+				{
+					Data = stream.ToArray()
+				};
+			}
+
+			return storedItems;
+		}
+
+		int localX = ctx.WorldToLocalXUnchecked(i);
+		int solidY = -1;
+		for (int worldY = j; worldY < chunkWorldYEnd && worldY < Main.maxTilesY - 10; worldY++)
+		{
+			TileSnapshot tile = ctx.Chunk[localX, worldY - chunkWorldYStart];
+			if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Shimmer)
+			{
+				return false;
+			}
+
+			if (SolidTile(tile))
+			{
+				solidY = worldY;
+				break;
+			}
+		}
+
+		if (solidY == -1)
+		{
+			return false;
+		}
+
+		int xMin = Math.Max(0, i - 31);
+		int xMax = Math.Min(Main.maxTilesX - 1, i + 31);
+		int yMin = Math.Max(0, solidY - 31);
+		int yMax = Math.Min(Main.maxTilesY - 1, solidY + 31);
+		int regionWidth = xMax - xMin + 1;
+		int regionHeight = yMax - yMin + 1;
+		TileSnapshot[] tileBackup = new TileSnapshot[regionWidth * regionHeight];
+		for (int worldX = xMin; worldX <= xMax; worldX++)
+		{
+			for (int worldY = yMin; worldY <= yMax; worldY++)
+			{
+				int index = (worldX - xMin) * regionHeight + (worldY - yMin);
+				tileBackup[index] = TileSnapshotAdapter.Capture(Main.tile[worldX, worldY]);
+			}
+		}
+
+		Dictionary<int, Chest> chestBackup = new();
+		for (int chestIndex = 0; chestIndex < Main.chest.Length; chestIndex++)
+		{
+			Chest chest = Main.chest[chestIndex];
+			if (chest == null)
+			{
+				continue;
+			}
+
+			if (chest.x >= xMin - 1 && chest.x <= xMax && chest.y >= yMin - 1 && chest.y <= yMax)
+			{
+				chestBackup[chestIndex] = chest;
+			}
+		}
+
+		UnifiedRandom previousGenRand = WorldGen._genRand;
+		int previousGenRandSeed = WorldGen._genRandSeed;
+		try
+		{
+			for (int worldX = xMin; worldX <= xMax; worldX++)
+			{
+				for (int worldY = yMin; worldY <= yMax; worldY++)
+				{
+					Tile tile = Main.tile[worldX, worldY];
+					if (worldX >= chunkWorldXStart && worldX < chunkWorldXEnd && worldY >= chunkWorldYStart && worldY < chunkWorldYEnd)
+					{
+						TileSnapshotAdapter.Apply(tile, ctx.Chunk[worldX - chunkWorldXStart, worldY - chunkWorldYStart]);
+					}
+					else
+					{
+						tile.ClearEverything();
+					}
+				}
+			}
+
+			int randomSeed = ctx.Hash(((long)i << 32) ^ (uint)solidY, 9910 + style + chestTileType);
+			WorldGen._genRand = new UnifiedRandom(randomSeed);
+			WorldGen._genRandSeed = WorldGen._lastSeed;
+
+			bool placed = WorldGen.AddBuriedChest(i, solidY, contain, notNearOtherChests, style, trySlope, chestTileType);
+			int placedChestIndex = Chest.FindChest(i - 1, solidY - 1);
+			if (!placed || placedChestIndex == -1 || Main.chest[placedChestIndex] == null)
+			{
+				return false;
+			}
+
+			int captureXStart = Math.Max(xMin, chunkWorldXStart);
+			int captureXEnd = Math.Min(xMax, chunkWorldXEnd - 1);
+			int captureYStart = Math.Max(yMin, chunkWorldYStart);
+			int captureYEnd = Math.Min(yMax, chunkWorldYEnd - 1);
+			for (int worldX = captureXStart; worldX <= captureXEnd; worldX++)
+			{
+				for (int worldY = captureYStart; worldY <= captureYEnd; worldY++)
+				{
+					ctx.Chunk[worldX - chunkWorldXStart, worldY - chunkWorldYStart] = TileSnapshotAdapter.Capture(Main.tile[worldX, worldY]);
+				}
+			}
+
+			Chest placedChest = Main.chest[placedChestIndex];
+			for (int chestIdx = ctx.Chunk.Chests.Count - 1; chestIdx >= 0; chestIdx--)
+			{
+				StoredChest existingChest = ctx.Chunk.Chests[chestIdx];
+				if (existingChest.GlobalX == placedChest.x && existingChest.Y == placedChest.y)
+				{
+					ctx.Chunk.Chests.RemoveAt(chestIdx);
+				}
+			}
+
+			ctx.Chunk.Chests.Add(new StoredChest
+			{
+				GlobalX = placedChest.x,
+				Y = placedChest.y,
+				Name = placedChest.name ?? string.Empty,
+				Items = CaptureItems(placedChest.item)
+			});
+			return true;
+		}
+		finally
+		{
+			for (int worldX = xMin; worldX <= xMax; worldX++)
+			{
+				for (int worldY = yMin; worldY <= yMax; worldY++)
+				{
+					int index = (worldX - xMin) * regionHeight + (worldY - yMin);
+					TileSnapshotAdapter.Apply(Main.tile[worldX, worldY], tileBackup[index]);
+				}
+			}
+
+			for (int chestIndex = 0; chestIndex < Main.chest.Length; chestIndex++)
+			{
+				if (chestBackup.TryGetValue(chestIndex, out Chest chest))
+				{
+					Main.chest[chestIndex] = chest;
+				}
+				else if (Main.chest[chestIndex] != null && Main.chest[chestIndex].x >= xMin - 1 && Main.chest[chestIndex].x <= xMax && Main.chest[chestIndex].y >= yMin - 1 && Main.chest[chestIndex].y <= yMax)
+				{
+					Main.chest[chestIndex] = null;
+				}
+			}
+
+			WorldGen._genRand = previousGenRand;
+			WorldGen._genRandSeed = previousGenRandSeed;
+		}
 	}
 
 	/// <summary>
@@ -735,7 +1194,8 @@ public static class WorldGenHelper
 
 	/// <summary>
 	/// Chunk-scoped equivalent of <c>Liquid.QuickWater</c>.
-	/// Only scans and settles liquids within the current chunk's X range instead of the entire world width.
+	/// Only scans for liquids within the current chunk's X range (for performance),
+	/// but settles them using the full Main.tile boundaries (for correctness).
 	/// The algorithm is otherwise identical to vanilla.
 	/// </summary>
 	public static void QuickWater(ChunkGenContext ctx, int verbose = 0, int minY = -1, int maxY = -1)
@@ -766,7 +1226,7 @@ public static class WorldGenHelper
 			{
 				if (Main.tile[i, num].LiquidAmount != 0)
 				{
-					SettleWaterAtChunk(ctx, i, num, startX, endX);
+					SettleWaterAtChunk(ctx, i, num);
 				}
 			}
 		}
@@ -783,9 +1243,10 @@ public static class WorldGenHelper
 
 	/// <summary>
 	/// Chunk-scoped equivalent of <c>Liquid.SettleWaterAt</c>.
-	/// Identical to vanilla except horizontal spread is clamped to [startX, endX).
+	/// Identical to vanilla — uses Main.tile boundaries (5, Main.maxTilesX-5) for horizontal spread,
+	/// not chunk boundaries. Chunk-scoping only applies to the scan range in QuickWater above.
 	/// </summary>
-	private static void SettleWaterAtChunk(ChunkGenContext ctx, int originX, int originY, int startX, int endX)
+	private static void SettleWaterAtChunk(ChunkGenContext ctx, int originX, int originY)
 	{
 		Tile tile = Main.tile[originX, originY];
 		Liquid.tilesIgnoreWater(ignoreSolids: true);
@@ -839,11 +1300,11 @@ public static class WorldGenHelper
 					num6 = num4;
 					num7 = num5;
 				}
-				if (num4 == -1 && probeX < startX)
+				if (num4 == -1 && probeX < 5)
 				{
 					flag6 = true;
 				}
-				else if (num4 == 1 && probeX >= endX)
+				else if (num4 == 1 && probeX > Main.maxTilesX - 5)
 				{
 					flag5 = true;
 				}
@@ -1273,5 +1734,452 @@ public static class WorldGenHelper
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Infinite-world version of GraniteBiome.Place.
+	/// Replicates vanilla granite cave generation with bounds checking for the finite active window.
+	/// </summary>
+	public static bool PlaceGraniteBiome(ChunkGenContext ctx, Point origin)
+	{
+		// 原版 GraniteBiome.Place 的无限世界改造版本
+		// 原版使用 200x200 岩浆模拟 + ±50 lava 检查，需要 150 格边距
+		const int MagmaSize = 200;
+		const int Margin = 150;
+		if (origin.X < Margin || origin.X >= Main.maxTilesX - Margin ||
+			origin.Y < Margin || origin.Y >= Main.maxTilesY - Margin)
+		{
+			return false;
+		}
+		if (Main.tile[origin.X, origin.Y].HasTile)
+		{
+			return false;
+		}
+
+		// BuildMagmaMap
+		double[,] pressureMap = new double[MagmaSize, MagmaSize];
+		double[,] resistanceMap = new double[MagmaSize, MagmaSize];
+		bool[,] activeMap = new bool[MagmaSize, MagmaSize];
+		double[,] targetPressure = new double[MagmaSize, MagmaSize];
+		double[,] targetResistance = new double[MagmaSize, MagmaSize];
+		bool[,] targetActive = new bool[MagmaSize, MagmaSize];
+
+		Point tileOrigin = new Point(origin.X - MagmaSize / 2, origin.Y - MagmaSize / 2);
+
+		for (int i = 0; i < MagmaSize; i++)
+		{
+			for (int j = 0; j < MagmaSize; j++)
+			{
+				int tx = i + tileOrigin.X;
+				int ty = j + tileOrigin.Y;
+				bool solid = WorldGen.SolidTile(tx, ty);
+				resistanceMap[i, j] = solid ? 4.0 : 1.0;
+				activeMap[i, j] = false;
+				targetPressure[i, j] = 0.0;
+				targetResistance[i, j] = resistanceMap[i, j];
+				targetActive[i, j] = false;
+			}
+		}
+
+		// SimulatePressure
+		int num = MagmaSize / 2;
+		int num2 = MagmaSize / 2;
+		int num3 = num;
+		int num4 = num3;
+		int num5 = num2;
+		int num6 = num5;
+
+		Vector2D[] normalisedVectors = new Vector2D[9];
+		normalisedVectors[0] = Vector2D.Normalize(new Vector2D(-1f, -1f));
+		normalisedVectors[1] = Vector2D.Normalize(new Vector2D(-1f, 0f));
+		normalisedVectors[2] = Vector2D.Normalize(new Vector2D(-1f, 1f));
+		normalisedVectors[3] = Vector2D.Normalize(new Vector2D(0f, -1f));
+		normalisedVectors[4] = new Vector2D(0f, 0f);
+		normalisedVectors[5] = Vector2D.Normalize(new Vector2D(0f, 1f));
+		normalisedVectors[6] = Vector2D.Normalize(new Vector2D(1f, -1f));
+		normalisedVectors[7] = Vector2D.Normalize(new Vector2D(1f, 0f));
+		normalisedVectors[8] = Vector2D.Normalize(new Vector2D(1f, 1f));
+
+		for (int iter = 0; iter < 300; iter++)
+		{
+			for (int j = num3; j <= num4; j++)
+			{
+				for (int k = num5; k <= num6; k++)
+				{
+					if (!activeMap[j, k]) continue;
+					double pressure = pressureMap[j, k];
+					double resist = resistanceMap[j, k];
+					double num7 = 0.0;
+					Vector2D val = Vector2D.Zero;
+					for (int l = -1; l <= 1; l++)
+					{
+						for (int m = -1; m <= 1; m++)
+						{
+							if (l == 0 && m == 0) continue;
+							Vector2D val2 = normalisedVectors[(l + 1) * 3 + (m + 1)];
+							double pressure2 = pressureMap[j + l, k + m];
+							bool isActive2 = activeMap[j + l, k + m];
+							if (pressure > 0.01 && !isActive2)
+							{
+								if (l == -1) num3 = Utils.Clamp(j + l, 1, num3);
+								else num4 = Utils.Clamp(j + l, num4, MagmaSize - 2);
+								if (m == -1) num5 = Utils.Clamp(k + m, 1, num5);
+								else num6 = Utils.Clamp(k + m, num6, MagmaSize - 2);
+								targetActive[j + l, k + m] = true;
+							}
+							num7 += pressure2;
+							val += pressure2 * val2;
+						}
+					}
+					num7 /= 8.0;
+					if (num7 > resist)
+					{
+						double num8 = val.Length() / 8.0;
+						double val3 = Math.Max(num7 - num8 - pressure, 0.0) + num8 + pressure * 0.875 - resist;
+						val3 = Math.Max(0.0, val3);
+						targetPressure[j, k] = val3;
+						targetResistance[j, k] = Math.Max(0.0, resist - val3 * 0.02);
+						targetActive[j, k] = true;
+					}
+				}
+			}
+			if (iter < 2)
+			{
+				targetPressure[num, num2] = 25.0;
+				targetActive[num, num2] = true;
+			}
+			// Swap
+			var tmpP = pressureMap; pressureMap = targetPressure; targetPressure = tmpP;
+			var tmpR = resistanceMap; resistanceMap = targetResistance; targetResistance = tmpR;
+			var tmpA = activeMap; activeMap = targetActive; targetActive = tmpA;
+			// Copy active state to target for next iteration
+			for (int j2 = 0; j2 < MagmaSize; j2++)
+				for (int k2 = 0; k2 < MagmaSize; k2++)
+				{
+					targetPressure[j2, k2] = pressureMap[j2, k2];
+					targetResistance[j2, k2] = resistanceMap[j2, k2];
+					targetActive[j2, k2] = activeMap[j2, k2];
+				}
+		}
+
+		// ShouldUseLava
+		bool useLava = true;
+		if (tileOrigin.Y + num2 <= GenVars.lavaLine - 30)
+		{
+			useLava = false;
+		}
+		else
+		{
+			for (int i = -50; i < 50; i++)
+			{
+				for (int j = -50; j < 50; j++)
+				{
+					int cx = tileOrigin.X + num + i;
+					int cy = tileOrigin.Y + num2 + j;
+					if (cx < 0 || cx >= Main.maxTilesX || cy < 0 || cy >= Main.maxTilesY) continue;
+					Tile t = Main.tile[cx, cy];
+					if (t.HasTile)
+					{
+						ushort type = t.TileType;
+						if (type == 147 || (uint)(type - 161) <= 2u || type == 200)
+						{
+							useLava = false;
+							break;
+						}
+					}
+				}
+				if (!useLava) break;
+			}
+		}
+
+		// PlaceGranite
+		ushort graniteType = 368;
+		ushort graniteWall = 180;
+		if (drunkWorldGen)
+		{
+			graniteType = 367;
+			graniteWall = 178;
+		}
+
+		for (int i = num3; i <= num4; i++)
+		{
+			for (int j = num5; j <= num6; j++)
+			{
+				if (!activeMap[i, j]) continue;
+				int tx = tileOrigin.X + i;
+				int ty = tileOrigin.Y + j;
+				if (tx < 0 || tx >= Main.maxTilesX || ty < 0 || ty >= Main.maxTilesY) continue;
+
+				Tile tile = Main.tile[tx, ty];
+				double num2v = Math.Sin((double)ty * 0.4) * 0.7 + 1.2;
+				double num3v = 0.2 + 0.5 / Math.Sqrt(Math.Max(0.0, pressureMap[i, j] - resistanceMap[i, j]));
+				if (Math.Max(1.0 - Math.Max(0.0, num2v * num3v), pressureMap[i, j] / 15.0) > 0.35 + (WorldGen.SolidTile(tx, ty) ? 0.0 : 0.5))
+				{
+					if (TileID.Sets.Ore[tile.TileType])
+					{
+						tile.ResetToType(tile.TileType);
+					}
+					else
+					{
+						tile.ResetToType(graniteType);
+					}
+					tile.WallType = graniteWall;
+				}
+				else if (resistanceMap[i, j] < 0.01)
+				{
+					WorldGen.KillTile(tx, ty);
+					tile.WallType = graniteWall;
+				}
+				if (tile.LiquidAmount > 0 && useLava)
+				{
+					tile.LiquidType = 1;
+				}
+			}
+		}
+
+		// CleanupTiles
+		List<Point16> cleanupList = new List<Point16>();
+		for (int i = num3; i <= num4; i++)
+		{
+			for (int j = num5; j <= num6; j++)
+			{
+				if (!activeMap[i, j]) continue;
+				int tx = tileOrigin.X + i;
+				int ty = tileOrigin.Y + j;
+				if (tx < 1 || tx >= Main.maxTilesX - 1 || ty < 1 || ty >= Main.maxTilesY - 1) continue;
+				if (!WorldGen.SolidTile(tx, ty)) continue;
+				int solidCount = 0;
+				for (int k = -1; k <= 1; k++)
+				{
+					for (int l = -1; l <= 1; l++)
+					{
+						if (WorldGen.SolidTile(tx + k, ty + l))
+							solidCount++;
+					}
+				}
+				if (solidCount < 3)
+					cleanupList.Add(new Point16(tx, ty));
+			}
+		}
+		foreach (Point16 item in cleanupList)
+		{
+			WorldGen.KillTile(item.X, item.Y);
+			Main.tile[item.X, item.Y].WallType = graniteWall;
+		}
+
+		// PlaceDecorations
+		FastRandom fastRandom = new FastRandom(Main.ActiveWorldFileData.Seed).WithModifier(65440uL);
+		for (int i = num3; i <= num4; i++)
+		{
+			for (int j = num5; j <= num6; j++)
+			{
+				if (!activeMap[i, j]) continue;
+				int tx = tileOrigin.X + i;
+				int ty = tileOrigin.Y + j;
+				if (tx < 1 || tx >= Main.maxTilesX - 1 || ty < 1 || ty >= Main.maxTilesY - 1) continue;
+
+				WorldGen.TileFrame(tx, ty);
+				WorldGen.SquareWallFrame(tx, ty);
+				FastRandom fastRandom2 = fastRandom.WithModifier(tx, ty);
+				if (fastRandom2.Next(8) == 0 && Main.tile[tx, ty].HasTile)
+				{
+					if (!Main.tile[tx, ty + 1].HasTile)
+						WorldGen.PlaceUncheckedStalactite(tx, ty + 1, fastRandom2.Next(2) == 0, fastRandom2.Next(3), false);
+					if (!Main.tile[tx, ty - 1].HasTile)
+						WorldGen.PlaceUncheckedStalactite(tx, ty - 1, fastRandom2.Next(2) == 0, fastRandom2.Next(3), false);
+				}
+				if (fastRandom2.Next(2) == 0)
+				{
+					Tile.SmoothSlope(tx, ty);
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Infinite-world version of GraniteBiome.CanPlace.
+	/// </summary>
+	public static bool GraniteCanPlace(Point origin)
+	{
+		if (WorldGen.BiomeTileCheck(origin.X, origin.Y))
+			return false;
+		return !Main.tile[origin.X, origin.Y].HasTile;
+	}
+
+	/// <summary>
+	/// Infinite-world version of MarbleBiome.Place.
+	/// Replicates vanilla marble cave generation with bounds checking for the finite active window.
+	/// </summary>
+	public static bool PlaceMarbleBiome(ChunkGenContext ctx, Point origin)
+	{
+		// 原版 MarbleBiome.Place 的无限世界改造版本
+		// Marble biome 最大约 150x60 tiles (50 slabs * 3 scale), 需要 80 格边距
+		const int Margin = 80;
+		if (origin.X < Margin || origin.X >= Main.maxTilesX - Margin ||
+			origin.Y < Margin || origin.Y >= Main.maxTilesY - Margin)
+		{
+			return false;
+		}
+		if (WorldGen.BiomeTileCheck(origin.X, origin.Y))
+		{
+			return false;
+		}
+
+		// 原版 MarbleBiome 内部使用 Slab 结构和 genRand，这里用 HashRange 替代随机
+		// Slab 尺寸：num (80-150)/3 x num2 (40-60)/3
+		int num = ctx.HashRange(origin.X * 100 + origin.Y, 5550, 80 / 3, 150 / 3);
+		int num2 = ctx.HashRange(origin.X * 100 + origin.Y, 5551, 40 / 3, 60 / 3);
+		int num3 = (num2 * 3 - ctx.HashRange(origin.X * 100 + origin.Y, 5552, 20, 30)) / 3;
+
+		origin.X -= num * 3 / 2;
+		origin.Y -= num2 * 3 / 2;
+
+		// 再次检查偏移后的边界
+		if (origin.X < 1 || origin.X + num * 3 + 2 >= Main.maxTilesX - 1 ||
+			origin.Y < 1 || origin.Y + num2 * 3 + 2 >= Main.maxTilesY - 1)
+		{
+			return false;
+		}
+
+		// Slab states
+		bool[,] slabSolid = new bool[num + 2, num2 + 2];
+		bool[,] slabWall = new bool[num + 2, num2 + 2];
+
+		for (int i = -1; i < num + 1; i++)
+		{
+			double num4 = (double)(i - num / 2) / (double)num + 0.5;
+			int num5 = (int)((0.5 - Math.Abs(num4 - 0.5)) * 5.0) - 2;
+			for (int j = -1; j < num2 + 1; j++)
+			{
+				bool hasWall = true;
+				bool flag = false;
+				bool flag2 = IsGroupSolid(i * 3 + origin.X, j * 3 + origin.Y, 3);
+				int num6 = Math.Abs(j - num2 / 2) - num3 / 4 + num5;
+				if (num6 > 3)
+				{
+					flag = flag2;
+					hasWall = false;
+				}
+				else if (num6 > 0)
+				{
+					flag = j - num2 / 2 > 0 || flag2;
+					hasWall = j - num2 / 2 < 0 || num6 <= 2;
+				}
+				else if (num6 == 0)
+				{
+					flag = ctx.HashRange(origin.X * 100 + i * 10 + j, 5553, 0, 1) == 0 && (j - num2 / 2 > 0 || flag2);
+				}
+				if (Math.Abs(num4 - 0.5) > 0.35 + ctx.HashRange(origin.X * 100 + i * 10 + j, 5554, 0, 1000) / 10000.0 && !flag2)
+				{
+					hasWall = false;
+					flag = false;
+				}
+				slabSolid[i + 1, j + 1] = flag;
+				slabWall[i + 1, j + 1] = hasWall;
+			}
+		}
+
+		// SmoothSlope
+		for (int k = 0; k < num; k++)
+		{
+			for (int l = 0; l < num2; l++)
+			{
+				int si = k + 1;
+				int sj = l + 1;
+				if (!slabSolid[si, sj]) continue;
+				bool top = slabSolid[si, sj - 1];
+				bool bottom = slabSolid[si, sj + 1];
+				bool left = slabSolid[si - 1, sj];
+				bool right = slabSolid[si + 1, sj];
+				// 简化：保留 solid 状态，不做斜面细分（原版斜面在 PlaceSlab 中处理）
+			}
+		}
+
+		// Place slabs
+		ushort marbleType = 367;
+		ushort marbleWall = 178;
+		if (drunkWorldGen)
+		{
+			marbleType = 368;
+			marbleWall = 180;
+		}
+
+		int num7 = num / 2;
+		int num8 = num2 / 2;
+		int num9 = (num8 + 1) * (num8 + 1);
+		double num11 = 0.0;
+		double value = ctx.HashRange(origin.X * 100, 5555, 0, 10000) / 5000.0 - 1.0;
+		double num10 = ctx.HashRange(origin.X * 100, 5556, 0, 10000) / 5000.0 - 1.0;
+		double value2 = ctx.HashRange(origin.X * 100, 5557, 0, 10000) / 5000.0 - 1.0;
+
+		for (int m = 0; m <= num; m++)
+		{
+			double num12 = (double)num8 / (double)num7 * (double)(m - num7);
+			int num13 = Math.Min(num8, (int)Math.Sqrt(Math.Max(0.0, (double)num9 - num12 * num12)));
+			num11 = ((m >= num / 2) ? (num11 + Utils.Lerp(num10, value2, (double)m / (double)(num / 2) - 1.0)) : (num11 + Utils.Lerp(value, num10, (double)m / (double)(num / 2))));
+
+			for (int n = num8 - num13; n <= num8 + num13; n++)
+			{
+				bool solid = slabSolid[m + 1, n + 1];
+				bool hasWall = slabWall[m + 1, n + 1];
+				int slabOriginX = m * 3 + origin.X;
+				int slabOriginY = n * 3 + origin.Y + (int)num11;
+
+				// PlaceSlab 简化版：3x3 区域
+				for (int sx = 0; sx < 3; sx++)
+				{
+					for (int sy = 0; sy < 3; sy++)
+					{
+						int tx = slabOriginX + sx;
+						int ty = slabOriginY + sy;
+						if (tx < 0 || tx >= Main.maxTilesX || ty < 0 || ty >= Main.maxTilesY) continue;
+
+						Tile tile = Main.tile[tx, ty];
+						if (solid)
+						{
+							if (TileID.Sets.Ore[tile.TileType])
+								tile.ResetToType(tile.TileType);
+							else
+								tile.ResetToType(marbleType);
+						}
+						else
+						{
+							tile.HasTile = false;
+						}
+						if (hasWall)
+						{
+							tile.WallType = marbleWall;
+						}
+						WorldGen.TileFrame(tx, ty);
+						WorldGen.SquareWallFrame(tx, ty);
+						Tile.SmoothSlope(tx, ty);
+					}
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// Infinite-world version of MarbleBiome.IsGroupSolid.
+	/// </summary>
+	private static bool IsGroupSolid(int x, int y, int scale)
+	{
+		int num = 0;
+		for (int i = 0; i < scale; i++)
+		{
+			for (int j = 0; j < scale; j++)
+			{
+				if (x + i >= 0 && x + i < Main.maxTilesX && y + j >= 0 && y + j < Main.maxTilesY)
+				{
+					if (WorldGen.SolidOrSlopedTile(x + i, y + j))
+						num++;
+				}
+			}
+		}
+		return num > scale / 4 * 3;
 	}
 }

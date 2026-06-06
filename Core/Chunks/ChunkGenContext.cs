@@ -80,6 +80,12 @@ public sealed class ChunkGenContext
 	/// </summary>
 	public double GetRockLayer(long globalX) => _generator.GetRockLayer(globalX);
 
+	/// <summary>
+	/// 获取指定全局 X 坐标的群系类型。
+	/// 使用 Markov 链分配，Ocean 后必定接 Beach，Corruption 与 Crimson 不接壤。
+	/// </summary>
+	public BiomeType GetBiome(long globalX) => _generator.GetBiome(globalX);
+
 	// --- 世界坐标 ↔ chunk 局部坐标转换 ---
 
 	/// <summary>

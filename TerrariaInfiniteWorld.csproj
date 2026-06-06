@@ -38,6 +38,10 @@
 		<Compile Remove="Systems\RedirectedWorldgenChunkGenerator.cs" />
 		<Compile Remove="Core\Worldgen\RedirectedWorldgenCompatibilityContext.cs" />
 		<Compile Remove="Core\Worldgen\GenVarProjectionScope.cs" />
+		<Compile Remove="references\**" />
+		<None Remove="references\**" />
+		<Content Remove="references\**" />
+		<EmbeddedResource Remove="references\**" />
 	</ItemGroup>
 
 	<ItemGroup>
