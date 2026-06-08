@@ -5,16 +5,12 @@ using System.Linq;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Terraria;
-using Terraria.Chat;
-using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Generation;
 using Terraria.ID;
 using Terraria.IO;
-using Terraria.Localization;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
-using Terraria.ObjectData;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
@@ -41,7 +37,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly InfiniteWorldConfig _config = new();
 	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
-	private readonly InfiniteWorldPylonRegistry _pylonRegistry = new();
 	private ActiveWindow? _window;
 	private FileChunkStore? _store;
 	private IChunkGenerator? _generator;
@@ -188,7 +183,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		ResetNpcSpawnLimitViews();
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
-		_pylonRegistry.Clear();
 		InvalidateBoundaryCoverage();
 		_initialized = false;
 		_leftEdgeGenerated = false;
@@ -279,7 +273,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		// Ensure the runtime is set up so we have a window and generator.
 		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_generator ??= new DeterministicTerrainGenerator(
+		_generator ??= new ChunkGenerator(
 			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
 			(int)Main.worldSurface,
 			(int)Main.rockLayer);
@@ -307,7 +301,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
-		_pylonRegistry.Load(tag);
 		_lastSyncedOriginX = originX;
 		EnsureRuntime();
 	}
@@ -326,7 +319,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
-		_pylonRegistry.Save(tag);
 	}
 
 	public override void NetSend(BinaryWriter writer)
@@ -1160,364 +1152,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return _window != null;
 	}
 
-	internal List<StoredPylonEntry> GetPylonEntries()
-	{
-		if (_window != null)
-		{
-			Main.PylonSystem.RequestImmediateUpdate();
-			_pylonRegistry.UpdateFromActiveWindow(_window, info => IsDestinationPylonValid(info, Main.LocalPlayer));
-		}
-
-		List<StoredPylonEntry> all = _pylonRegistry.GetSortedEntries();
-		if (_window == null)
-		{
-			return all;
-		}
-
-		List<StoredPylonEntry> valid = new(all.Count);
-		foreach (StoredPylonEntry entry in all)
-		{
-			if (!_window.ContainsGlobal(entry.GlobalX, entry.Y))
-			{
-				if (entry.IsTeleportDestinationValid && !NPC.AnyDanger(quickBossNPCCheck: false, ignorePillarsAndMoonlordCountdown: true))
-				{
-					valid.Add(entry);
-				}
-
-				continue;
-			}
-
-			if (TryFindLoadedPylon(entry, out TeleportPylonInfo found) && IsDestinationPylonValid(found, Main.LocalPlayer))
-			{
-				valid.Add(entry);
-			}
-		}
-
-		return valid;
-	}
-
-	private bool IsDestinationPylonValid(TeleportPylonInfo info, Player player)
-	{
-		return IsDestinationPylonValid(info, player, out _);
-	}
-
-	private bool IsDestinationPylonValid(TeleportPylonInfo info, Player player, out string? errorKey)
-	{
-		errorKey = null;
-		bool destinationPylonValid = true;
-		if (!IsPylonNpcCountValid(info))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseNotEnoughNPCs";
-			destinationPylonValid = false;
-		}
-		else if (!IsPylonDangerValid(info))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseThereIsDanger";
-			destinationPylonValid = false;
-		}
-		else if (IsEarlyLihzahrdTemplePylon(info))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseAccessingLihzahrdTempleEarly";
-			destinationPylonValid = false;
-		}
-		else if (!IsPylonBiomeValid(info, player))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseNotMeetingBiomeRequirements";
-			destinationPylonValid = false;
-		}
-
-		info.ModPylon?.ValidTeleportCheck_DestinationPostCheck(info, ref destinationPylonValid, ref errorKey);
-		return destinationPylonValid;
-	}
-
-	private static bool IsPylonNpcCountValid(TeleportPylonInfo info)
-	{
-		int necessaryNPCCount = GetNecessaryPylonNpcCount(info);
-		bool? modNpc = PylonLoader.ValidTeleportCheck_PreNPCCount(info, ref necessaryNPCCount);
-		if (modNpc.HasValue)
-		{
-			return modNpc.Value;
-		}
-
-		return info.ModPylon?.ValidTeleportCheck_NPCCount(info, necessaryNPCCount)
-			?? TeleportPylonsSystem.DoesPositionHaveEnoughNPCs(necessaryNPCCount, info.PositionInTiles);
-	}
-
-	private static bool IsPylonDangerValid(TeleportPylonInfo info)
-	{
-		bool? modDanger = PylonLoader.ValidTeleportCheck_PreAnyDanger(info);
-		if (modDanger.HasValue)
-		{
-			return modDanger.Value;
-		}
-
-		return info.ModPylon?.ValidTeleportCheck_AnyDanger(info)
-			?? !NPC.AnyDanger(quickBossNPCCheck: false, ignorePillarsAndMoonlordCountdown: true);
-	}
-
-	private static bool IsEarlyLihzahrdTemplePylon(TeleportPylonInfo info)
-	{
-		return !NPC.downedPlantBoss && (double)info.PositionInTiles.Y > Main.worldSurface &&
-			Framing.GetTileSafely(info.PositionInTiles.X, info.PositionInTiles.Y).WallType == WallID.LihzahrdBrickUnsafe;
-	}
-
-	private static bool IsPylonBiomeValid(TeleportPylonInfo info, Player player)
-	{
-		if (Main.netMode != NetmodeID.Server && Main.DroneCameraTracker != null && Main.DroneCameraTracker.IsInUse())
-		{
-			return false;
-		}
-
-		SceneMetrics metrics = new();
-		metrics.ScanAndExportToMain(new SceneMetricsScanSettings
-		{
-			VisualScanArea = null,
-			BiomeScanCenterPositionInWorld = info.PositionInTiles.ToWorldCoordinates(),
-			ScanOreFinderData = false
-		});
-
-		bool? modBiome = PylonLoader.ValidTeleportCheck_PreBiomeRequirements(info, metrics);
-		if (modBiome.HasValue)
-		{
-			return modBiome.Value;
-		}
-
-		return info.ModPylon?.ValidTeleportCheck_BiomeRequirements(info, metrics)
-			?? IsVanillaPylonBiomeValid(info, metrics);
-	}
-
-	private static bool IsVanillaPylonBiomeValid(TeleportPylonInfo info, SceneMetrics metrics)
-	{
-		switch (info.TypeOfPylon)
-		{
-			case TeleportPylonType.SurfacePurity:
-				bool surface = (double)info.PositionInTiles.Y <= Main.worldSurface;
-				if (Main.remixWorld)
-				{
-					surface = (double)info.PositionInTiles.Y > Main.rockLayer && info.PositionInTiles.Y < Main.maxTilesY - 350;
-				}
-
-				bool edge = info.PositionInTiles.X >= Main.maxTilesX - 380 || info.PositionInTiles.X <= 380;
-				if (!surface || edge)
-				{
-					return false;
-				}
-
-				return !metrics.EnoughTilesForJungle && !metrics.EnoughTilesForSnow && !metrics.EnoughTilesForDesert &&
-					!metrics.EnoughTilesForGlowingMushroom && !metrics.EnoughTilesForHallow && !metrics.EnoughTilesForCrimson &&
-					!metrics.EnoughTilesForCorruption;
-			case TeleportPylonType.Jungle:
-				return metrics.EnoughTilesForJungle;
-			case TeleportPylonType.Snow:
-				return metrics.EnoughTilesForSnow;
-			case TeleportPylonType.Desert:
-				return metrics.EnoughTilesForDesert;
-			case TeleportPylonType.Beach:
-				bool beachHeight = (double)info.PositionInTiles.Y <= Main.worldSurface && (double)info.PositionInTiles.Y > Main.worldSurface * 0.35d;
-				bool beachEdge = info.PositionInTiles.X >= Main.maxTilesX - 380 || info.PositionInTiles.X <= 380;
-				if (Main.remixWorld)
-				{
-					beachHeight |= (double)info.PositionInTiles.Y > Main.rockLayer && info.PositionInTiles.Y < Main.maxTilesY - 350;
-					beachEdge |= (double)info.PositionInTiles.X < (double)Main.maxTilesX * 0.43d || (double)info.PositionInTiles.X > (double)Main.maxTilesX * 0.57d;
-				}
-
-				return beachEdge && beachHeight;
-			case TeleportPylonType.GlowingMushroom:
-				if (Main.remixWorld && info.PositionInTiles.Y >= Main.maxTilesY - 200)
-				{
-					return false;
-				}
-
-				return metrics.EnoughTilesForGlowingMushroom;
-			case TeleportPylonType.Hallow:
-				return metrics.EnoughTilesForHallow;
-			case TeleportPylonType.Underground:
-				return (double)info.PositionInTiles.Y >= Main.worldSurface;
-			case TeleportPylonType.Victory:
-			default:
-				return true;
-		}
-	}
-
-	private static int GetNecessaryPylonNpcCount(TeleportPylonInfo info)
-	{
-		return info.TypeOfPylon == TeleportPylonType.Victory ? 0 : 2;
-	}
-
-	private bool TryFindLoadedPylon(StoredPylonEntry entry, out TeleportPylonInfo info)
-	{
-		info = default;
-		if (_window == null || !_window.ContainsGlobal(entry.GlobalX, entry.Y))
-		{
-			return false;
-		}
-
-		int localX = _window.ToLocalX(entry.GlobalX);
-		foreach (TeleportPylonInfo pylon in Main.PylonSystem.Pylons)
-		{
-			if (pylon.PositionInTiles.X == localX && pylon.PositionInTiles.Y == entry.Y && pylon.TypeOfPylon == entry.PylonType)
-			{
-				info = pylon;
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	internal bool TryGetPylonEntryAtLocalTile(int tileX, int tileY, out StoredPylonEntry entry)
-	{
-		entry = default;
-		if (_window == null)
-		{
-			return false;
-		}
-
-		Main.PylonSystem.RequestImmediateUpdate();
-		lock (TileEntity.EntityCreationLock)
-		{
-			foreach (TileEntity tileEntity in TileEntity.ByID.Values)
-			{
-				if (tileEntity is not IPylonTileEntity || !_window.ContainsLocal(tileEntity.Position.X, tileEntity.Position.Y) ||
-					!DoesPylonTileContain(tileEntity.Position, tileX, tileY))
-				{
-					continue;
-				}
-
-				foreach (TeleportPylonInfo pylon in Main.PylonSystem.Pylons)
-				{
-					if (pylon.PositionInTiles != tileEntity.Position)
-					{
-						continue;
-					}
-
-					entry = new StoredPylonEntry(_window.ToGlobalX(pylon.PositionInTiles.X), pylon.PositionInTiles.Y, pylon.TypeOfPylon,
-						IsDestinationPylonValid(pylon, Main.LocalPlayer));
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	private static bool DoesPylonTileContain(Point16 pylonPosition, int tileX, int tileY)
-	{
-		TileObjectData tileData = TileObjectData.GetTileData(Framing.GetTileSafely(pylonPosition.X, pylonPosition.Y));
-		int width = tileData?.Width ?? 3;
-		int height = tileData?.Height ?? 4;
-		return tileX >= pylonPosition.X && tileX < pylonPosition.X + width && tileY >= pylonPosition.Y && tileY < pylonPosition.Y + height;
-	}
-
-	private static bool IsNearbyPylonValid(TeleportPylonInfo info, Player player, out string? errorKey)
-	{
-		errorKey = null;
-		if (!player.InInteractionRange(info.PositionInTiles.X, info.PositionInTiles.Y, TileReachCheckSettings.Pylons))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecausePlayerIsNotNearAPylon";
-			return false;
-		}
-
-		if (!IsPylonNpcCountValid(info))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseNotEnoughNPCsAtCurrentPylon";
-			return false;
-		}
-
-		if (!IsPylonBiomeValid(info, player))
-		{
-			errorKey = "Net.CannotTeleportToPylonBecauseNotMeetingBiomeRequirements";
-			return false;
-		}
-
-		return true;
-	}
-
-	internal void RequestPylonTeleport(Player player, StoredPylonEntry source, StoredPylonEntry destination)
-	{
-		if (!CanOverridePlayerTeleport(player))
-		{
-			return;
-		}
-
-		if (Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			InfiniteWorldNet.SendPylonTeleportRequest(player.whoAmI, source.GlobalX, source.Y, source.PylonType,
-				destination.GlobalX, destination.Y, destination.PylonType);
-			return;
-		}
-
-		ExecutePylonTeleport(player, source.GlobalX, source.Y, source.PylonType, destination.GlobalX, destination.Y, destination.PylonType);
-	}
-
-	internal void ExecutePylonTeleport(Player player, long sourceGlobalTileX, int sourceTileY, TeleportPylonType sourcePylonType,
-		long destinationGlobalTileX, int destinationTileY, TeleportPylonType destinationPylonType)
-	{
-		StoredPylonEntry sourceEntry = new(sourceGlobalTileX, sourceTileY, sourcePylonType, true);
-		string? errorKey = null;
-		if (!TryFindLoadedPylon(sourceEntry, out TeleportPylonInfo sourceInfo) || !IsNearbyPylonValid(sourceInfo, player, out errorKey))
-		{
-			SendPylonFailure(player, errorKey ?? "Net.CannotTeleportToPylonBecausePlayerIsNotNearAPylon");
-			return;
-		}
-
-		if (!MoveWindowToLoadedTeleportView(destinationGlobalTileX))
-		{
-			return;
-		}
-
-		Main.PylonSystem.RequestImmediateUpdate();
-
-		StoredPylonEntry destinationEntry = new(destinationGlobalTileX, destinationTileY, destinationPylonType, true);
-		if (!TryFindLoadedPylon(destinationEntry, out TeleportPylonInfo destinationInfo))
-		{
-			return;
-		}
-
-		if (!IsDestinationPylonValid(destinationInfo, player, out errorKey))
-		{
-			SendPylonFailure(player, errorKey ?? "Net.CannotTeleportToPylonBecauseNotMeetingBiomeRequirements");
-			return;
-		}
-
-		bool destinationPylonValid = true;
-		bool anyNearbyValidPylon = true;
-		sourceInfo.ModPylon?.ValidTeleportCheck_NearbyPostCheck(sourceInfo, ref destinationPylonValid, ref anyNearbyValidPylon, ref errorKey);
-		PylonLoader.PostValidTeleportCheck(destinationInfo, sourceInfo, ref destinationPylonValid, ref anyNearbyValidPylon, ref errorKey);
-		if (!destinationPylonValid || !anyNearbyValidPylon)
-		{
-			SendPylonFailure(player, errorKey ?? "Net.CannotTeleportToPylonBecausePlayerIsNotNearAPylon");
-			return;
-		}
-
-		Vector2 teleportationPosition = destinationInfo.PositionInTiles.ToWorldCoordinates() - new Vector2(0f, (float)player.HeightOffsetBoost);
-		destinationInfo.ModPylon?.ModifyTeleportationPosition(destinationInfo, ref teleportationPosition);
-		int teleportStyle = 9;
-		int pylonType = (int)destinationInfo.TypeOfPylon;
-		player.Teleport(teleportationPosition, teleportStyle, pylonType);
-		player.velocity = Vector2.Zero;
-		if (Main.netMode == NetmodeID.Server)
-		{
-			RemoteClient.CheckSection(player.whoAmI, player.position);
-			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, teleportationPosition.X, teleportationPosition.Y,
-				teleportStyle, 0, pylonType);
-		}
-	}
-
-	private static void SendPylonFailure(Player player, string errorKey)
-	{
-		if (Main.netMode == NetmodeID.Server)
-		{
-			ChatHelper.SendChatMessageToClient(NetworkText.FromKey(errorKey), new Color(255, 240, 20), player.whoAmI);
-			return;
-		}
-
-		if (player.whoAmI == Main.myPlayer)
-		{
-			Main.NewText(Language.GetTextValue(errorKey), 255, 240, 20);
-		}
-	}
-
 	private static void EnsureNpcSpawnLimitViews()
 	{
 		if (_npcSpawnLimitViewOrigins.Length == Main.npc.Length)
@@ -1854,15 +1488,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_store ??= new FileChunkStore(GetChunkStorePath());
-		_generator ??= new DeterministicTerrainGenerator(
+		_generator ??= new ChunkGenerator(
 			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
 			(int)Main.worldSurface,
 			(int)Main.rockLayer);
-	}
-
-	private static InfiniteWorldModConfig GetStructureConfig()
-	{
-		return ModContent.GetInstance<InfiniteWorldModConfig>();
 	}
 
 	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
@@ -2142,8 +1771,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		Main.PylonSystem.RequestImmediateUpdate();
-		_pylonRegistry.UpdateFromActiveWindow(_window, info => IsDestinationPylonValid(info, Main.LocalPlayer));
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)

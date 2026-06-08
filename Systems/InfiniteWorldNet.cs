@@ -13,8 +13,7 @@ internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
 	PlayerGlobalPosition,
-	PlayerRestorePosition,
-	PylonTeleportRequest
+	PlayerRestorePosition
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -24,8 +23,7 @@ internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, d
 internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
 /// <summary>
-/// 无限世界网络通信工具类。处理窗口状态同步、玩家全局位置同步、
-/// 位置恢复和晶塔传送请求等自定义网络包。
+/// 无限世界网络通信工具类。处理窗口状态同步、玩家全局位置同步和位置恢复。
 /// </summary>
 // TODO: 每次发送 ModPacket 都通过 ModContent.GetInstance 获取 Mod 实例，可缓存引用
 internal static class InfiniteWorldNet
@@ -115,9 +113,6 @@ internal static class InfiniteWorldNet
 			case InfiniteWorldPacketType.PlayerRestorePosition:
 				ReceivePlayerRestorePosition(reader, whoAmI);
 				break;
-			case InfiniteWorldPacketType.PylonTeleportRequest:
-				ReceivePylonTeleportRequest(reader, whoAmI);
-				break;
 		}
 	}
 
@@ -171,53 +166,6 @@ internal static class InfiniteWorldNet
 		{
 			return;
 		}
-
-		if (system.TryCapturePlayerPosition(player, out double syncedGlobalPixelX, out float syncedPixelY))
-		{
-			SendPlayerPosition(playerId, new InfiniteWorldPlayerSyncState(true, syncedGlobalPixelX, syncedPixelY));
-		}
-
-		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
-	}
-
-	public static void SendPylonTeleportRequest(int playerId, long sourceGlobalTileX, int sourceTileY, TeleportPylonType sourcePylonType,
-		long destinationGlobalTileX, int destinationTileY, TeleportPylonType destinationPylonType)
-	{
-		if (Main.netMode != NetmodeID.MultiplayerClient)
-		{
-			return;
-		}
-
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
-		packet.Write((byte)InfiniteWorldPacketType.PylonTeleportRequest);
-		packet.Write((byte)playerId);
-		packet.Write(sourceGlobalTileX);
-		packet.Write(sourceTileY);
-		packet.Write((int)sourcePylonType);
-		packet.Write(destinationGlobalTileX);
-		packet.Write(destinationTileY);
-		packet.Write((int)destinationPylonType);
-		packet.Send();
-	}
-
-	private static void ReceivePylonTeleportRequest(BinaryReader reader, int whoAmI)
-	{
-		int playerId = reader.ReadByte();
-		long sourceGlobalTileX = reader.ReadInt64();
-		int sourceTileY = reader.ReadInt32();
-		TeleportPylonType sourcePylonType = (TeleportPylonType)reader.ReadInt32();
-		long destinationGlobalTileX = reader.ReadInt64();
-		int destinationTileY = reader.ReadInt32();
-		TeleportPylonType destinationPylonType = (TeleportPylonType)reader.ReadInt32();
-
-		if (Main.netMode != NetmodeID.Server || playerId < 0 || playerId >= Main.maxPlayers || playerId != whoAmI)
-		{
-			return;
-		}
-
-		Player player = Main.player[playerId];
-		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		system.ExecutePylonTeleport(player, sourceGlobalTileX, sourceTileY, sourcePylonType, destinationGlobalTileX, destinationTileY, destinationPylonType);
 
 		if (system.TryCapturePlayerPosition(player, out double syncedGlobalPixelX, out float syncedPixelY))
 		{
