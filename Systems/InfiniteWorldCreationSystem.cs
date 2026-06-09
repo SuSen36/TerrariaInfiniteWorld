@@ -66,9 +66,18 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	internal static InfiniteWorldSizeId ResolveWorldSizeId(WorldFileData? worldFileData)
 	{
-		if (worldFileData != null && TryGetWorldSizeId(worldFileData.WorldSizeX, worldFileData.WorldSizeY, out InfiniteWorldSizeId fileSizeId))
+		if (worldFileData != null)
 		{
-			return fileSizeId;
+			if (worldFileData.TryGetHeaderData<InfiniteWorldSystem>(out var headerData)
+				&& InfiniteWorldSystem.HasInfiniteWorldHeaderTag(headerData))
+			{
+				return InfiniteWorldSizeId.Infinite;
+			}
+
+			if (TryGetWorldSizeId(worldFileData.WorldSizeX, worldFileData.WorldSizeY, out InfiniteWorldSizeId fileSizeId))
+			{
+				return fileSizeId;
+			}
 		}
 
 		if (TryGetWorldSizeId(Main.maxTilesX, Main.maxTilesY, out InfiniteWorldSizeId currentSizeId))
@@ -250,7 +259,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		};
 		string[] icons =
 		{
-			"Images/UI/WorldCretion/IconSizeSmall",
+			"Images/UI/WorldCreation/IconSizeSmall",
 			"Images/UI/WorldCreation/IconSizeMedium",
 			"Images/UI/WorldCreation/IconSizeLarge",
 			"Images/UI/WorldCreation/IconSizeLarge"

@@ -85,7 +85,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_boundaries = new DynamicWorldBoundaryController(_config);
 	}
 
-	private bool IsInfiniteWorldActive => _worldSizeId == InfiniteWorldSizeId.Infinite;
+	private bool IsInfiniteWorld => _worldSizeId == InfiniteWorldSizeId.Infinite;
 
 	private void RefreshWorldSizeId()
 	{
@@ -221,7 +221,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void OnWorldLoad()
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -231,7 +231,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostWorldLoad()
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -245,7 +245,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PostWorldGen()
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -264,7 +264,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -350,7 +350,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void LoadWorldData(TagCompound tag)
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			_initialized = false;
 			_window = null;
@@ -360,9 +360,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		bool hasSaveHeader = IsInfiniteWorldTaggedSave(tag);
+		bool hasInfiniteWorldMarker = HasInfiniteWorldSaveDataVersion(tag) || HasInfiniteWorldHeaderTag(tag);
 		bool hasLegacyData = HasLegacyInfiniteWorldData(tag);
-		if (!hasSaveHeader && !hasLegacyData)
+		if (!hasInfiniteWorldMarker && !hasLegacyData)
 		{
 			_initialized = false;
 			_window = new ActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
@@ -372,7 +372,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		if (hasSaveHeader && tag.GetInt("saveFormatVersion") != SaveFormatVersion)
+		if (hasInfiniteWorldMarker && tag.GetInt("saveFormatVersion") != SaveFormatVersion)
 		{
 			throw new InvalidDataException($"Unsupported TerrariaInfiniteWorld save format version {tag.GetInt("saveFormatVersion")}.");
 		}
@@ -389,7 +389,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void SaveWorldData(TagCompound tag)
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive || UsesRemoteWindowState)
+		if (!IsInfiniteWorld || UsesRemoteWindowState)
 		{
 			return;
 		}
@@ -398,9 +398,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		EnsureRuntime();
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
-		tag["saveMagic"] = SaveMagic;
 		tag["saveFormatVersion"] = SaveFormatVersion;
-		tag["saveKind"] = "InfiniteWorld";
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
@@ -413,12 +411,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private static bool IsInfiniteWorldTaggedSave(TagCompound tag)
+	public override void SaveWorldHeader(TagCompound tag)
 	{
-		return tag.ContainsKey("saveMagic")
-			&& tag.GetString("saveMagic") == SaveMagic
-			&& tag.ContainsKey("saveKind")
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorld)
+		{
+			return;
+		}
+
+		tag["saveKind"] = "InfiniteWorld";
+	}
+
+	internal static bool HasInfiniteWorldHeaderTag(TagCompound tag)
+	{
+		return tag.ContainsKey("saveKind")
 			&& tag.GetString("saveKind") == "InfiniteWorld";
+	}
+
+	private static bool HasInfiniteWorldSaveDataVersion(TagCompound tag)
+	{
+		return tag.ContainsKey("saveFormatVersion");
 	}
 
 	private static bool HasLegacyInfiniteWorldData(TagCompound tag)
@@ -431,7 +443,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void NetSend(BinaryWriter writer)
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			writer.Write(false);
 			writer.Write(0L);
@@ -460,7 +472,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		RefreshWorldSizeId(state.Width, state.Height);
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -471,7 +483,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public override void PreSaveAndQuit()
 	{
 		RefreshWorldSizeId();
-		if (!IsInfiniteWorldActive || UsesRemoteWindowState)
+		if (!IsInfiniteWorld || UsesRemoteWindowState)
 		{
 			return;
 		}
@@ -501,7 +513,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PreUpdatePlayers()
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -511,7 +523,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void ModifyScreenPosition()
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -521,7 +533,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PreUpdateWorld()
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -533,7 +545,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostUpdateWorld()
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -622,7 +634,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		globalPixelX = 0d;
 		pixelY = 0f;
-		if (!IsInfiniteWorldActive || !_initialized || _window == null || !player.active || player.dead)
+		if (!IsInfiniteWorld || !_initialized || _window == null || !player.active || player.dead)
 		{
 			return false;
 		}
@@ -639,7 +651,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryRestorePlayerPosition(Player player, double globalPixelX, float pixelY)
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return false;
 		}
@@ -693,7 +705,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryTeleportationPotionWithinLoadedView(Player player)
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return false;
 		}
@@ -732,7 +744,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryShellphoneSpawnAtWorldSpawn(Player player)
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return false;
 		}
@@ -906,7 +918,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static void GrowCactusDetour(GrowCactusOrig orig, int i, int j)
 	{
-		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
 		{
 			orig(i, j);
 			return;
@@ -922,7 +934,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static void CheckModTileDetour(CheckModTileOrig orig, int i, int j, int type)
 	{
-		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
 		{
 			orig(i, j, type);
 			return;
@@ -963,7 +975,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void SpawnNPCDetour(SpawnNPCOrig orig)
 	{
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.IsInfiniteWorldActive)
+		if (!system.IsInfiniteWorld)
 		{
 			orig();
 			return;
@@ -988,7 +1000,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static bool StructureCanPlaceDetour(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding)
 	{
-		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
 		{
 			return orig(self, area, validTiles, padding);
 		}
@@ -1024,7 +1036,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
+		if (system == null || !system.IsInfiniteWorld || system._window == null)
 		{
 			orig(i, j);
 			return;
@@ -1037,7 +1049,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void LiquidUpdateDetour(LiquidUpdateOrig orig, Liquid self)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
+		if (system == null || !system.IsInfiniteWorld || system._window == null)
 		{
 			orig(self);
 			return;
@@ -1120,7 +1132,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
+		if (system == null || !system.IsInfiniteWorld || system._window == null)
 		{
 			orig(self);
 			return;
@@ -1175,7 +1187,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		originalNearbyNpcCounts = Array.Empty<float>();
 		activeBeforeSpawn = Array.Empty<bool>();
-		if (!IsInfiniteWorldActive || _window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
+		if (!IsInfiniteWorld || _window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return false;
 		}
@@ -1333,7 +1345,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal bool TryGetWindowOrigin(out long originX)
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			originX = 0L;
 			return false;
@@ -1548,7 +1560,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state, bool refreshBoundaryCoverage = true)
 	{
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			state = default;
 			return false;
@@ -1573,7 +1585,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
 		RefreshWorldSizeId(state.Width, state.Height);
-		if (!IsInfiniteWorldActive)
+		if (!IsInfiniteWorld)
 		{
 			return;
 		}
@@ -1699,7 +1711,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
 	{
 		style = currentStyle;
-		if (!IsInfiniteWorldActive || !CanChooseWindowBackground() || currentStyle > SurfaceBackgroundID.Empty)
+		if (!IsInfiniteWorld || !CanChooseWindowBackground() || currentStyle > SurfaceBackgroundID.Empty)
 		{
 			return false;
 		}
@@ -1724,7 +1736,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public bool TryChooseUndergroundBackgroundStyle(int currentStyle, out int style)
 	{
 		style = currentStyle;
-		if (!IsInfiniteWorldActive || !CanChooseWindowBackground() || currentStyle >= UndergroundBackgroundStylesLoader.VanillaUndergroundBackgroundStylesCount)
+		if (!IsInfiniteWorld || !CanChooseWindowBackground() || currentStyle >= UndergroundBackgroundStylesLoader.VanillaUndergroundBackgroundStylesCount)
 		{
 			return false;
 		}
@@ -2140,7 +2152,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public void MarkLocalAreaDirty(int leftTile, int topTile, int rightTile, int bottomTile)
 	{
-		if (!IsInfiniteWorldActive || UsesRemoteWindowState || _window == null)
+		if (!IsInfiniteWorld || UsesRemoteWindowState || _window == null)
 		{
 			return;
 		}
