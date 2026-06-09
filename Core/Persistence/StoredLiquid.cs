@@ -13,16 +13,4 @@ public sealed class StoredLiquid
 
 	/// <summary>True when this wakes a stored tile after it enters the active window.</summary>
 	public bool Deferred { get; set; }
-
-	public StoredLiquid CopyTo(long globalX)
-	{
-		return new StoredLiquid
-		{
-			GlobalX = globalX,
-			Y = Y,
-			Kill = Kill,
-			Delay = Delay,
-			Deferred = Deferred
-		};
-	}
 }

@@ -211,14 +211,12 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				TagCompound tag = SaveTileEntity(tileEntity);
-				tag["globalX"] = globalX;
-				tag["y"] = tileEntity.Position.Y;
 				chunk.TileEntities.Add(new StoredTileEntity
 				{
 					HasPosition = true,
 					GlobalX = globalX,
 					Y = tileEntity.Position.Y,
-					Data = WriteTag(tag)
+					Tag = tag
 				});
 			}
 		}
@@ -275,7 +273,7 @@ internal static class VanillaPersistenceAdapter
 
 			chunk.Npcs.Add(new StoredNpc
 			{
-				Data = WriteTag(SaveNpc(npc, globalX))
+				Tag = SaveNpc(npc, globalX)
 			});
 		}
 	}
@@ -306,7 +304,7 @@ internal static class VanillaPersistenceAdapter
 					Type = mapTile.Type,
 					Light = mapTile.Light,
 					Color = mapTile.Color,
-					Data = WriteTag(SaveMapTile(mapTile))
+					Tag = SaveMapTile(mapTile)
 				});
 			}
 		}
@@ -368,7 +366,7 @@ internal static class VanillaPersistenceAdapter
 				{
 					GlobalX = globalX,
 					Y = localY,
-					Data = WriteTag(tag)
+					Tag = tag
 				});
 			}
 		}
@@ -411,7 +409,7 @@ internal static class VanillaPersistenceAdapter
 					HasPosition = true,
 					GlobalX = globalX,
 					Y = localY,
-					Data = WriteTag(tag)
+					Tag = tag
 				});
 			}
 		}
@@ -443,13 +441,11 @@ internal static class VanillaPersistenceAdapter
 				HasPosition = true,
 				GlobalX = globalX,
 				Y = itemFrame.Position.Y,
-				Data = WriteTag(new TagCompound
+				Tag = new TagCompound
 				{
 					["kind"] = "itemFrame",
-					["globalX"] = globalX,
-					["y"] = itemFrame.Position.Y,
 					["item"] = itemTag
-				})
+				}
 			});
 		}
 	}
@@ -540,9 +536,9 @@ internal static class VanillaPersistenceAdapter
 			Item item = i < items.Length ? items[i] : null;
 			storedItems[i] = new StoredItem
 			{
-				Data = item == null || item.IsAir
-					? System.Array.Empty<byte>()
-					: WriteTag(ItemIO.Save(item))
+				Tag = item == null || item.IsAir
+					? new TagCompound()
+					: ItemIO.Save(item)
 			};
 		}
 
@@ -673,12 +669,7 @@ internal static class VanillaPersistenceAdapter
 
 	private static TagCompound SaveMapTile(MapTile mapTile)
 	{
-		return new TagCompound
-		{
-			["type"] = (int)mapTile.Type,
-			["light"] = mapTile.Light,
-			["color"] = mapTile.Color
-		};
+		return new TagCompound();
 	}
 
 	private static TagCompound SaveModTile(Tile tile, long globalX, int y)
@@ -764,8 +755,6 @@ internal static class VanillaPersistenceAdapter
 		return new TagCompound
 		{
 			["kind"] = "mannequin",
-			["globalX"] = globalX,
-			["y"] = y,
 			["position"] = position,
 			["mod"] = texture.Item.Mod.Name,
 			["name"] = texture.Item.Name
@@ -1067,7 +1056,7 @@ internal static class VanillaPersistenceAdapter
 		{
 			foreach (StoredTileEntity storedTileEntity in chunk.TileEntities)
 			{
-				TagCompound tag = ReadTag(storedTileEntity.Data);
+				TagCompound tag = storedTileEntity.Tag;
 				if (storedTileEntity.HasPosition)
 				{
 					tag["globalX"] = storedTileEntity.GlobalX;
@@ -1122,7 +1111,7 @@ internal static class VanillaPersistenceAdapter
 	{
 		foreach (StoredNpc storedNpc in chunk.Npcs)
 		{
-			TagCompound tag = ReadTag(storedNpc.Data);
+			TagCompound tag = storedNpc.Tag;
 			long globalTileX = tag.GetLong("globalTileX");
 			int tileY = tag.GetInt("tileY");
 			int localTileX = window.ToLocalX(globalTileX);
@@ -1162,9 +1151,9 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			MapTile mapTile = storedMapTile.Data.Length == 0
+			MapTile mapTile = storedMapTile.Tag.Count == 0
 				? MapTile.Create(storedMapTile.Type, storedMapTile.Light, storedMapTile.Color)
-				: RestoreMapTile(ReadTag(storedMapTile.Data));
+				: RestoreMapTile(storedMapTile.Tag);
 			Main.Map.SetTile(localX, storedMapTile.Y, ref mapTile);
 		}
 	}
@@ -1179,7 +1168,7 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			RestoreModTile(Main.tile[localX, storedModTile.Y], ReadTag(storedModTile.Data), storedModTile.GlobalX, storedModTile.Y);
+			RestoreModTile(Main.tile[localX, storedModTile.Y], storedModTile.Tag, storedModTile.GlobalX, storedModTile.Y);
 		}
 	}
 
@@ -1187,7 +1176,7 @@ internal static class VanillaPersistenceAdapter
 	{
 		foreach (StoredModContainerData storedModContainer in chunk.ModContainers)
 		{
-			TagCompound tag = ReadTag(storedModContainer.Data);
+			TagCompound tag = storedModContainer.Tag;
 			if (storedModContainer.HasPosition)
 			{
 				tag["globalX"] = storedModContainer.GlobalX;
@@ -1278,9 +1267,9 @@ internal static class VanillaPersistenceAdapter
 
 	private static Item RestoreItem(StoredItem? storedItem)
 	{
-		return storedItem == null || storedItem.Data.Length == 0
+		return storedItem == null || storedItem.Tag.Count == 0
 			? new Item()
-			: ItemIO.Load(ReadTag(storedItem.Data));
+			: ItemIO.Load(storedItem.Tag);
 	}
 
 	private static TileEntity? RestoreTileEntity(TagCompound tag, int localX, int y)
@@ -1528,19 +1517,6 @@ internal static class VanillaPersistenceAdapter
 		using MemoryStream stream = new(data);
 		using BinaryReader reader = new(stream);
 		return TileEntity.Read(reader);
-	}
-
-	private static byte[] WriteTag(TagCompound tag)
-	{
-		using MemoryStream stream = new();
-		TagIO.ToStream(tag, stream, compress: false);
-		return stream.ToArray();
-	}
-
-	private static TagCompound ReadTag(byte[] data)
-	{
-		using MemoryStream stream = new(data);
-		return TagIO.FromStream(stream, compressed: false);
 	}
 
 	private static int FindFreeChestIndex()

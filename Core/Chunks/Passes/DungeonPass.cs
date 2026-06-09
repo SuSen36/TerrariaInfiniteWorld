@@ -1,3 +1,4 @@
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 
@@ -5,9 +6,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes;
 
 /// <summary>
 /// Structure Pass: vanilla "Dungeon" (order #24).
-/// Minimal placeholder: marks dungeon biome tiles and places blue brick walls
-/// in the underground area as a visual indicator. Full dungeon generation is
-/// complex and will be implemented later.
+/// Minimal placeholder: places blue dungeon walls in a deterministic dungeon
+/// structure band. The underlying biome remains unchanged because dungeon is a
+/// structure, not a biome.
 /// </summary>
 public sealed class DungeonPass : StructurePass
 {
@@ -19,35 +20,34 @@ public sealed class DungeonPass : StructurePass
 	{
 		int w = ctx.Geometry.Width;
 		int h = ctx.Geometry.Height;
+		long globalX = ctx.GlobalX(w / 2);
+		BiomeType biome = ctx.BiomeRegionMap.GetBiome(globalX);
+		if (biome != BiomeType.Beach && biome != BiomeType.Ocean)
+			return;
 
-		for (int x = 0; x < w; x++)
+		if (ctx.Hash(ctx.ChunkStartX, 2400) % 16 != 0)
+			return;
+
+		const int halfWidth = 18;
+		int centerX = ctx.HashRange(ctx.ChunkStartX, 2401, halfWidth, w - halfWidth);
+		int minLocalX = centerX - halfWidth;
+		int maxLocalX = centerX + halfWidth;
+		int entranceY = ctx.SurfaceYInt[centerX] + 10;
+
+		for (int x = minLocalX; x <= maxLocalX; x++)
 		{
-			long globalX = ctx.GlobalX(x);
-			if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Dungeon)
-				continue;
-
-			int surfaceY = ctx.SurfaceYInt[x];
-
 			for (int y = 0; y < h; y++)
 			{
 				int globalY = ctx.GlobalY(y);
-
-				// Only process underground tiles
-				if (globalY <= surfaceY)
+				if (globalY < Math.Max(entranceY, ctx.RockLayerY[x]))
 					continue;
 
-				// Mark biome
-				ctx.BiomeMap[x, y] = BiomeType.Dungeon;
-
 				// Place blue brick walls as visual indicator in the rock layer
-				if (globalY >= ctx.RockLayerY[x])
+				TileSnapshot tile = ctx.Chunk[x, y];
+				if (tile.WallType == 0)
 				{
-					TileSnapshot tile = ctx.Chunk[x, y];
-					if (tile.WallType == 0)
-					{
-						tile.WallType = WallID.BlueDungeon;
-						ctx.Chunk.SetTileWithoutDirty(x, y, tile);
-					}
+					tile.WallType = WallID.BlueDungeon;
+					ctx.Chunk.SetTileWithoutDirty(x, y, tile);
 				}
 			}
 		}

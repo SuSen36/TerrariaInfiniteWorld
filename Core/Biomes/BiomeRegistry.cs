@@ -45,7 +45,6 @@ public static class BiomeRegistry
 		Register(CreateCorruptionBiome());
 		Register(CreateCrimsonBiome());
 		Register(CreateMushroomBiome());
-		Register(CreateDungeonBiome());
 
 		// --- 地下群系 ---
 		Register(CreateGraniteBiome());
@@ -452,25 +451,6 @@ public static class BiomeRegistry
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.MushroomUnsafe;
 
 		return biome;
-	}
-
-	private static BiomeData CreateDungeonBiome()
-	{
-		return new BiomeData(BiomeType.Dungeon, "Dungeon")
-		{
-			Category = BiomeCategory.Surface,
-			TreeInfo = new BiomeTreeInfo { Density = 0.0 },
-			GrassDensity = 0.0,
-			FlowerDensity = 0.0,
-			VineDensity = 0.0,
-			HasGrassCover = false,
-			OreGroupName = "none",
-			TransitionType = BiomeTransitionType.Linear,
-			Buildings =
-			{
-				new BiomeBuildingInfo { StructureType = StructureType.Dungeon, Density = 1.0 },
-			},
-		};
 	}
 
 	// ============================================================

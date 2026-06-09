@@ -8,13 +8,12 @@ namespace TerrariaInfiniteWorld.Core.Biomes;
 /// 替代当前独立哈希的 GetBiomeRegionType。
 ///
 /// 群系分类：
-///   - 地表群系：Forest, Snow, Jungle, Desert, Beach, Ocean, Corruption, Crimson, Mushroom, Dungeon
+///   - 地表群系：Forest, Snow, Jungle, Desert, Beach, Ocean, Corruption, Crimson, Mushroom
 ///   - 地下群系：Granite, Marble（作为子群系嵌入地表群系下方）
 ///   - 地狱群系：Underworld（固定在地图底部）
 ///
 /// 参考 SRC/1.4.4.9/Terraria/WorldGen.cs 中群系分布逻辑：
 ///   - Ocean 在世界最左/最右各约 380 格
-///   - Dungeon 在 Ocean 旁边
 ///   - Corruption/Crimson 在世界中间区域
 ///   - Jungle 在世界中间偏一侧
 ///   - Snow 在另一侧
@@ -27,7 +26,7 @@ public class BiomeRegionMap
 
 	// Markov 转移矩阵：[from, to] → 权重
 	// 约束：Corruption↔Crimson 互斥(0)，Forest 主导，Beach 低自环
-	// 新增：Ocean/Dungeon/Mushroom/Underworld 不在 Markov 链中（由特殊逻辑处理）
+	// Ocean/Mushroom/Underworld 不在 Markov 链中（由特殊逻辑处理）
 	private static readonly int[,] TransitionWeights = {
 		//  Forest  Snow  Jungle  Desert  Beach  Corruption  Crimson  Mushroom
 		{    10,    15,    15,     15,      5,      8,          8,       3  }, // Forest

@@ -5,9 +5,8 @@
 - tModLoader 模组骨架。
 - 用于确定性 chunk 坐标的 chunk 模型。
 - 与 Terraria section 对齐的 200x150 chunk 几何。
-- 带原子文件写入的二进制 chunk 序列化器。
-- 按 32x32 chunk region 分组的 sidecar chunk 存储。
-- 原版风格持久世界对象的 chunk sidecar 数据：箱子物品/名称、告示牌文本、图格实体、加权压力板、已保存 NPC/城镇 NPC、地图探索、液体更新队列、模组图格/墙身份，以及人体模型装备、物品展示框等 tModLoader 容器扩展。物品、NPC、图格实体、地图、模组方块和容器 payload 通过 tModLoader 风格 tag 保存，从而在不为每个模组硬编码字段的情况下保留模组数据。
+- 基于 `.twld + TagCompound` 的 chunk 序列化与存储。
+- 原版风格持久世界对象的 chunk `.twld` 数据：箱子物品/名称、告示牌文本、图格实体、加权压力板、已保存 NPC/城镇 NPC、地图探索、液体更新队列、模组图格/墙身份，以及人体模型装备、物品展示框等 tModLoader 容器扩展。物品、NPC、图格实体、地图、模组方块和容器 payload 通过 tModLoader 风格 tag 保存，从而在不为每个模组硬编码字段的情况下保留模组数据。
 - 原版 segment 生成器架构，包含安全核心宽度、重叠边距、provider 缓存和相邻 segment 预取 hook。
 - `ModSystem` 集成：
   - 在 tModLoader 世界数据中保存 `originX`；
@@ -29,7 +28,7 @@
 ## 下一步实现里程碑
 
 1. 验证与目标稳定版 tModLoader API 的兼容性。
-2. 在需要 chunk 感知行为的全局状态上，添加图鉴、击杀计数和世界事件 sidecar 持久化。
+2. 在需要 chunk 感知行为的全局状态上，添加图鉴、击杀计数和世界事件 `.twld` 持久化。
 3. 添加脏 chunk 跟踪，替代每次刷新所有活动 chunk。
 4. 添加玩家边界/相机行为 hook。
 5. 添加游戏内调试覆盖层，显示全局坐标和已加载 chunk 范围。

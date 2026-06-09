@@ -50,7 +50,7 @@ public sealed class PyramidsPass : StructurePass
 		// Place the pyramid: triangle of Sandstone Brick
 		for (int row = 0; row < pyramidHeight; row++)
 		{
-			int rowHalfWidth = halfBase * (pyramidHeight - row) / pyramidHeight;
+			int rowHalfWidth = halfBase * (row + 1) / pyramidHeight;
 			int y = localTopY + row;
 
 			for (int dx = -rowHalfWidth; dx <= rowHalfWidth; dx++)

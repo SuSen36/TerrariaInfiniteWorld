@@ -1,3 +1,5 @@
+using Terraria.ModLoader.IO;
+
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
 /// <summary>已探索地图图格的持久化 DTO，含类型、亮度和颜色信息。</summary>
@@ -13,5 +15,5 @@ public sealed class StoredMapTile
 
 	public byte Color { get; set; }
 
-	public byte[] Data { get; set; } = System.Array.Empty<byte>();
+	public TagCompound Tag { get; set; } = new();
 }

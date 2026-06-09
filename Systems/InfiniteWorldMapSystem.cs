@@ -88,6 +88,11 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	/// </summary>
 	private void HandleMultiViewInput()
 	{
+		if (!_cachedWindowValid || !_cachedWindowInitialized)
+		{
+			return;
+		}
+
 		if (Main.gameMenu || Main.dedServ)
 		{
 			return;

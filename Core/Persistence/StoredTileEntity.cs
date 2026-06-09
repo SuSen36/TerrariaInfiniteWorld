@@ -1,4 +1,5 @@
 using System;
+using Terraria.ModLoader.IO;
 
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
@@ -11,16 +12,5 @@ public sealed class StoredTileEntity
 
 	public int Y { get; set; }
 
-	public byte[] Data { get; set; } = Array.Empty<byte>();
-
-	public StoredTileEntity CopyTo(long globalX)
-	{
-		return new StoredTileEntity
-		{
-			HasPosition = HasPosition,
-			GlobalX = globalX,
-			Y = Y,
-			Data = Data
-		};
-	}
+	public TagCompound Tag { get; set; } = new();
 }

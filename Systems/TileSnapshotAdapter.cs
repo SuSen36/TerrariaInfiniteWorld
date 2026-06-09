@@ -56,8 +56,9 @@ internal static class TileSnapshotAdapter
 		tile.WallColor = snapshot.WallColor;
 		tile.LiquidAmount = snapshot.LiquidAmount;
 		ApplyLiquidKind(tile, snapshot.LiquidKind);
-		tile.Slope = (SlopeType)snapshot.Slope;
-		tile.IsHalfBlock = snapshot.HalfBlock;
+		tile.BlockType = snapshot.HalfBlock
+			? BlockType.HalfBlock
+			: (snapshot.Slope != 0 ? (BlockType)(snapshot.Slope + 1) : BlockType.Solid);
 		tile.RedWire = snapshot.WireRed;
 		tile.BlueWire = snapshot.WireBlue;
 		tile.GreenWire = snapshot.WireGreen;

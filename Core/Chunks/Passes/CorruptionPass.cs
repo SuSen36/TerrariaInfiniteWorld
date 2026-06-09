@@ -3,11 +3,11 @@ using TerrariaInfiniteWorld.Core.Biomes;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes;
 
 /// <summary>
-/// Placeholder Pass: vanilla "Corruption" (order #22).
-/// 腐化群系生成：草地→腐化草地，石头→暗影石，沙子→黑沙，冰→腐化冰。
-/// 参考 SRC/1.4.4.9/Terraria/WorldGen.cs line 9991。
-/// 原版 Corruption pass 使用随机 Chasm 生成器放置腐化裂隙。
-/// 此实现按列扫描，通过 BiomeRegionMap 判断群系，通过 BiomeData 替换表替换图格。
+/// 群系 Pass: vanilla "Corruption" (order #22)。
+/// 参考本地 SRC 1.4.4.9 `WorldGen.cs` 中 `AddGenerationPass("Corruption")`：
+/// 原版同一个 pass 会根据世界邪恶类型处理腐化或猩红。
+/// 当前无限世界实现按列扫描，同时处理 Corruption/Crimson 两种群系，
+/// 用 BiomeData 替换表近似原版的材质转换。
 /// </summary>
 public sealed class CorruptionPass : BiomePass
 {
@@ -17,16 +17,17 @@ public sealed class CorruptionPass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		BiomeData biome = BiomeRegistry.Get(BiomeType.Corruption);
 		int w = ctx.Geometry.Width;
 		int h = ctx.Geometry.Height;
 
 		for (int x = 0; x < w; x++)
 		{
 			long globalX = ctx.GlobalX(x);
-			if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Corruption)
+			BiomeType biomeType = ctx.BiomeRegionMap.GetBiome(globalX);
+			if (biomeType != BiomeType.Corruption && biomeType != BiomeType.Crimson)
 				continue;
 
+			BiomeData biome = BiomeRegistry.Get(biomeType);
 			int surfaceY = ctx.SurfaceYInt[x];
 			int rockLayerY = ctx.RockLayerY[x];
 
@@ -35,7 +36,7 @@ public sealed class CorruptionPass : BiomePass
 				int globalY = ctx.GlobalY(y);
 
 				// 标记群系
-				ctx.BiomeMap[x, y] = BiomeType.Corruption;
+				ctx.BiomeMap[x, y] = biomeType;
 
 				TileSnapshot tile = ctx.Chunk[x, y];
 				bool modified = false;

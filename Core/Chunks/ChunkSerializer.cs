@@ -1,509 +1,911 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 将 <see cref="ChunkData"/> 序列化/反序列化为二进制流。
-/// 格式以 "TIWC" 魔数开头，后跟版本号，支持向前兼容的版本化读取。
+/// 将 <see cref="ChunkData"/> 与 `.twld` 中的 <see cref="TagCompound"/> 互相转换。
 /// </summary>
-// TODO: 考虑使用压缩（如 GZip/Brotli）减小 chunk 文件体积
-// TODO: 当 chunk 中大量空气图格时，可引入 RLE 编码减少 I/O
 public static class ChunkSerializer
 {
-    /// <summary>文件魔数，用于校验文件格式。</summary>
-    private const string Magic = "TIWC";
-    /// <summary>当前序列化格式版本号。</summary>
-    private const int FormatVersion = 6;
+    private const int ChunkFormatVersion = 3;
 
-    /// <summary>将 chunk 数据写入流：魔数→版本→坐标→尺寸→图格→持久化对象。</summary>
-    public static void Write(Stream stream, ChunkData chunk)
+    public static TagCompound SaveTag(ChunkData chunk)
     {
-        using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-        writer.Write(Magic);
-        writer.Write(FormatVersion);
-        writer.Write(chunk.Coord.X);
-        writer.Write(chunk.Coord.Y);
-        writer.Write(chunk.Width);
-        writer.Write(chunk.Height);
-        writer.Write(chunk.Generated);
-        int tileCount = checked(chunk.Width * chunk.Height);
-        writer.Write(tileCount);
-        foreach (TileSnapshot tile in chunk.Tiles)
+        List<TagCompound> chests = new(chunk.Chests.Count);
+        foreach (StoredChest chest in chunk.Chests)
         {
-            WriteTile(writer, tile);
+            List<TagCompound> items = new(chest.Items.Length);
+            for (int i = 0; i < chest.Items.Length; i++)
+            {
+                StoredItem item = chest.Items[i];
+                if (item?.Tag == null || item.Tag.Count == 0)
+                {
+                    continue;
+                }
+
+                TagCompound itemTag = (TagCompound)item.Tag.Clone();
+                itemTag["slot"] = (short)i;
+                items.Add(itemTag);
+            }
+
+            TagCompound chestTag = new()
+            {
+                ["globalX"] = chest.GlobalX,
+                ["y"] = chest.Y,
+                ["name"] = chest.Name
+            };
+            if (items.Count != 0)
+            {
+                chestTag["items"] = items;
+            }
+
+            chests.Add(chestTag);
         }
 
-        WriteChests(writer, chunk.Chests);
-        WriteSigns(writer, chunk.Signs);
-        WriteTileEntities(writer, chunk.TileEntities);
-        WritePressurePlates(writer, chunk.PressurePlates);
-        WriteNpcs(writer, chunk.Npcs);
-        WriteMapTiles(writer, chunk.MapTiles);
-        WriteModTiles(writer, chunk.ModTiles);
-        WriteModContainers(writer, chunk.ModContainers);
-        WriteLiquids(writer, chunk.Liquids);
-        WriteLiquidBuffers(writer, chunk.LiquidBuffers);
+        List<TagCompound> signs = new(chunk.Signs.Count);
+        foreach (StoredSign sign in chunk.Signs)
+        {
+            signs.Add(new TagCompound
+            {
+                ["globalX"] = sign.GlobalX,
+                ["y"] = sign.Y,
+                ["text"] = sign.Text
+            });
+        }
+
+        List<TagCompound> pressurePlates = new(chunk.PressurePlates.Count);
+        foreach (StoredPressurePlate pressurePlate in chunk.PressurePlates)
+        {
+            pressurePlates.Add(new TagCompound
+            {
+                ["globalX"] = pressurePlate.GlobalX,
+                ["y"] = pressurePlate.Y
+            });
+        }
+
+        List<TagCompound> npcs = new(chunk.Npcs.Count);
+        foreach (StoredNpc npc in chunk.Npcs)
+        {
+            npcs.Add(npc.Tag);
+        }
+
+        byte[] mapTileData;
+        if (chunk.MapTiles.Count == 0)
+        {
+            mapTileData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.MapTiles.Count);
+            foreach (StoredMapTile mapTile in chunk.MapTiles)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, mapTile.GlobalX, mapTile.Y);
+                writer.Write(mapTile.Type);
+                writer.Write(mapTile.Light);
+                writer.Write(mapTile.Color);
+            }
+
+            mapTileData = stream.ToArray();
+        }
+
+        byte[] modTileData;
+        if (chunk.ModTiles.Count == 0)
+        {
+            modTileData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.ModTiles.Count);
+            foreach (StoredModTileData modTile in chunk.ModTiles)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, modTile.GlobalX, modTile.Y);
+                TagIO.Write(modTile.Tag, writer);
+            }
+
+            modTileData = stream.ToArray();
+        }
+
+        byte[] liquidData;
+        if (chunk.Liquids.Count == 0)
+        {
+            liquidData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.Liquids.Count);
+            foreach (StoredLiquid liquid in chunk.Liquids)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, liquid.GlobalX, liquid.Y);
+                if (liquid.Kill < short.MinValue || liquid.Kill > short.MaxValue)
+                {
+                    throw new InvalidDataException("Stored liquid kill value is out of range.");
+                }
+
+                if (liquid.Delay < byte.MinValue || liquid.Delay > byte.MaxValue)
+                {
+                    throw new InvalidDataException("Stored liquid delay value is out of range.");
+                }
+
+                writer.Write((short)liquid.Kill);
+                writer.Write((byte)liquid.Delay);
+                writer.Write(liquid.Deferred);
+            }
+
+            liquidData = stream.ToArray();
+        }
+
+        byte[] liquidBufferData;
+        if (chunk.LiquidBuffers.Count == 0)
+        {
+            liquidBufferData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.LiquidBuffers.Count);
+            foreach (StoredLiquidBuffer liquidBuffer in chunk.LiquidBuffers)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, liquidBuffer.GlobalX, liquidBuffer.Y);
+            }
+
+            liquidBufferData = stream.ToArray();
+        }
+
+        byte[] tileEntityData;
+        if (chunk.TileEntities.Count == 0)
+        {
+            tileEntityData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.TileEntities.Count);
+            foreach (StoredTileEntity tileEntity in chunk.TileEntities)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, tileEntity.GlobalX, tileEntity.Y);
+                TagIO.Write(tileEntity.Tag, writer);
+            }
+
+            tileEntityData = stream.ToArray();
+        }
+
+        byte[] modContainerData;
+        if (chunk.ModContainers.Count == 0)
+        {
+            modContainerData = [];
+        }
+        else
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(chunk.ModContainers.Count);
+            foreach (StoredModContainerData modContainer in chunk.ModContainers)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, modContainer.GlobalX, modContainer.Y);
+                TagIO.Write(modContainer.Tag, writer);
+            }
+
+            modContainerData = stream.ToArray();
+        }
+
+        TagCompound chunkTag = new()
+        {
+            ["coordX"] = chunk.Coord.X,
+            ["coordY"] = chunk.Coord.Y,
+            ["width"] = chunk.Width,
+            ["height"] = chunk.Height,
+            ["generated"] = chunk.Generated,
+            ["chunkFormatVersion"] = ChunkFormatVersion,
+            ["tiles"] = WriteTilesToBytes(chunk)
+        };
+        if (chests.Count != 0)
+        {
+            chunkTag["chests"] = chests;
+        }
+
+        if (signs.Count != 0)
+        {
+            chunkTag["signs"] = signs;
+        }
+
+        if (tileEntityData.Length != 0)
+        {
+            chunkTag["tileEntityData"] = tileEntityData;
+        }
+
+        if (pressurePlates.Count != 0)
+        {
+            chunkTag["pressurePlates"] = pressurePlates;
+        }
+
+        if (npcs.Count != 0)
+        {
+            chunkTag["npcs"] = npcs;
+        }
+
+        if (mapTileData.Length != 0)
+        {
+            chunkTag["mapTileData"] = mapTileData;
+        }
+
+        if (modTileData.Length != 0)
+        {
+            chunkTag["modTileData"] = modTileData;
+        }
+
+        if (modContainerData.Length != 0)
+        {
+            chunkTag["modContainerData"] = modContainerData;
+        }
+
+        if (liquidData.Length != 0)
+        {
+            chunkTag["liquidData"] = liquidData;
+        }
+
+        if (liquidBufferData.Length != 0)
+        {
+            chunkTag["liquidBufferData"] = liquidBufferData;
+        }
+
+        return chunkTag;
     }
 
-    /// <summary>从流中读取 chunk 数据，支持版本 1–6 的格式。</summary>
-    public static ChunkData Read(Stream stream)
+    public static ChunkData LoadTag(TagCompound tag)
     {
-        using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
-        string magic = reader.ReadString();
-        if (magic != Magic)
+        ChunkData chunk = new(new ChunkCoord(tag.GetLong("coordX"), tag.GetInt("coordY")), tag.GetInt("width"), tag.GetInt("height"))
         {
-            throw new InvalidDataException($"Invalid chunk magic '{magic}'.");
-        }
-
-        int version = reader.ReadInt32();
-        if (version < 1 || version > FormatVersion)
-        {
-            throw new InvalidDataException($"Unsupported chunk version {version}.");
-        }
-
-        ChunkCoord coord = new(reader.ReadInt64(), reader.ReadInt32());
-        int width = reader.ReadInt32();
-        int height = reader.ReadInt32();
-        ChunkData chunk = new(coord, width, height)
-        {
-            Generated = reader.ReadBoolean()
+            Generated = tag.GetBool("generated")
         };
 
-        int tileCount = reader.ReadInt32();
-        if (tileCount != width * height)
+        if (!tag.ContainsKey("chunkFormatVersion") || tag.GetInt("chunkFormatVersion") != ChunkFormatVersion)
         {
-            throw new InvalidDataException($"Chunk tile count {tileCount} does not match {width}x{height}.");
+            throw new InvalidDataException("Unsupported chunk format version.");
         }
 
-        for (int y = 0; y < height; y++)
+        ReadTilesFromBytes(chunk, tag.GetByteArray("tiles"));
+
+        foreach (TagCompound chestTag in GetTagList(tag, "chests"))
         {
-            for (int x = 0; x < width; x++)
+            List<TagCompound> itemTags = GetTagList(chestTag, "items");
+            StoredItem[] items = new StoredItem[Chest.maxItems];
+            for (int i = 0; i < itemTags.Count; i++)
             {
-                chunk.SetTileWithoutDirty(x, y, ReadTile(reader));
+                int slot = itemTags[i].ContainsKey("slot") ? itemTags[i].GetShort("slot") : i;
+                if (slot < 0 || slot >= items.Length)
+                {
+                    continue;
+                }
+
+                TagCompound itemTag = itemTags[i];
+                itemTag.Remove("slot");
+                items[slot] = new StoredItem
+                {
+                    Tag = itemTag
+                };
+            }
+
+            chunk.Chests.Add(new StoredChest
+            {
+                GlobalX = chestTag.GetLong("globalX"),
+                Y = chestTag.GetInt("y"),
+                Name = chestTag.GetString("name"),
+                Items = items
+            });
+        }
+
+        foreach (TagCompound signTag in GetTagList(tag, "signs"))
+        {
+            chunk.Signs.Add(new StoredSign
+            {
+                GlobalX = signTag.GetLong("globalX"),
+                Y = signTag.GetInt("y"),
+                Text = signTag.GetString("text")
+            });
+        }
+
+        if (tag.ContainsKey("tileEntityData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("tileEntityData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                chunk.TileEntities.Add(new StoredTileEntity
+                {
+                    HasPosition = true,
+                    GlobalX = globalX,
+                    Y = y,
+                    Tag = TagIO.Read(reader)
+                });
             }
         }
 
-        if (version >= 2)
+        foreach (TagCompound pressurePlateTag in GetTagList(tag, "pressurePlates"))
         {
-            ReadChests(reader, chunk.Chests);
-            ReadSigns(reader, chunk.Signs);
-            ReadTileEntities(reader, chunk.TileEntities, version);
+            chunk.PressurePlates.Add(new StoredPressurePlate
+            {
+                GlobalX = pressurePlateTag.GetLong("globalX"),
+                Y = pressurePlateTag.GetInt("y")
+            });
         }
 
-        if (version >= 3)
+        foreach (TagCompound npcTag in GetTagList(tag, "npcs"))
         {
-            ReadPressurePlates(reader, chunk.PressurePlates);
-            ReadNpcs(reader, chunk.Npcs);
-            ReadMapTiles(reader, chunk.MapTiles);
-            ReadModTiles(reader, chunk.ModTiles);
-            if (version >= 4)
+            chunk.Npcs.Add(new StoredNpc
             {
-                ReadModContainers(reader, chunk.ModContainers, version);
-            }
+                Tag = npcTag
+            });
+        }
 
-            ReadLiquids(reader, chunk.Liquids, version);
-            ReadLiquidBuffers(reader, chunk.LiquidBuffers);
+        if (tag.ContainsKey("mapTileData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("mapTileData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                chunk.MapTiles.Add(new StoredMapTile
+                {
+                    GlobalX = globalX,
+                    Y = y,
+                    Type = reader.ReadUInt16(),
+                    Light = reader.ReadByte(),
+                    Color = reader.ReadByte(),
+                    Tag = new TagCompound()
+                });
+            }
+        }
+
+        if (tag.ContainsKey("modTileData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("modTileData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                chunk.ModTiles.Add(new StoredModTileData
+                {
+                    GlobalX = globalX,
+                    Y = y,
+                    Tag = TagIO.Read(reader)
+                });
+            }
+        }
+
+        if (tag.ContainsKey("modContainerData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("modContainerData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                chunk.ModContainers.Add(new StoredModContainerData
+                {
+                    HasPosition = true,
+                    GlobalX = globalX,
+                    Y = y,
+                    Tag = TagIO.Read(reader)
+                });
+            }
+        }
+
+        if (tag.ContainsKey("liquidData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("liquidData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                if (reader.BaseStream.Length - reader.BaseStream.Position < 4)
+                {
+                    throw new InvalidDataException("Stored liquid data is truncated.");
+                }
+
+                short kill = reader.ReadInt16();
+                byte delay = reader.ReadByte();
+                chunk.Liquids.Add(new StoredLiquid
+                {
+                    GlobalX = globalX,
+                    Y = y,
+                    Kill = kill,
+                    Delay = delay,
+                    Deferred = reader.ReadBoolean()
+                });
+            }
+        }
+
+        if (tag.ContainsKey("liquidBufferData"))
+        {
+            using MemoryStream stream = new(tag.GetByteArray("liquidBufferData"), writable: false);
+            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            int count = reader.ReadInt32();
+            for (int i = 0; i < count; i++)
+            {
+                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
+                chunk.LiquidBuffers.Add(new StoredLiquidBuffer
+                {
+                    GlobalX = globalX,
+                    Y = y
+                });
+            }
         }
 
         chunk.Dirty = false;
         return chunk;
     }
 
-    private static void WriteTile(BinaryWriter writer, TileSnapshot tile)
+    private static byte[] WriteTilesToBytes(ChunkData chunk)
     {
-        writer.Write(tile.HasTile);
-        writer.Write(tile.TileType);
-        writer.Write(tile.WallType);
-        writer.Write(tile.FrameX);
-        writer.Write(tile.FrameY);
-        writer.Write(tile.TileColor);
-        writer.Write(tile.WallColor);
-        writer.Write(tile.LiquidAmount);
-        writer.Write((byte)tile.LiquidKind);
-        writer.Write(tile.Slope);
-        writer.Write(PackFlags(tile));
+        using MemoryStream stream = new();
+        using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+        byte[] buffer = new byte[16];
+        for (int x = 0; x < chunk.Width; x++)
+        {
+            for (int y = 0; y < chunk.Height; y++)
+            {
+                TileSnapshot tile = chunk[x, y];
+                int length = WriteTile(buffer, tile);
+                short repeatCount = 0;
+                int nextY = y + 1;
+                int remaining = chunk.Height - y - 1;
+                bool allowsSaveCompressionBatching = !tile.HasTile
+                    || (tile.TileType < TileID.Sets.AllowsSaveCompressionBatching.Length
+                        && TileID.Sets.AllowsSaveCompressionBatching[tile.TileType]);
+                while (remaining > 0 && allowsSaveCompressionBatching)
+                {
+                    TileSnapshot nextTile = chunk[x, nextY];
+                    if (tile.HasTile != nextTile.HasTile
+                        || tile.TileType != nextTile.TileType
+                        || tile.WallType != nextTile.WallType
+                        || tile.FrameX != nextTile.FrameX
+                        || tile.FrameY != nextTile.FrameY
+                        || tile.TileColor != nextTile.TileColor
+                        || tile.WallColor != nextTile.WallColor
+                        || tile.LiquidAmount != nextTile.LiquidAmount
+                        || tile.LiquidKind != nextTile.LiquidKind
+                        || tile.Slope != nextTile.Slope
+                        || tile.HalfBlock != nextTile.HalfBlock
+                        || tile.WireRed != nextTile.WireRed
+                        || tile.WireBlue != nextTile.WireBlue
+                        || tile.WireGreen != nextTile.WireGreen
+                        || tile.WireYellow != nextTile.WireYellow
+                        || tile.Actuator != nextTile.Actuator
+                        || tile.Inactive != nextTile.Inactive
+                        || tile.InvisibleBlock != nextTile.InvisibleBlock
+                        || tile.InvisibleWall != nextTile.InvisibleWall
+                        || tile.FullbrightBlock != nextTile.FullbrightBlock
+                        || tile.FullbrightWall != nextTile.FullbrightWall)
+                    {
+                        break;
+                    }
+
+                    repeatCount++;
+                    remaining--;
+                    nextY++;
+                }
+
+                y += repeatCount;
+                if (repeatCount > 0)
+                {
+                    buffer[length] = (byte)(repeatCount & 0xFF);
+                    length++;
+                    if (repeatCount > byte.MaxValue)
+                    {
+                        buffer[0] |= 0x80;
+                        buffer[length] = (byte)((repeatCount & 0xFF00) >> 8);
+                        length++;
+                    }
+                    else
+                    {
+                        buffer[0] |= 0x40;
+                    }
+                }
+
+                writer.Write(buffer, 0, length);
+            }
+        }
+
+        return stream.ToArray();
     }
 
-    private static TileSnapshot ReadTile(BinaryReader reader)
+    private static void ReadTilesFromBytes(ChunkData chunk, byte[] data)
     {
-        TileSnapshot tile = new()
+        using MemoryStream stream = new(data, writable: false);
+        using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+        for (int x = 0; x < chunk.Width; x++)
         {
-            HasTile = reader.ReadBoolean(),
-            TileType = reader.ReadUInt16(),
-            WallType = reader.ReadUInt16(),
-            FrameX = reader.ReadInt16(),
-            FrameY = reader.ReadInt16(),
-            TileColor = reader.ReadByte(),
-            WallColor = reader.ReadByte(),
-            LiquidAmount = reader.ReadByte(),
-            LiquidKind = (LiquidKind)reader.ReadByte(),
-            Slope = reader.ReadByte()
+            for (int y = 0; y < chunk.Height; y++)
+            {
+                TileSnapshot tile = ReadTile(reader, out int repeatCount);
+                chunk.SetTileWithoutDirty(x, y, tile);
+                while (repeatCount > 0)
+                {
+                    y++;
+                    repeatCount--;
+                    chunk.SetTileWithoutDirty(x, y, tile);
+                }
+            }
+        }
+    }
+
+    private static void WriteChunkPosition(BinaryWriter writer, ChunkData chunk, long chunkStartX, int chunkStartY, long globalX, int y)
+    {
+        long localX = globalX - chunkStartX;
+        int localY = y - chunkStartY;
+        if (localX < 0 || localX >= chunk.Width || localY < 0 || localY >= chunk.Height)
+        {
+            throw new InvalidDataException("Stored chunk object position is out of bounds.");
+        }
+
+        writer.Write((ushort)localX);
+        writer.Write((ushort)localY);
+    }
+
+    private static void ReadChunkPosition(BinaryReader reader, ChunkData chunk, long chunkStartX, int chunkStartY, out long globalX, out int y)
+    {
+        int localX = reader.ReadUInt16();
+        int localY = reader.ReadUInt16();
+        if (localX < 0 || localX >= chunk.Width || localY < 0 || localY >= chunk.Height)
+        {
+            throw new InvalidDataException("Stored chunk object position is out of bounds.");
+        }
+
+        globalX = chunkStartX + localX;
+        y = chunkStartY + localY;
+    }
+
+    private static int WriteTile(byte[] buffer, TileSnapshot tile)
+    {
+        int length = 4;
+        byte flags3 = 0;
+        byte flags2 = 0;
+        byte flags1 = 0;
+        byte header = 0;
+        if (tile.HasTile)
+        {
+            header |= 2;
+            buffer[length] = (byte)tile.TileType;
+            length++;
+            if (tile.TileType > byte.MaxValue)
+            {
+                buffer[length] = (byte)(tile.TileType >> 8);
+                length++;
+                header |= 0x20;
+            }
+
+            bool frameImportant = tile.TileType < Main.tileFrameImportant.Length && Main.tileFrameImportant[tile.TileType];
+            if (frameImportant)
+            {
+                short frameX = tile.FrameX;
+                if (tile.TileType == TileID.Mannequin || tile.TileType == TileID.Womannequin)
+                {
+                    int slot = frameX / 100;
+                    int position = tile.FrameY / 18;
+                    bool hasModArmor = position switch
+                    {
+                        0 => slot >= ArmorIDs.Head.Count,
+                        1 => slot >= ArmorIDs.Body.Count,
+                        2 => slot >= ArmorIDs.Legs.Count,
+                        _ => false
+                    };
+                    if (hasModArmor)
+                    {
+                        frameX = (short)(frameX % 100);
+                    }
+                }
+
+                buffer[length] = (byte)(frameX & 0xFF);
+                length++;
+                buffer[length] = (byte)((frameX & 0xFF00) >> 8);
+                length++;
+                buffer[length] = (byte)(tile.FrameY & 0xFF);
+                length++;
+                buffer[length] = (byte)((tile.FrameY & 0xFF00) >> 8);
+                length++;
+            }
+
+            if (tile.TileColor != 0)
+            {
+                flags2 |= 8;
+                buffer[length] = tile.TileColor;
+                length++;
+            }
+        }
+
+        if (tile.WallType != 0)
+        {
+            header |= 4;
+            buffer[length] = (byte)tile.WallType;
+            length++;
+            if (tile.WallColor != 0)
+            {
+                flags2 |= 0x10;
+                buffer[length] = tile.WallColor;
+                length++;
+            }
+        }
+
+        if (tile.LiquidAmount != 0)
+        {
+            if (tile.LiquidKind == LiquidKind.Shimmer)
+            {
+                flags2 |= 0x80;
+                header |= 8;
+            }
+            else
+            {
+                header |= tile.LiquidKind switch
+                {
+                    LiquidKind.Lava => (byte)0x10,
+                    LiquidKind.Honey => (byte)0x18,
+                    _ => (byte)8
+                };
+            }
+
+            buffer[length] = tile.LiquidAmount;
+            length++;
+        }
+
+        if (tile.WireRed)
+        {
+            flags1 |= 2;
+        }
+
+        if (tile.WireBlue)
+        {
+            flags1 |= 4;
+        }
+
+        if (tile.WireGreen)
+        {
+            flags1 |= 8;
+        }
+
+        int blockType = tile.HalfBlock ? 16 : (tile.Slope != 0 ? (tile.Slope + 1) << 4 : 0);
+        flags1 |= (byte)blockType;
+        if (tile.Actuator)
+        {
+            flags2 |= 2;
+        }
+
+        if (tile.Inactive)
+        {
+            flags2 |= 4;
+        }
+
+        if (tile.WireYellow)
+        {
+            flags2 |= 0x20;
+        }
+
+        if (tile.WallType > byte.MaxValue)
+        {
+            buffer[length] = (byte)(tile.WallType >> 8);
+            length++;
+            flags2 |= 0x40;
+        }
+
+        if (tile.InvisibleBlock)
+        {
+            flags3 |= 2;
+        }
+
+        if (tile.InvisibleWall)
+        {
+            flags3 |= 4;
+        }
+
+        if (tile.FullbrightBlock)
+        {
+            flags3 |= 8;
+        }
+
+        if (tile.FullbrightWall)
+        {
+            flags3 |= 0x10;
+        }
+
+        int headerIndex = 3;
+        if (flags3 != 0)
+        {
+            flags2 |= 1;
+            buffer[headerIndex] = flags3;
+            headerIndex--;
+        }
+
+        if (flags2 != 0)
+        {
+            flags1 |= 1;
+            buffer[headerIndex] = flags2;
+            headerIndex--;
+        }
+
+        if (flags1 != 0)
+        {
+            header |= 1;
+            buffer[headerIndex] = flags1;
+            headerIndex--;
+        }
+
+        buffer[headerIndex] = header;
+        if (headerIndex != 0)
+        {
+            Array.Copy(buffer, headerIndex, buffer, 0, length - headerIndex);
+            length -= headerIndex;
+        }
+
+        return length;
+    }
+
+    private static TileSnapshot ReadTile(BinaryReader reader, out int repeatCount)
+    {
+        byte flags2 = 0;
+        byte flags3 = 0;
+        byte flags1 = reader.ReadByte();
+        if ((flags1 & 1) == 1)
+        {
+            flags2 = reader.ReadByte();
+            if ((flags2 & 1) == 1)
+            {
+                flags3 = reader.ReadByte();
+            }
+        }
+
+        TileSnapshot tile = default;
+        if ((flags1 & 2) == 2)
+        {
+            tile.HasTile = true;
+            tile.TileType = (flags1 & 0x20) == 0x20
+                ? (ushort)(reader.ReadByte() | (reader.ReadByte() << 8))
+                : reader.ReadByte();
+            bool frameImportant = tile.TileType < Main.tileFrameImportant.Length && Main.tileFrameImportant[tile.TileType];
+            if (frameImportant)
+            {
+                tile.FrameX = reader.ReadInt16();
+                tile.FrameY = reader.ReadInt16();
+                if (tile.TileType == TileID.ChristmasTree)
+                {
+                    tile.FrameY = 0;
+                }
+            }
+            else
+            {
+                tile.FrameX = -1;
+                tile.FrameY = -1;
+            }
+
+            if ((flags2 & 8) == 8)
+            {
+                tile.TileColor = reader.ReadByte();
+            }
+        }
+
+        if ((flags1 & 4) == 4)
+        {
+            tile.WallType = reader.ReadByte();
+            if (tile.WallType >= WallID.Count)
+            {
+                tile.WallType = 0;
+            }
+
+            if ((flags2 & 0x10) == 0x10)
+            {
+                tile.WallColor = reader.ReadByte();
+            }
+        }
+
+        byte liquidType = (byte)((flags1 & 0x18) >> 3);
+        if (liquidType != 0)
+        {
+            tile.LiquidAmount = reader.ReadByte();
+            tile.LiquidKind = (flags2 & 0x80) == 0x80
+                ? LiquidKind.Shimmer
+                : liquidType switch
+                {
+                    2 => LiquidKind.Lava,
+                    3 => LiquidKind.Honey,
+                    _ => LiquidKind.Water
+                };
+        }
+
+        if (flags2 > 1)
+        {
+            tile.Actuator = (flags2 & 2) == 2;
+            tile.Inactive = (flags2 & 4) == 4;
+            tile.WireYellow = (flags2 & 0x20) == 0x20;
+            if ((flags2 & 0x40) == 0x40)
+            {
+                tile.WallType = (ushort)((reader.ReadByte() << 8) | tile.WallType);
+            }
+        }
+
+        if (flags3 > 1)
+        {
+            tile.InvisibleBlock = (flags3 & 2) == 2;
+            tile.InvisibleWall = (flags3 & 4) == 4;
+            tile.FullbrightBlock = (flags3 & 8) == 8;
+            tile.FullbrightWall = (flags3 & 0x10) == 0x10;
+        }
+
+        if (flags1 > 1)
+        {
+            tile.WireRed = (flags1 & 2) == 2;
+            tile.WireBlue = (flags1 & 4) == 4;
+            tile.WireGreen = (flags1 & 8) == 8;
+            byte blockType = (byte)((flags1 & 0x70) >> 4);
+            bool allowsSavedSlopes = tile.TileType < Main.tileSolid.Length && Main.tileSolid[tile.TileType];
+            if (!allowsSavedSlopes && tile.TileType < TileID.Sets.NonSolidSaveSlopes.Length)
+            {
+                allowsSavedSlopes = TileID.Sets.NonSolidSaveSlopes[tile.TileType];
+            }
+
+            if (blockType == 1 && allowsSavedSlopes)
+            {
+                tile.HalfBlock = true;
+            }
+            else if (blockType > 1 && allowsSavedSlopes)
+            {
+                tile.Slope = (byte)(blockType - 1);
+            }
+        }
+
+        repeatCount = (byte)((flags1 & 0xC0) >> 6) switch
+        {
+            0 => 0,
+            1 => reader.ReadByte(),
+            _ => reader.ReadInt16()
         };
-        UnpackFlags(reader.ReadUInt32(), ref tile);
         return tile;
     }
 
-    /// <summary>将图格的布尔属性打包为 uint 位标志。</summary>
-    private static uint PackFlags(TileSnapshot tile)
+    private static List<TagCompound> GetTagList(TagCompound tag, string key)
     {
-        uint flags = 0;
-        SetFlag(ref flags, 0, tile.HalfBlock);
-        SetFlag(ref flags, 1, tile.WireRed);
-        SetFlag(ref flags, 2, tile.WireBlue);
-        SetFlag(ref flags, 3, tile.WireGreen);
-        SetFlag(ref flags, 4, tile.WireYellow);
-        SetFlag(ref flags, 5, tile.Actuator);
-        SetFlag(ref flags, 6, tile.Inactive);
-        SetFlag(ref flags, 7, tile.InvisibleBlock);
-        SetFlag(ref flags, 8, tile.InvisibleWall);
-        SetFlag(ref flags, 9, tile.FullbrightBlock);
-        SetFlag(ref flags, 10, tile.FullbrightWall);
-        return flags;
-    }
-
-    /// <summary>从 uint 位标志解包还原图格布尔属性。</summary>
-    private static void UnpackFlags(uint flags, ref TileSnapshot tile)
-    {
-        tile.HalfBlock = HasFlag(flags, 0);
-        tile.WireRed = HasFlag(flags, 1);
-        tile.WireBlue = HasFlag(flags, 2);
-        tile.WireGreen = HasFlag(flags, 3);
-        tile.WireYellow = HasFlag(flags, 4);
-        tile.Actuator = HasFlag(flags, 5);
-        tile.Inactive = HasFlag(flags, 6);
-        tile.InvisibleBlock = HasFlag(flags, 7);
-        tile.InvisibleWall = HasFlag(flags, 8);
-        tile.FullbrightBlock = HasFlag(flags, 9);
-        tile.FullbrightWall = HasFlag(flags, 10);
-    }
-
-    private static void SetFlag(ref uint flags, int bit, bool value)
-    {
-        if (value)
-        {
-            flags |= 1u << bit;
-        }
-    }
-
-    private static bool HasFlag(uint flags, int bit)
-    {
-        return (flags & (1u << bit)) != 0;
-    }
-
-    private static void WriteChests(BinaryWriter writer, IReadOnlyCollection<StoredChest> chests)
-    {
-        writer.Write(chests.Count);
-        foreach (StoredChest chest in chests)
-        {
-            writer.Write(chest.GlobalX);
-            writer.Write(chest.Y);
-            writer.Write(chest.Name);
-            writer.Write(chest.Items.Length);
-            foreach (StoredItem item in chest.Items)
-            {
-                WriteItem(writer, item);
-            }
-        }
-    }
-
-    private static void ReadChests(BinaryReader reader, List<StoredChest> chests)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            StoredChest chest = new()
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
-                Name = reader.ReadString()
-            };
-            int itemCount = reader.ReadInt32();
-            chest.Items = new StoredItem[itemCount];
-            for (int itemIndex = 0; itemIndex < itemCount; itemIndex++)
-            {
-                chest.Items[itemIndex] = ReadItem(reader);
-            }
-
-            chests.Add(chest);
-        }
-    }
-
-    private static void WriteSigns(BinaryWriter writer, IReadOnlyCollection<StoredSign> signs)
-    {
-        writer.Write(signs.Count);
-        foreach (StoredSign sign in signs)
-        {
-            writer.Write(sign.GlobalX);
-            writer.Write(sign.Y);
-            writer.Write(sign.Text);
-        }
-    }
-
-    private static void ReadSigns(BinaryReader reader, List<StoredSign> signs)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            signs.Add(new StoredSign
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
-                Text = reader.ReadString()
-            });
-        }
-    }
-
-    private static void WriteTileEntities(BinaryWriter writer, IReadOnlyCollection<StoredTileEntity> tileEntities)
-    {
-        writer.Write(tileEntities.Count);
-        foreach (StoredTileEntity tileEntity in tileEntities)
-        {
-            writer.Write(tileEntity.HasPosition);
-            writer.Write(tileEntity.GlobalX);
-            writer.Write(tileEntity.Y);
-            writer.Write(tileEntity.Data.Length);
-            writer.Write(tileEntity.Data);
-        }
-    }
-
-    private static void ReadTileEntities(BinaryReader reader, List<StoredTileEntity> tileEntities, int version)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            bool hasPosition = false;
-            long globalX = 0L;
-            int y = 0;
-            if (version >= 5)
-            {
-                hasPosition = reader.ReadBoolean();
-                globalX = reader.ReadInt64();
-                y = reader.ReadInt32();
-            }
-
-            tileEntities.Add(new StoredTileEntity
-            {
-                HasPosition = hasPosition,
-                GlobalX = globalX,
-                Y = y,
-                Data = reader.ReadBytes(reader.ReadInt32())
-            });
-        }
-    }
-
-    private static void WritePressurePlates(BinaryWriter writer, IReadOnlyCollection<StoredPressurePlate> pressurePlates)
-    {
-        writer.Write(pressurePlates.Count);
-        foreach (StoredPressurePlate pressurePlate in pressurePlates)
-        {
-            writer.Write(pressurePlate.GlobalX);
-            writer.Write(pressurePlate.Y);
-        }
-    }
-
-    private static void ReadPressurePlates(BinaryReader reader, List<StoredPressurePlate> pressurePlates)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            pressurePlates.Add(new StoredPressurePlate
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32()
-            });
-        }
-    }
-
-    private static void WriteNpcs(BinaryWriter writer, IReadOnlyCollection<StoredNpc> npcs)
-    {
-        writer.Write(npcs.Count);
-        foreach (StoredNpc npc in npcs)
-        {
-            writer.Write(npc.Data.Length);
-            writer.Write(npc.Data);
-        }
-    }
-
-    private static void ReadNpcs(BinaryReader reader, List<StoredNpc> npcs)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            npcs.Add(new StoredNpc
-            {
-                Data = reader.ReadBytes(reader.ReadInt32())
-            });
-        }
-    }
-
-    private static void WriteMapTiles(BinaryWriter writer, IReadOnlyCollection<StoredMapTile> mapTiles)
-    {
-        writer.Write(mapTiles.Count);
-        foreach (StoredMapTile mapTile in mapTiles)
-        {
-            writer.Write(mapTile.GlobalX);
-            writer.Write(mapTile.Y);
-            writer.Write(mapTile.Type);
-            writer.Write(mapTile.Light);
-            writer.Write(mapTile.Color);
-            writer.Write(mapTile.Data.Length);
-            writer.Write(mapTile.Data);
-        }
-    }
-
-    private static void ReadMapTiles(BinaryReader reader, List<StoredMapTile> mapTiles)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            mapTiles.Add(new StoredMapTile
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
-                Type = reader.ReadUInt16(),
-                Light = reader.ReadByte(),
-                Color = reader.ReadByte(),
-                Data = reader.ReadBytes(reader.ReadInt32())
-            });
-        }
-    }
-
-    private static void WriteModTiles(BinaryWriter writer, IReadOnlyCollection<StoredModTileData> modTiles)
-    {
-        writer.Write(modTiles.Count);
-        foreach (StoredModTileData modTile in modTiles)
-        {
-            writer.Write(modTile.GlobalX);
-            writer.Write(modTile.Y);
-            writer.Write(modTile.Data.Length);
-            writer.Write(modTile.Data);
-        }
-    }
-
-    private static void WriteModContainers(BinaryWriter writer, IReadOnlyCollection<StoredModContainerData> modContainers)
-    {
-        writer.Write(modContainers.Count);
-        foreach (StoredModContainerData modContainer in modContainers)
-        {
-            writer.Write(modContainer.HasPosition);
-            writer.Write(modContainer.GlobalX);
-            writer.Write(modContainer.Y);
-            writer.Write(modContainer.Data.Length);
-            writer.Write(modContainer.Data);
-        }
-    }
-
-    private static void ReadModContainers(BinaryReader reader, List<StoredModContainerData> modContainers, int version)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            bool hasPosition = false;
-            long globalX = 0L;
-            int y = 0;
-            if (version >= 5)
-            {
-                hasPosition = reader.ReadBoolean();
-                globalX = reader.ReadInt64();
-                y = reader.ReadInt32();
-            }
-
-            modContainers.Add(new StoredModContainerData
-            {
-                HasPosition = hasPosition,
-                GlobalX = globalX,
-                Y = y,
-                Data = reader.ReadBytes(reader.ReadInt32())
-            });
-        }
-    }
-
-    private static void ReadModTiles(BinaryReader reader, List<StoredModTileData> modTiles)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            modTiles.Add(new StoredModTileData
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
-                Data = reader.ReadBytes(reader.ReadInt32())
-            });
-        }
-    }
-
-    private static void WriteLiquids(BinaryWriter writer, IReadOnlyCollection<StoredLiquid> liquids)
-    {
-        writer.Write(liquids.Count);
-        foreach (StoredLiquid liquid in liquids)
-        {
-            writer.Write(liquid.GlobalX);
-            writer.Write(liquid.Y);
-            writer.Write(liquid.Kill);
-            writer.Write(liquid.Delay);
-            writer.Write(liquid.Deferred);
-        }
-    }
-
-    private static void ReadLiquids(BinaryReader reader, List<StoredLiquid> liquids, int version)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            liquids.Add(new StoredLiquid
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32(),
-                Kill = reader.ReadInt32(),
-                Delay = reader.ReadInt32(),
-                Deferred = ReadStoredLiquidDeferred(reader, version)
-            });
-        }
-    }
-
-    private static bool ReadStoredLiquidDeferred(BinaryReader reader, int version)
-    {
-        return version >= 6 && reader.ReadBoolean();
-    }
-
-    private static void WriteLiquidBuffers(BinaryWriter writer, IReadOnlyCollection<StoredLiquidBuffer> liquidBuffers)
-    {
-        writer.Write(liquidBuffers.Count);
-        foreach (StoredLiquidBuffer liquidBuffer in liquidBuffers)
-        {
-            writer.Write(liquidBuffer.GlobalX);
-            writer.Write(liquidBuffer.Y);
-        }
-    }
-
-    private static void ReadLiquidBuffers(BinaryReader reader, List<StoredLiquidBuffer> liquidBuffers)
-    {
-        int count = reader.ReadInt32();
-        for (int i = 0; i < count; i++)
-        {
-            liquidBuffers.Add(new StoredLiquidBuffer
-            {
-                GlobalX = reader.ReadInt64(),
-                Y = reader.ReadInt32()
-            });
-        }
-    }
-
-    private static void WriteItem(BinaryWriter writer, StoredItem item)
-    {
-        writer.Write(item.Data.Length);
-        writer.Write(item.Data);
-    }
-
-    private static StoredItem ReadItem(BinaryReader reader)
-    {
-        return new StoredItem
-        {
-            Data = reader.ReadBytes(reader.ReadInt32())
-        };
+        return tag.ContainsKey(key) ? new List<TagCompound>(tag.GetList<TagCompound>(key)) : new List<TagCompound>();
     }
 }

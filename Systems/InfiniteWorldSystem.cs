@@ -26,7 +26,9 @@ namespace TerrariaInfiniteWorld.Systems;
 // TODO: 此类承担了过多职责（2500+ 行），可拆分为多个子系统（生成、持久化、同步等）
 public sealed class InfiniteWorldSystem : ModSystem
 {
-	private const int DataVersion = 2;
+	private const int DataVersion = 3;
+	private const string SaveMagic = "TIW";
+	private const int SaveFormatVersion = 3;
 	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
 	private const int LiquidCrossViewEdgePadding = 8;
@@ -38,7 +40,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly DynamicWorldBoundaryController _boundaries;
 	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private ActiveWindow? _window;
-	private FileChunkStore? _store;
+	private IChunkStore? _store;
 	private IChunkGenerator? _generator;
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
 	private bool _boundaryCoverageCached;
@@ -54,6 +56,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 	private bool _pendingLoadedWorldChunking;
+	private InfiniteWorldSizeId _worldSizeId = InfiniteWorldSizeId.Large;
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -80,6 +83,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public InfiniteWorldSystem()
 	{
 		_boundaries = new DynamicWorldBoundaryController(_config);
+	}
+
+	private bool IsInfiniteWorldActive => _worldSizeId == InfiniteWorldSizeId.Infinite;
+
+	private void RefreshWorldSizeId()
+	{
+		_worldSizeId = InfiniteWorldCreationSystem.ResolveWorldSizeId(Main.ActiveWorldFileData);
+	}
+
+	private void RefreshWorldSizeId(int worldWidth, int worldHeight)
+	{
+		if (InfiniteWorldCreationSystem.TryGetWorldSizeId(worldWidth, worldHeight, out InfiniteWorldSizeId sizeId))
+		{
+			_worldSizeId = sizeId;
+			return;
+		}
+
+		RefreshWorldSizeId();
 	}
 
 	public override void Load()
@@ -193,16 +214,28 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
 		_pendingLoadedWorldChunking = false;
+		_worldSizeId = InfiniteWorldSizeId.Large;
 		_boundaries.RestoreFinite();
 	}
 
 	public override void OnWorldLoad()
 	{
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		EnsureRuntime();
 	}
 
 	public override void PostWorldLoad()
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		if (Main.netMode != NetmodeID.MultiplayerClient)
 		{
 			_pendingLoadedWorldChunking = true;
@@ -211,6 +244,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostWorldGen()
 	{
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		EnsureRuntime();
 		if (_initialized)
 		{
@@ -218,13 +257,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_initialized = true;
-		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
 	}
 
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		// Skip all vanilla terrain generation passes since the deterministic generator
 		// will produce terrain on demand. Keep only:
 		// - "Reset": sets up world metadata (seed, evil type, ore tiers, etc.)
@@ -244,9 +288,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		// Insert the deterministic terrain fill pass before all kept passes,
-		// so the initial window has ground tiles when "Spawn Point" runs.
-		tasks.Insert(0, new PassLegacy(
+		// Insert the deterministic terrain fill pass immediately after Reset, so
+		// Reset clears/rebuilds worldgen state first and Spawn Point still sees an
+		// initialized initial window.
+		int resetPassIndex = tasks.FindIndex(task => task.Name == "Reset");
+		if (resetPassIndex < 0)
+		{
+			resetPassIndex = -1;
+		}
+
+		tasks.Insert(resetPassIndex + 1, new PassLegacy(
 			"InfiniteWorld Initial Terrain",
 			(GenerationProgress progress, GameConfiguration passConfig) =>
 			{
@@ -298,16 +349,47 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void LoadWorldData(TagCompound tag)
 	{
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive)
+		{
+			_initialized = false;
+			_window = null;
+			_store = null;
+			_generator = null;
+			_lastSyncedOriginX = 0L;
+			return;
+		}
+
+		bool hasSaveHeader = IsInfiniteWorldTaggedSave(tag);
+		bool hasLegacyData = HasLegacyInfiniteWorldData(tag);
+		if (!hasSaveHeader && !hasLegacyData)
+		{
+			_initialized = false;
+			_window = new ActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
+			_lastSyncedOriginX = 0L;
+			_store = new TwldChunkStore();
+			EnsureRuntime();
+			return;
+		}
+
+		if (hasSaveHeader && tag.GetInt("saveFormatVersion") != SaveFormatVersion)
+		{
+			throw new InvalidDataException($"Unsupported TerrariaInfiniteWorld save format version {tag.GetInt("saveFormatVersion")}.");
+		}
+
 		_initialized = tag.GetBool("initialized");
 		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_lastSyncedOriginX = originX;
+		_store = new TwldChunkStore();
+		((TwldChunkStore)_store).LoadWorldData(tag);
 		EnsureRuntime();
 	}
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		if (UsesRemoteWindowState)
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive || UsesRemoteWindowState)
 		{
 			return;
 		}
@@ -316,13 +398,50 @@ public sealed class InfiniteWorldSystem : ModSystem
 		EnsureRuntime();
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
+		tag["saveMagic"] = SaveMagic;
+		tag["saveFormatVersion"] = SaveFormatVersion;
+		tag["saveKind"] = "InfiniteWorld";
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
+		if (_store is TwldChunkStore twldStore)
+		{
+			// The active window is already persisted by vanilla .wld/.twld save data.
+			// Keep custom chunk storage as the authority only for out-of-window terrain.
+			twldStore.Remove(new HashSet<ChunkCoord>(EnumerateActiveChunks()));
+			twldStore.SaveWorldData(tag);
+		}
+	}
+
+	private static bool IsInfiniteWorldTaggedSave(TagCompound tag)
+	{
+		return tag.ContainsKey("saveMagic")
+			&& tag.GetString("saveMagic") == SaveMagic
+			&& tag.ContainsKey("saveKind")
+			&& tag.GetString("saveKind") == "InfiniteWorld";
+	}
+
+	private static bool HasLegacyInfiniteWorldData(TagCompound tag)
+	{
+		return tag.ContainsKey("initialized")
+			|| tag.ContainsKey("originX")
+			|| tag.ContainsKey("chunks");
 	}
 
 	public override void NetSend(BinaryWriter writer)
 	{
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive)
+		{
+			writer.Write(false);
+			writer.Write(0L);
+			writer.Write(Main.maxTilesX);
+			writer.Write(Main.maxTilesY);
+			writer.Write(false);
+			writer.Write(false);
+			return;
+		}
+
 		EnsureRuntime();
 		if (!UsesRemoteWindowState)
 		{
@@ -339,12 +458,20 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void NetReceive(BinaryReader reader)
 	{
-		ReceiveWindowState(new InfiniteWorldWindowSyncState(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean()));
+		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		RefreshWorldSizeId(state.Width, state.Height);
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
+		ReceiveWindowState(state);
 	}
 
 	public override void PreSaveAndQuit()
 	{
-		if (UsesRemoteWindowState)
+		RefreshWorldSizeId();
+		if (!IsInfiniteWorldActive || UsesRemoteWindowState)
 		{
 			return;
 		}
@@ -374,16 +501,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PreUpdatePlayers()
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		UpdateDynamicWorldBounds();
 	}
 
 	public override void ModifyScreenPosition()
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		UpdateDynamicWorldBounds();
 	}
 
 	public override void PreUpdateWorld()
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		_boundaries.RestoreFinite();
 		CompletePendingLoadedWorldChunking();
 		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
@@ -391,6 +533,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostUpdateWorld()
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
@@ -475,7 +622,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		globalPixelX = 0d;
 		pixelY = 0f;
-		if (!_initialized || _window == null || !player.active || player.dead)
+		if (!IsInfiniteWorldActive || !_initialized || _window == null || !player.active || player.dead)
 		{
 			return false;
 		}
@@ -492,6 +639,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryRestorePlayerPosition(Player player, double globalPixelX, float pixelY)
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return false;
+		}
+
 		if (Main.netMode == NetmodeID.MultiplayerClient && player.whoAmI != Main.myPlayer)
 		{
 			return false;
@@ -541,6 +693,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryTeleportationPotionWithinLoadedView(Player player)
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return false;
+		}
+
 		if (!CanOverridePlayerTeleport(player))
 		{
 			return false;
@@ -575,6 +732,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public bool TryShellphoneSpawnAtWorldSpawn(Player player)
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			return false;
+		}
+
 		if (!CanOverridePlayerTeleport(player))
 		{
 			return false;
@@ -744,6 +906,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static void GrowCactusDetour(GrowCactusOrig orig, int i, int j)
 	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		{
+			orig(i, j);
+			return;
+		}
+
 		if (!IsSafeCactusGrowthLocation(i, j))
 		{
 			return;
@@ -754,6 +922,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static void CheckModTileDetour(CheckModTileOrig orig, int i, int j, int type)
 	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		{
+			orig(i, j, type);
+			return;
+		}
+
 		if (_modTileCheckDepth > 0)
 		{
 			return;
@@ -789,6 +963,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void SpawnNPCDetour(SpawnNPCOrig orig)
 	{
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorldActive)
+		{
+			orig();
+			return;
+		}
+
 		if (!system.TryApplyPerViewNearbyNpcCounts(out float[] originalNearbyNpcCounts, out bool[] activeBeforeSpawn))
 		{
 			orig();
@@ -808,6 +988,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private static bool StructureCanPlaceDetour(StructureCanPlaceOrig orig, StructureMap self, Rectangle area, bool[] validTiles, int padding)
 	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorldActive)
+		{
+			return orig(self, area, validTiles, padding);
+		}
+
 		if (!IsStructurePlacementInTileMap(area, padding))
 		{
 			return false;
@@ -839,7 +1024,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system?._window == null)
+		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
 		{
 			orig(i, j);
 			return;
@@ -852,7 +1037,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void LiquidUpdateDetour(LiquidUpdateOrig orig, Liquid self)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system?._window == null)
+		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
 		{
 			orig(self);
 			return;
@@ -935,7 +1120,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system == null || system._window == null)
+		if (system == null || !system.IsInfiniteWorldActive || system._window == null)
 		{
 			orig(self);
 			return;
@@ -990,7 +1175,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		originalNearbyNpcCounts = Array.Empty<float>();
 		activeBeforeSpawn = Array.Empty<bool>();
-		if (_window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
+		if (!IsInfiniteWorldActive || _window == null || Main.gameMenu || Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return false;
 		}
@@ -1148,6 +1333,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal bool TryGetWindowOrigin(out long originX)
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			originX = 0L;
+			return false;
+		}
+
 		originX = _window?.OriginX ?? 0L;
 		return _window != null;
 	}
@@ -1357,6 +1548,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state, bool refreshBoundaryCoverage = true)
 	{
+		if (!IsInfiniteWorldActive)
+		{
+			state = default;
+			return false;
+		}
+
 		EnsureRuntime();
 		if (_window == null)
 		{
@@ -1375,6 +1572,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
+		RefreshWorldSizeId(state.Width, state.Height);
+		if (!IsInfiniteWorldActive)
+		{
+			return;
+		}
+
 		long previousOriginX = _window?.OriginX ?? state.OriginX;
 		int previousWidth = _window?.Width ?? state.Width;
 		int previousHeight = _window?.Height ?? state.Height;
@@ -1476,7 +1679,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		FlushActiveWindow();
-		RestoreActiveWindow();
 	}
 
 	private void EnsureRuntime()
@@ -1487,7 +1689,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		_store ??= new FileChunkStore(GetChunkStorePath());
+		_store ??= new TwldChunkStore();
 		_generator ??= new ChunkGenerator(
 			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
 			(int)Main.worldSurface,
@@ -1497,7 +1699,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
 	{
 		style = currentStyle;
-		if (!CanChooseWindowBackground() || currentStyle > SurfaceBackgroundID.Empty)
+		if (!IsInfiniteWorldActive || !CanChooseWindowBackground() || currentStyle > SurfaceBackgroundID.Empty)
 		{
 			return false;
 		}
@@ -1522,7 +1724,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	public bool TryChooseUndergroundBackgroundStyle(int currentStyle, out int style)
 	{
 		style = currentStyle;
-		if (!CanChooseWindowBackground() || currentStyle >= UndergroundBackgroundStylesLoader.VanillaUndergroundBackgroundStylesCount)
+		if (!IsInfiniteWorldActive || !CanChooseWindowBackground() || currentStyle >= UndergroundBackgroundStylesLoader.VanillaUndergroundBackgroundStylesCount)
 		{
 			return false;
 		}
@@ -1938,7 +2140,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public void MarkLocalAreaDirty(int leftTile, int topTile, int rightTile, int bottomTile)
 	{
-		if (UsesRemoteWindowState || _window == null)
+		if (!IsInfiniteWorldActive || UsesRemoteWindowState || _window == null)
 		{
 			return;
 		}
@@ -2043,7 +2245,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 					Framing.WallFrame(localX, localY);
 				}
 
-				if (tile.HasTile && tile.TileType < Main.tileFrameImportant.Length && !Main.tileFrameImportant[tile.TileType])
+				if (tile.HasTile)
 				{
 					WorldUtils.TileFrame(localX, localY);
 				}
@@ -2144,15 +2346,4 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private static string GetChunkStorePath()
-	{
-		string worldPath = Main.worldPathName;
-		string root = string.IsNullOrEmpty(worldPath)
-			? Main.SavePath
-			: Path.GetDirectoryName(worldPath) ?? Main.SavePath;
-		string worldName = string.IsNullOrEmpty(worldPath)
-			? $"world-{Main.worldID}"
-			: Path.GetFileNameWithoutExtension(worldPath);
-		return Path.Combine(root, "InfiniteWorld", worldName);
-	}
 }
