@@ -604,10 +604,22 @@ internal static class VanillaPersistenceAdapter
 
 		if (npc.townNPC)
 		{
+			bool homeless = npc.homeless;
+			long homeGlobalX = !npc.homeless && npc.homeTileX >= 0 && npc.homeTileY >= 0
+				? npc.homeTileX + (long)(globalTileX - (int)(npc.position.X / 16f))
+				: -1L;
+			int homeTileY = npc.homeTileY;
+			if (npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home) && home.TryGetTruth(out bool truthHomeless, out long truthHomeGlobalX, out int truthHomeTileY))
+			{
+				homeless = truthHomeless;
+				homeGlobalX = truthHomeGlobalX;
+				homeTileY = truthHomeTileY;
+			}
+
 			tag["displayName"] = npc.GivenName;
-			tag["homeless"] = npc.homeless;
-			tag["homeGlobalX"] = npc.homeTileX >= 0 ? npc.homeTileX + (long)(globalTileX - (int)(npc.position.X / 16f)) : -1L;
-			tag["homeTileY"] = npc.homeTileY;
+			tag["homeless"] = homeless;
+			tag["homeGlobalX"] = homeGlobalX;
+			tag["homeTileY"] = homeTileY;
 			tag["isShimmered"] = npc.type >= NPCID.None && npc.type < NPC.ShimmeredTownNPCs.Length && NPC.ShimmeredTownNPCs[npc.type];
 			tag["npcTownVariationIndex"] = npc.townNpcVariationIndex;
 		}
@@ -1125,7 +1137,7 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			NPC npc = RestoreNpc(tag, localTileX, tileY);
+			NPC npc = RestoreNpc(tag, localTileX, tileY, window);
 			if (npc == null)
 			{
 				continue;
@@ -1323,7 +1335,7 @@ internal static class VanillaPersistenceAdapter
 		return tileEntity;
 	}
 
-	private static NPC? RestoreNpc(TagCompound tag, int localTileX, int tileY)
+	private static NPC? RestoreNpc(TagCompound tag, int localTileX, int tileY, ActiveWindow window)
 	{
 		int index = FindFreeNpcIndex();
 		if (index == -1)
@@ -1356,11 +1368,20 @@ internal static class VanillaPersistenceAdapter
 		if (npc.townNPC)
 		{
 			npc.GivenName = tag.GetString("displayName");
-			npc.homeless = tag.GetBool("homeless");
 			long homeGlobalX = tag.GetLong("homeGlobalX");
-			long homeLocalX = homeGlobalX - (tag.GetLong("globalTileX") - localTileX);
-			npc.homeTileX = homeGlobalX >= 0 && homeLocalX >= int.MinValue && homeLocalX <= int.MaxValue ? (int)homeLocalX : -1;
-			npc.homeTileY = tag.GetInt("homeTileY");
+			int homeTileY = tag.GetInt("homeTileY");
+			bool homeless = tag.GetBool("homeless");
+			if (npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home))
+			{
+				home.SetTruth(homeless, homeGlobalX, homeTileY);
+				home.ApplyProjectedHome(npc, window.OriginX, window.Width, window.Height);
+			}
+			else
+			{
+				npc.homeless = homeless;
+				npc.homeTileX = localTileX;
+				npc.homeTileY = homeTileY >= 0 ? homeTileY : tileY;
+			}
 			if (npc.type >= NPCID.None && npc.type < NPC.ShimmeredTownNPCs.Length)
 			{
 				NPC.ShimmeredTownNPCs[npc.type] = tag.GetBool("isShimmered");

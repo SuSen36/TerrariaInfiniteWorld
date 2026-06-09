@@ -9,8 +9,11 @@ using Terraria.GameContent;
 using Terraria.GameContent.Generation;
 using Terraria.ID;
 using Terraria.IO;
+using Terraria.Localization;
+using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using Terraria.UI;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
@@ -33,6 +36,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private const int WindowSyncIntervalTicks = 300;
 	private const int LiquidCrossViewEdgePadding = 8;
 	private const long UnassignedNpcSpawnLimitView = long.MinValue;
+	private const string WorldSpawnGlobalXKey = "worldSpawnGlobalX";
+	private const string WorldSpawnTileYKey = "worldSpawnTileY";
 	private static long[] _npcSpawnLimitViewOrigins = Array.Empty<long>();
 	private static bool UsesRemoteWindowState => Main.netMode == NetmodeID.MultiplayerClient;
 	private readonly ChunkGeometry _geometry = new();
@@ -57,6 +62,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private long _lastSyncedOriginX;
 	private bool _pendingLoadedWorldChunking;
 	private InfiniteWorldSizeId _worldSizeId = InfiniteWorldSizeId.Large;
+	private bool _hasWorldSpawn;
+	private long _worldSpawnGlobalX;
+	private int _worldSpawnTileY;
 
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
@@ -67,8 +75,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void CheckModTileHook(CheckModTileOrig orig, int i, int j, int type);
 	private delegate void TeleportationPotionOrig(Player self);
 	private delegate void TeleportationPotionHook(TeleportationPotionOrig orig, Player self);
-	private delegate void ShellphoneSpawnOrig(Player self);
-	private delegate void ShellphoneSpawnHook(ShellphoneSpawnOrig orig, Player self);
+	private delegate bool SpawnGetPositionAtWorldSpawnOrig(Player self, ref int floorX, ref int floorY);
+	private delegate bool SpawnGetPositionAtWorldSpawnHook(SpawnGetPositionAtWorldSpawnOrig orig, Player self, ref int floorX, ref int floorY);
+	private delegate void FindSpawnOrig(Player self);
+	private delegate void FindSpawnHook(FindSpawnOrig orig, Player self);
+	private delegate void ChangeSpawnOrig(Player self, int x, int y);
+	private delegate void ChangeSpawnHook(ChangeSpawnOrig orig, Player self, int x, int y);
+	private delegate void RemoveSpawnOrig(Player self);
+	private delegate void RemoveSpawnHook(RemoveSpawnOrig orig, Player self);
+	private delegate void SpawnMapLayerDrawOrig(SpawnMapLayer self, ref MapOverlayDrawContext context, ref string text);
+	private delegate void SpawnMapLayerDrawHook(SpawnMapLayerDrawOrig orig, SpawnMapLayer self, ref MapOverlayDrawContext context, ref string text);
 	private delegate void SpawnNPCOrig();
 	private delegate void SpawnNPCHook(SpawnNPCOrig orig);
 	private delegate bool StructureCanPlaceOrig(StructureMap self, Rectangle area, bool[] validTiles, int padding);
@@ -85,7 +101,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_boundaries = new DynamicWorldBoundaryController(_config);
 	}
 
-	private bool IsInfiniteWorld => _worldSizeId == InfiniteWorldSizeId.Infinite;
+	internal bool IsInfiniteWorld => _worldSizeId == InfiniteWorldSizeId.Infinite;
 
 	private void RefreshWorldSizeId()
 	{
@@ -135,14 +151,54 @@ public sealed class InfiniteWorldSystem : ModSystem
 			MonoModHooks.Add(teleportationPotion, new TeleportationPotionHook(TeleportationPotionDetour));
 		}
 
-		MethodInfo shellphoneSpawn = typeof(Player).GetMethod(nameof(Player.Shellphone_Spawn), BindingFlags.Public | BindingFlags.Instance);
-		if (shellphoneSpawn == null)
+		MethodInfo spawnGetPositionAtWorldSpawn = typeof(Player).GetMethod(nameof(Player.Spawn_GetPositionAtWorldSpawn), BindingFlags.Public | BindingFlags.Instance);
+		if (spawnGetPositionAtWorldSpawn == null)
 		{
-			Mod.Logger.Warn("Could not hook Player.Shellphone_Spawn; infinite-world Shellphone spawn correction is disabled.");
+			Mod.Logger.Warn("Could not hook Player.Spawn_GetPositionAtWorldSpawn; infinite-world world spawn projection is disabled.");
 		}
 		else
 		{
-			MonoModHooks.Add(shellphoneSpawn, new ShellphoneSpawnHook(ShellphoneSpawnDetour));
+			MonoModHooks.Add(spawnGetPositionAtWorldSpawn, new SpawnGetPositionAtWorldSpawnHook(SpawnGetPositionAtWorldSpawnDetour));
+		}
+
+		MethodInfo findSpawn = typeof(Player).GetMethod(nameof(Player.FindSpawn), BindingFlags.Public | BindingFlags.Instance);
+		if (findSpawn == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.FindSpawn; infinite-world bed spawn projection is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(findSpawn, new FindSpawnHook(FindSpawnDetour));
+		}
+
+		MethodInfo changeSpawn = typeof(Player).GetMethod(nameof(Player.ChangeSpawn), BindingFlags.Public | BindingFlags.Instance);
+		if (changeSpawn == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.ChangeSpawn; infinite-world bed spawn tracking is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(changeSpawn, new ChangeSpawnHook(ChangeSpawnDetour));
+		}
+
+		MethodInfo removeSpawn = typeof(Player).GetMethod(nameof(Player.RemoveSpawn), BindingFlags.Public | BindingFlags.Instance);
+		if (removeSpawn == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.RemoveSpawn; infinite-world bed spawn clearing is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(removeSpawn, new RemoveSpawnHook(RemoveSpawnDetour));
+		}
+
+		MethodInfo spawnMapLayerDraw = typeof(SpawnMapLayer).GetMethod(nameof(SpawnMapLayer.Draw), BindingFlags.Public | BindingFlags.Instance);
+		if (spawnMapLayerDraw == null)
+		{
+			Mod.Logger.Warn("Could not hook SpawnMapLayer.Draw; infinite-world spawn icons on the map may be incorrect.");
+		}
+		else
+		{
+			MonoModHooks.Add(spawnMapLayerDraw, new SpawnMapLayerDrawHook(SpawnMapLayerDrawDetour));
 		}
 
 		MethodInfo spawnNPC = typeof(NPC).GetMethod(nameof(NPC.SpawnNPC), BindingFlags.Public | BindingFlags.Static);
@@ -215,6 +271,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_lastSyncedOriginX = 0L;
 		_pendingLoadedWorldChunking = false;
 		_worldSizeId = InfiniteWorldSizeId.Large;
+		_hasWorldSpawn = false;
+		_worldSpawnGlobalX = 0L;
+		_worldSpawnTileY = 0;
 		_boundaries.RestoreFinite();
 	}
 
@@ -256,6 +315,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		TryCaptureWorldSpawnTruthFromMain();
 		_initialized = true;
 		RefreshDynamicBoundaryCoverage();
 		_lastSyncedOriginX = _window?.OriginX ?? 0L;
@@ -357,6 +417,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_store = null;
 			_generator = null;
 			_lastSyncedOriginX = 0L;
+			_hasWorldSpawn = false;
+			_worldSpawnGlobalX = 0L;
+			_worldSpawnTileY = 0;
 			return;
 		}
 
@@ -369,6 +432,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_lastSyncedOriginX = 0L;
 			_store = new TwldChunkStore();
 			EnsureRuntime();
+			TryCaptureWorldSpawnTruthFromMain();
 			return;
 		}
 
@@ -384,6 +448,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_store = new TwldChunkStore();
 		((TwldChunkStore)_store).LoadWorldData(tag);
 		EnsureRuntime();
+		if (tag.ContainsKey(WorldSpawnGlobalXKey) && tag.ContainsKey(WorldSpawnTileYKey))
+		{
+			_hasWorldSpawn = true;
+			_worldSpawnGlobalX = tag.GetLong(WorldSpawnGlobalXKey);
+			_worldSpawnTileY = tag.GetInt(WorldSpawnTileYKey);
+		}
+		else
+		{
+			TryCaptureWorldSpawnTruthFromMain();
+		}
 	}
 
 	public override void SaveWorldData(TagCompound tag)
@@ -398,10 +472,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 		EnsureRuntime();
 		FlushActiveWindow();
 		RefreshDynamicBoundaryCoverage();
+		if (!_hasWorldSpawn)
+		{
+			TryCaptureWorldSpawnTruthFromMain();
+		}
+
 		tag["saveFormatVersion"] = SaveFormatVersion;
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = _window?.OriginX ?? 0L;
+		if (_hasWorldSpawn)
+		{
+			tag[WorldSpawnGlobalXKey] = _worldSpawnGlobalX;
+			tag[WorldSpawnTileYKey] = _worldSpawnTileY;
+		}
+
 		if (_store is TwldChunkStore twldStore)
 		{
 			// The active window is already persisted by vanilla .wld/.twld save data.
@@ -466,17 +551,26 @@ public sealed class InfiniteWorldSystem : ModSystem
 		writer.Write(_window?.Height ?? Main.maxTilesY);
 		writer.Write(_leftEdgeGenerated);
 		writer.Write(_rightEdgeGenerated);
+		writer.Write(_hasWorldSpawn);
+		writer.Write(_worldSpawnGlobalX);
+		writer.Write(_worldSpawnTileY);
 	}
 
 	public override void NetReceive(BinaryReader reader)
 	{
 		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		bool hasWorldSpawn = reader.ReadBoolean();
+		long worldSpawnGlobalX = reader.ReadInt64();
+		int worldSpawnTileY = reader.ReadInt32();
 		RefreshWorldSizeId(state.Width, state.Height);
 		if (!IsInfiniteWorld)
 		{
 			return;
 		}
 
+		_hasWorldSpawn = hasWorldSpawn;
+		_worldSpawnGlobalX = worldSpawnGlobalX;
+		_worldSpawnTileY = worldSpawnTileY;
 		ReceiveWindowState(state);
 	}
 
@@ -742,39 +836,144 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return true;
 	}
 
-	public bool TryShellphoneSpawnAtWorldSpawn(Player player)
+	private bool TryProjectWorldSpawnIntoWindow(ref int floorX, ref int floorY, out bool foundSafeSpawnArea)
+	{
+		foundSafeSpawnArea = false;
+		if (!IsInfiniteWorld || !_initialized || _window == null || Main.gameMenu)
+		{
+			return false;
+		}
+
+		if (!_hasWorldSpawn && !TryCaptureWorldSpawnTruthFromMain())
+		{
+			return false;
+		}
+
+		long globalSpawnX = _worldSpawnGlobalX;
+		if (!MoveWindowToLoadedTeleportView(globalSpawnX))
+		{
+			return false;
+		}
+
+		int localSpawnX = _window.ToLocalX(globalSpawnX);
+		int resolvedFloorY = _worldSpawnTileY;
+		if (!IsWorldSpawnAreaClear(localSpawnX, resolvedFloorY))
+		{
+			for (int offsetY = 0; offsetY < 30; offsetY++)
+			{
+				if (IsWorldSpawnAreaClear(localSpawnX, resolvedFloorY - offsetY))
+				{
+					resolvedFloorY -= offsetY;
+					foundSafeSpawnArea = true;
+					break;
+				}
+			}
+		}
+		else
+		{
+			resolvedFloorY = DescendFromDefaultSpawnSpace(localSpawnX, resolvedFloorY);
+		}
+
+		floorX = localSpawnX;
+		floorY = resolvedFloorY;
+		return true;
+	}
+
+	private bool TryCaptureWorldSpawnTruthFromMain()
 	{
 		if (!IsInfiniteWorld)
 		{
 			return false;
 		}
 
-		if (!CanOverridePlayerTeleport(player))
+		if (Main.spawnTileY < 0)
 		{
 			return false;
 		}
 
-		if (UsesRemoteWindowState)
-		{
-			return true;
-		}
-
-		long globalSpawnX = Main.spawnTileX;
-		if (!MoveWindowToLoadedTeleportView(globalSpawnX))
-		{
-			return false;
-		}
-
-		int localSpawnX = _window!.ToLocalX(globalSpawnX);
-		int floorY = FindWorldSpawnFloorY(localSpawnX, Main.spawnTileY);
-		if (Main.netMode != NetmodeID.MultiplayerClient && !IsWorldSpawnAreaClear(localSpawnX, floorY))
-		{
-			ForceClearSpawnArea(localSpawnX, floorY);
-		}
-
-		Vector2 target = new(localSpawnX * 16f + 8f - player.width / 2f, floorY * 16f - player.height);
-		TeleportPlayer(player, target, TeleportationStyleID.ShellphoneSpawn, failed: false);
+		_worldSpawnGlobalX = _window == null
+			? Main.spawnTileX
+			: _window.OriginX + Main.spawnTileX;
+		_worldSpawnTileY = Main.spawnTileY;
+		_hasWorldSpawn = true;
 		return true;
+	}
+
+	private bool TryProjectGlobalTileIntoCurrentWindow(long globalTileX, int tileY, out int localTileX, out int localTileY)
+	{
+		localTileX = 0;
+		localTileY = tileY;
+		if (!IsInfiniteWorld || _window == null || !_window.ContainsGlobal(globalTileX, 0))
+		{
+			return false;
+		}
+
+		localTileX = _window.ToLocalX(globalTileX);
+		return WorldGen.InWorld(localTileX, localTileY, 0);
+	}
+
+	internal bool TryProjectGlobalTileIntoWindow(long globalTileX, int tileY, out int localTileX, out int localTileY)
+	{
+		localTileX = 0;
+		localTileY = tileY;
+		if (!IsInfiniteWorld)
+		{
+			return false;
+		}
+
+		EnsureRuntime();
+		if (_window == null || !MoveWindowToContain(globalTileX))
+		{
+			return false;
+		}
+
+		localTileX = _window.ToLocalX(globalTileX);
+		localTileY = tileY;
+		return WorldGen.InWorld(localTileX, localTileY, 0);
+	}
+
+	internal bool TrySetInfiniteBedSpawn(Player player, int localTileX, int tileY)
+	{
+		if (!IsInfiniteWorld || _window == null)
+		{
+			return false;
+		}
+
+		long globalTileX = _window.OriginX + localTileX;
+		player.GetModPlayer<InfiniteWorldPlayer>().SetInfiniteBedSpawn(globalTileX, tileY);
+		return true;
+	}
+
+	internal bool TryProjectInfiniteBedSpawnIntoWindow(Player player, out int localTileX, out int localTileY)
+	{
+		InfiniteWorldPlayer infinitePlayer = player.GetModPlayer<InfiniteWorldPlayer>();
+		if (!infinitePlayer.TryGetInfiniteBedSpawn(out long globalTileX, out int tileY))
+		{
+			localTileX = 0;
+			localTileY = 0;
+			return false;
+		}
+
+		return TryProjectGlobalTileIntoWindow(globalTileX, tileY, out localTileX, out localTileY);
+	}
+
+	internal void MigrateLegacyBedSpawn(Player player)
+	{
+		InfiniteWorldPlayer infinitePlayer = player.GetModPlayer<InfiniteWorldPlayer>();
+		if (infinitePlayer.TryGetInfiniteBedSpawn(out _, out _))
+		{
+			return;
+		}
+
+		if (player.SpawnX < 0 || player.SpawnY < 0)
+		{
+			return;
+		}
+
+		if (!TrySetInfiniteBedSpawn(player, player.SpawnX, player.SpawnY))
+		{
+			return;
+		}
 	}
 
 	private bool CanOverridePlayerTeleport(Player player)
@@ -818,6 +1017,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
 		RestoreActiveWindow(carriedNpcs);
+		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
 		SyncWindowStateIfNeeded(force: true);
 		return _window.ContainsGlobal(globalTileX, 0);
@@ -964,11 +1164,93 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private static void ShellphoneSpawnDetour(ShellphoneSpawnOrig orig, Player self)
+	private static bool SpawnGetPositionAtWorldSpawnDetour(SpawnGetPositionAtWorldSpawnOrig orig, Player self, ref int floorX, ref int floorY)
 	{
-		if (!ModContent.GetInstance<InfiniteWorldSystem>().TryShellphoneSpawnAtWorldSpawn(self))
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
 		{
-			orig(self);
+			return orig(self, ref floorX, ref floorY);
+		}
+
+		if (!system.TryProjectWorldSpawnIntoWindow(ref floorX, ref floorY, out bool foundSafeSpawnArea))
+		{
+			return orig(self, ref floorX, ref floorY);
+		}
+
+		return foundSafeSpawnArea;
+	}
+
+	private static void FindSpawnDetour(FindSpawnOrig orig, Player self)
+	{
+		orig(self);
+
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
+		{
+			return;
+		}
+
+		system.MigrateLegacyBedSpawn(self);
+		if (!system.TryProjectInfiniteBedSpawnIntoWindow(self, out int localTileX, out int localTileY))
+		{
+			return;
+		}
+
+		self.SpawnX = localTileX;
+		self.SpawnY = localTileY;
+	}
+
+	private static void ChangeSpawnDetour(ChangeSpawnOrig orig, Player self, int x, int y)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system.IsInfiniteWorld)
+		{
+			system.TrySetInfiniteBedSpawn(self, x, y);
+		}
+
+		orig(self, x, y);
+	}
+
+	private static void RemoveSpawnDetour(RemoveSpawnOrig orig, Player self)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (system.IsInfiniteWorld)
+		{
+			self.GetModPlayer<InfiniteWorldPlayer>().ClearInfiniteBedSpawn();
+		}
+
+		orig(self);
+	}
+
+	private static void SpawnMapLayerDrawDetour(SpawnMapLayerDrawOrig orig, SpawnMapLayer self, ref MapOverlayDrawContext context, ref string text)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
+		{
+			orig(self, ref context, ref text);
+			return;
+		}
+
+		if (!system._hasWorldSpawn)
+		{
+			system.TryCaptureWorldSpawnTruthFromMain();
+		}
+
+		if (system._hasWorldSpawn
+			&& system.TryProjectGlobalTileIntoCurrentWindow(system._worldSpawnGlobalX, system._worldSpawnTileY, out int worldSpawnX, out int worldSpawnY)
+			&& context.Draw(TextureAssets.SpawnPoint.Value, new Vector2(worldSpawnX, worldSpawnY), Alignment.Bottom).IsMouseOver)
+		{
+			text = Language.GetTextValue("UI.SpawnPoint");
+		}
+
+		Player localPlayer = Main.LocalPlayer;
+		system.MigrateLegacyBedSpawn(localPlayer);
+		InfiniteWorldPlayer infinitePlayer = localPlayer.GetModPlayer<InfiniteWorldPlayer>();
+		if (infinitePlayer.TryGetInfiniteBedSpawn(out long bedGlobalTileX, out int bedTileY)
+			&& system.TryProjectGlobalTileIntoCurrentWindow(bedGlobalTileX, bedTileY, out int bedSpawnX, out int bedSpawnY)
+			&& context.Draw(TextureAssets.SpawnBed.Value, new Vector2(bedSpawnX, bedSpawnY), Alignment.Bottom).IsMouseOver)
+		{
+			text = Language.GetTextValue("UI.SpawnBed");
 		}
 	}
 
@@ -1626,12 +1908,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 				RequestMapRedraw();
 			}
 
+			if (_initialized)
+			{
+				InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+			}
+
 			return;
 		}
 
 		if (_initialized)
 		{
 			RestoreActiveWindow();
+			InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		}
 	}
 
@@ -1912,6 +2200,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		ShiftEntities(-direction * shiftTiles * 16f);
 		RestoreActiveWindow(carriedNpcs);
+		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
 		SyncWindowStateIfNeeded(force: true);
 	}
@@ -1941,6 +2230,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window.MoveOrigin(newOriginX);
 		ShiftEntities((oldOriginX - newOriginX) * 16f);
 		RestoreActiveWindow(carriedNpcs);
+		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
 		return _window.ContainsGlobal(globalTileX, 0);
 	}

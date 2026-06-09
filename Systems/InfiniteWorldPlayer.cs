@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
@@ -18,6 +20,10 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private const string GlobalPixelXKey = "infiniteWorldGlobalPixelX";
 	private const string PixelYKey = "infiniteWorldPixelY";
 	private const string WorldUniqueIdKey = "infiniteWorldPositionWorldUniqueId";
+	private const string BedSpawnEntriesKey = "infiniteWorldBedSpawnEntries";
+	private const string BedSpawnWorldUniqueIdKey = "worldUniqueId";
+	private const string BedSpawnGlobalXKey = "globalTileX";
+	private const string BedSpawnYKey = "tileY";
 	private bool _hasSavedPosition;
 	private double _savedGlobalPixelX;
 	private float _savedPixelY;
@@ -25,6 +31,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private bool _restoredPosition;
 	private bool _requestedServerRestore;
 	private InfiniteWorldPlayerSyncState _netState;
+	private readonly Dictionary<string, (long GlobalX, int TileY)> _bedSpawnsByWorld = new();
 
 	public override void Initialize()
 	{
@@ -35,6 +42,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_restoredPosition = false;
 		_requestedServerRestore = false;
 		_netState = default;
+		_bedSpawnsByWorld.Clear();
 	}
 
 	public override void SaveData(TagCompound tag)
@@ -51,6 +59,16 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			tag[PixelYKey] = _savedPixelY;
 			tag[WorldUniqueIdKey] = GetWorldUniqueId();
 		}
+
+		if (_bedSpawnsByWorld.Count > 0)
+		{
+			tag[BedSpawnEntriesKey] = _bedSpawnsByWorld.Select(entry => new TagCompound
+			{
+				[BedSpawnWorldUniqueIdKey] = entry.Key,
+				[BedSpawnGlobalXKey] = entry.Value.GlobalX,
+				[BedSpawnYKey] = entry.Value.TileY,
+			}).ToList();
+		}
 	}
 
 	public override void LoadData(TagCompound tag)
@@ -61,6 +79,21 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		_savedWorldUniqueId = tag.ContainsKey(WorldUniqueIdKey) ? tag.GetString(WorldUniqueIdKey) : string.Empty;
 		_restoredPosition = false;
 		_requestedServerRestore = false;
+		_bedSpawnsByWorld.Clear();
+		if (tag.ContainsKey(BedSpawnEntriesKey))
+		{
+			foreach (TagCompound entry in tag.GetList<TagCompound>(BedSpawnEntriesKey))
+			{
+				if (!entry.ContainsKey(BedSpawnWorldUniqueIdKey)
+					|| !entry.ContainsKey(BedSpawnGlobalXKey)
+					|| !entry.ContainsKey(BedSpawnYKey))
+				{
+					continue;
+				}
+
+				_bedSpawnsByWorld[entry.GetString(BedSpawnWorldUniqueIdKey)] = (entry.GetLong(BedSpawnGlobalXKey), entry.GetInt(BedSpawnYKey));
+			}
+		}
 	}
 
 	public override void SyncPlayer(int toWho, int fromWho, bool newPlayer)
@@ -132,6 +165,42 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		{
 			InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.OriginX, windowState.Width, windowState.Height);
 		}
+	}
+
+	internal bool TryGetInfiniteBedSpawn(out long globalTileX, out int tileY)
+	{
+		if (_bedSpawnsByWorld.TryGetValue(GetWorldUniqueId(), out (long GlobalX, int TileY) bedSpawn))
+		{
+			globalTileX = bedSpawn.GlobalX;
+			tileY = bedSpawn.TileY;
+			return true;
+		}
+
+		globalTileX = 0L;
+		tileY = 0;
+		return false;
+	}
+
+	internal void SetInfiniteBedSpawn(long globalTileX, int tileY)
+	{
+		string worldUniqueId = GetWorldUniqueId();
+		if (string.IsNullOrEmpty(worldUniqueId))
+		{
+			return;
+		}
+
+		_bedSpawnsByWorld[worldUniqueId] = (globalTileX, tileY);
+	}
+
+	internal void ClearInfiniteBedSpawn()
+	{
+		string worldUniqueId = GetWorldUniqueId();
+		if (string.IsNullOrEmpty(worldUniqueId))
+		{
+			return;
+		}
+
+		_bedSpawnsByWorld.Remove(worldUniqueId);
 	}
 
 	private bool TryUpdateSavedPosition()

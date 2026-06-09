@@ -16,5 +16,5 @@ public sealed class InfiniteWorldConfig
     public int DynamicBoundaryPaddingTiles { get; init; } = 800;
 
     /// <summary>自动保存间隔（游戏 tick，60 tick/秒）。</summary>
-    public int AutosaveIntervalTicks { get; init; } = 1800;
+    public int AutosaveIntervalTicks { get; init; } = 3600;
 }

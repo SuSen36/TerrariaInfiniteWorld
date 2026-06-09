@@ -68,6 +68,13 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	private void CacheWindowState()
 	{
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
+		{
+			_cachedWindowValid = false;
+			_cachedWindowInitialized = false;
+			return;
+		}
+
 		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
 			_cachedOriginX = windowState.OriginX;
@@ -88,6 +95,11 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	/// </summary>
 	private void HandleMultiViewInput()
 	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
+		{
+			return;
+		}
+
 		if (!_cachedWindowValid || !_cachedWindowInitialized)
 		{
 			return;
@@ -152,13 +164,18 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 
 	private void DrawMapDetour(DrawMapOrig orig, Main self, GameTime gameTime)
 	{
-		if (!_cachedWindowValid || !_cachedWindowInitialized)
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld || !_cachedWindowValid || !_cachedWindowInitialized)
 		{
 			orig(self, gameTime);
 			return;
 		}
 
-		PrepareFullscreenMapCenter();
+		if (Main.mapFullscreen)
+		{
+			ResetFullscreenMapCenterIfNeeded();
+			PrepareFullscreenMapCenter();
+		}
+
 		_insideDetour = true;
 
 		if (Main.mapFullscreen)
@@ -202,6 +219,11 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 
 	public override void PostDrawFullscreenMap(ref string mouseText)
 	{
+		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
+		{
+			return;
+		}
+
 		if (_insideDetour)
 		{
 			return;
@@ -226,18 +248,33 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 
 		if (!_wasFullscreen || Main.resetMapFull || !_hasFullscreenGlobalCenter)
 		{
+			return;
+		}
+
+		Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
+		Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+		_wasFullscreen = true;
+	}
+
+	private void ResetFullscreenMapCenterIfNeeded()
+	{
+		if (!Main.mapFullscreen || (!_wasFullscreen && !Main.resetMapFull && _hasFullscreenGlobalCenter))
+		{
+			return;
+		}
+
+		if (!_wasFullscreen || Main.resetMapFull || !_hasFullscreenGlobalCenter)
+		{
 			if (!TryCapturePlayerMapCenter(out _fullscreenGlobalCenterTileX, out _fullscreenCenterTileY))
 			{
 				return;
 			}
 
+			Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
+			Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+			Main.resetMapFull = false;
 			_hasFullscreenGlobalCenter = true;
 		}
-
-		Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
-		Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
-		Main.resetMapFull = false;
-		_wasFullscreen = true;
 	}
 
 	private void CaptureFullscreenMapCenter()

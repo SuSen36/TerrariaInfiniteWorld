@@ -13,7 +13,8 @@ internal enum InfiniteWorldPacketType : byte
 {
 	WindowState,
 	PlayerGlobalPosition,
-	PlayerRestorePosition
+	PlayerRestorePosition,
+	TownNpcHomeTruth
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -83,6 +84,22 @@ internal static class InfiniteWorldNet
 		packet.Send();
 	}
 
+	public static void SendTownNpcHomeTruth(int npcId, bool homeless, long homeGlobalX, int homeTileY, int toClient = -1, int ignoreClient = -1)
+	{
+		if (Main.netMode != NetmodeID.Server || npcId < 0 || npcId >= Main.maxNPCs)
+		{
+			return;
+		}
+
+		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		packet.Write((byte)InfiniteWorldPacketType.TownNpcHomeTruth);
+		packet.Write((short)npcId);
+		packet.Write(homeless);
+		packet.Write(homeGlobalX);
+		packet.Write(homeTileY);
+		packet.Send(toClient, ignoreClient);
+	}
+
 	public static bool NeedsPlayerPositionSync(InfiniteWorldPlayerSyncState current, InfiniteWorldPlayerSyncState previous, double pixelTolerance)
 	{
 		if (current.HasPosition != previous.HasPosition)
@@ -112,6 +129,9 @@ internal static class InfiniteWorldNet
 				break;
 			case InfiniteWorldPacketType.PlayerRestorePosition:
 				ReceivePlayerRestorePosition(reader, whoAmI);
+				break;
+			case InfiniteWorldPacketType.TownNpcHomeTruth:
+				ReceiveTownNpcHomeTruth(reader);
 				break;
 		}
 	}
@@ -173,6 +193,35 @@ internal static class InfiniteWorldNet
 		}
 
 		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
+	}
+
+	private static void ReceiveTownNpcHomeTruth(BinaryReader reader)
+	{
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+		{
+			return;
+		}
+
+		int npcId = reader.ReadInt16();
+		bool homeless = reader.ReadBoolean();
+		long homeGlobalX = reader.ReadInt64();
+		int homeTileY = reader.ReadInt32();
+		if (npcId < 0 || npcId >= Main.maxNPCs)
+		{
+			return;
+		}
+
+		NPC npc = Main.npc[npcId];
+		if (npc == null || !npc.active || !npc.townNPC || !npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home))
+		{
+			return;
+		}
+
+		home.SetTruth(homeless, homeGlobalX, homeTileY);
+		if (ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState state, refreshBoundaryCoverage: false))
+		{
+			home.ApplyCurrentProjection(npc, state);
+		}
 	}
 
 	public static void ApplyPlayerState(Player player, InfiniteWorldPlayerSyncState state, long originX, int windowWidth, int windowHeight)
