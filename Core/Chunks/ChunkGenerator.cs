@@ -91,9 +91,9 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new DunesPass());
 		pipeline.AddPass(new OceanSandPass());
 
-		// === 阶段3: 洞穴（暂时禁用，验证 TerrainPass 后再调整参数） ===
+		// === 阶段3: 洞穴 ===
 		// pipeline.AddPass(new CavePass(_seed, _maxTilesY, _worldSurfaceBase));
-		// pipeline.AddPass(new SurfaceCavesPass());
+		pipeline.AddPass(new SurfaceCavesPass());
 		// pipeline.AddPass(new WavyCavesPass());
 
 		// === 阶段4: 群系 ===

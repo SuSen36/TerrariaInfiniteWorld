@@ -1368,9 +1368,15 @@ internal static class VanillaPersistenceAdapter
 		if (npc.townNPC)
 		{
 			npc.GivenName = tag.GetString("displayName");
-			long homeGlobalX = tag.GetLong("homeGlobalX");
-			int homeTileY = tag.GetInt("homeTileY");
 			bool homeless = tag.GetBool("homeless");
+			long homeGlobalX = tag.ContainsKey("homeGlobalX") ? tag.GetLong("homeGlobalX") : -1L;
+			int homeTileY = tag.ContainsKey("homeTileY") ? tag.GetInt("homeTileY") : -1;
+			if (!homeless && (homeGlobalX < 0L || homeTileY <= 0 || homeTileY >= window.Height))
+			{
+				homeless = true;
+				homeGlobalX = -1L;
+				homeTileY = -1;
+			}
 			if (npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home))
 			{
 				home.SetTruth(homeless, homeGlobalX, homeTileY);
