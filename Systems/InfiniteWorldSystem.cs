@@ -1637,10 +1637,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return _window != null;
 	}
 
-	internal bool TryGetDebugViewSnapshot(out ActiveWindow window, out ChunkCoord[] activeChunks, out int chunkWidth, out int chunkHeight)
+	internal bool TryGetDebugViewSnapshot(out ActiveWindow window, out ChunkCoord[] activeChunks, out int chunkWidth, out int chunkHeight, out int recenterThresholdTiles)
 	{
 		chunkWidth = _geometry.Width;
 		chunkHeight = _geometry.Height;
+		recenterThresholdTiles = _config.RecenterThresholdTiles;
 		activeChunks = Array.Empty<ChunkCoord>();
 		window = new ActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
 		if (!IsInfiniteWorld || _window == null)
