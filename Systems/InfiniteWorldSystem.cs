@@ -2327,12 +2327,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		HashSet<ChunkCoord> chunksToCapture = new();
 		Dictionary<ChunkCoord, ChunkData> chunksToSave = new();
+		HashSet<ChunkCoord> chunksToFrame = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			ChunkData? storedChunk = LoadStoredChunk(coord);
 			bool loadedFromStore = storedChunk != null;
 			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk, carriedNpcs);
+			if (!loadedFromStore)
+			{
+				chunksToFrame.Add(coord);
+			}
+
 			if (chunk.Dirty)
 			{
 				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
@@ -2350,7 +2356,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		foreach (ChunkCoord coord in activeChunks)
+		foreach (ChunkCoord coord in chunksToFrame)
 		{
 			FrameChunk(coord);
 		}
