@@ -99,26 +99,33 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		long replayMinX = ctx.ChunkStartX - HorizontalInfluenceMargin;
 		long replayMaxX = ctx.ChunkStartX + ctx.Geometry.Width + HorizontalInfluenceMargin;
 		int[] firstSolidY = new int[checked((int)(replayMaxX - replayMinX))];
+		int[] chunkFirstSolidY = new int[ctx.Geometry.Width];
+		for (int i = 0; i < chunkFirstSolidY.Length; i++)
+		{
+			chunkFirstSolidY[i] = -1;
+		}
 		ReplayTerrainSurface(ctx, replayMinX, replayMaxX, firstSolidY);
 		int chunkTopY = ctx.ChunkStartY;
 		int chunkBottomY = ctx.ChunkStartY + ctx.Geometry.Height;
-		int surfaceScanBottom = Math.Min(chunkBottomY, (int)Math.Ceiling(ctx.WorldSurfaceBase) + 200);
-		if (chunkTopY < surfaceScanBottom)
+		int worldSurfaceHighEstimate = 0;
+		for (int i = 0; i < firstSolidY.Length; i++)
+		{
+			if (firstSolidY[i] > worldSurfaceHighEstimate)
+			{
+				worldSurfaceHighEstimate = firstSolidY[i];
+			}
+		}
+
+		int surfaceScanTop = Math.Max(0, chunkTopY);
+		int surfaceScanBottom = Math.Min(chunkBottomY, worldSurfaceHighEstimate + 96);
+		if (surfaceScanTop < surfaceScanBottom)
 		{
 			for (int localX = 0; localX < ctx.Geometry.Width; localX++)
 			{
 				long globalX = ctx.GlobalX(localX);
 				int replayIndex = (int)(globalX - replayMinX);
-				int expectedY = firstSolidY[replayIndex];
-				int scanTopY = Math.Max(chunkTopY, Math.Max(0, expectedY - 48));
-				int scanBottomY = Math.Min(surfaceScanBottom, expectedY + 192);
-				if (scanTopY >= scanBottomY)
-				{
-					continue;
-				}
-
 				int firstSolidInChunk = -1;
-				for (int globalY = scanTopY; globalY < scanBottomY; globalY++)
+				for (int globalY = surfaceScanTop; globalY < surfaceScanBottom; globalY++)
 				{
 					int localY = globalY - ctx.ChunkStartY;
 					if (!ctx.Chunk[localX, localY].HasTile)
@@ -133,6 +140,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 				if (firstSolidInChunk >= 0)
 				{
 					firstSolidY[replayIndex] = firstSolidInChunk;
+					chunkFirstSolidY[localX] = firstSolidInChunk;
 				}
 			}
 		}
@@ -144,10 +152,10 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		long minSegment = ChunkGeometry.FloorDiv(replayMinX, CandidateSegmentWidth);
 		long maxSegment = ChunkGeometry.FloorDiv(replayMaxX - 1, CandidateSegmentWidth);
 
-		ExecuteRunnerStage(ctx, firstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage1, 110, 111, Stage1Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage1Specs);
-		ExecuteRunnerStage(ctx, firstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage2, 210, 211, Stage2Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage2Specs);
-		ExecuteRunnerStage(ctx, firstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage34, 310, 311, Stage3Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage3Specs);
-		ExecuteRunnerStage(ctx, firstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage34, 410, 411, Stage4Density, Stage4Specs);
+		ExecuteRunnerStage(ctx, firstSolidY, chunkFirstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage1, 110, 111, Stage1Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage1Specs);
+		ExecuteRunnerStage(ctx, firstSolidY, chunkFirstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage2, 210, 211, Stage2Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage2Specs);
+		ExecuteRunnerStage(ctx, firstSolidY, chunkFirstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage34, 310, 311, Stage3Density * (WorldGen.remixWorldGen ? 3.0 : 1.0), Stage3Specs);
+		ExecuteRunnerStage(ctx, firstSolidY, chunkFirstSolidY, replayMinX, replayMaxX, minSegment, maxSegment, centerHalfWidthStage34, 410, 411, Stage4Density, Stage4Specs);
 
 		// 原版第五轮：5 * (width / 4200) 次 Caverer
 		if (stage5MaxY > stage5MinY)
@@ -187,6 +195,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 	private static void ExecuteRunnerStage(
 		ChunkGenContext ctx,
 		int[] firstSolidY,
+		int[] chunkFirstSolidY,
 		long replayMinX,
 		long replayMaxX,
 		long minSegment,
@@ -224,7 +233,8 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 						false,
 						spec.NoYChange ? 0.0 : rng.NextInt(-10, 11) * 0.1,
 						spec.SpeedY,
-						spec.NoYChange);
+						spec.NoYChange,
+						currentChunkFirstSolidY: chunkFirstSolidY);
 				}
 			}
 		}
@@ -555,7 +565,10 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		bool addTile,
 		double speedX,
 		double speedY,
-		bool noYChange)
+		bool noYChange,
+		int ignoreTileType = -1,
+		bool overRide = false,
+		int[] currentChunkFirstSolidY = null)
 	{
 		if (!GenVars.mudWall)
 		{
@@ -586,6 +599,14 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		double y = startY;
 		double velocityX = rng.NextInt(-10, 11) * 0.1;
 		double velocityY = rng.NextInt(-10, 11) * 0.1;
+		bool placeLihzahrdWall = type == 368;
+		bool placeHiveWall = type == 367;
+		bool lava = false;
+		if (WorldGen.getGoodWorldGen && rng.NextInt(4) == 0)
+		{
+			lava = true;
+		}
+
 		if (speedX != 0.0 || speedY != 0.0)
 		{
 			velocityX = speedX;
@@ -600,6 +621,11 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 				y += rng.NextInt(-100, 101) * 0.05;
 			}
 
+			if (y < 0.0 && remainingSteps > 0.0 && type == TileID.Mud)
+			{
+				remainingSteps = 0.0;
+			}
+
 			currentStrength = strength * (remainingSteps / steps);
 			remainingSteps -= 1.0;
 			int minX = (int)(x - currentStrength * 0.5);
@@ -608,31 +634,103 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 			int maxY = Math.Min(ctx.MaxTilesY - 1, (int)(y + currentStrength * 0.5));
 			for (int globalTileX = minX; globalTileX < maxX; globalTileX++)
 			{
-				for (int globalTileY = minY; globalTileY < maxY; globalTileY++)
+				if (globalTileX < ctx.ChunkStartX || globalTileX >= ctx.ChunkStartX + ctx.Geometry.Width)
 				{
+					continue;
+				}
+
+				int localX = (int)(globalTileX - ctx.ChunkStartX);
+				int columnMinY = minY;
+				if (currentChunkFirstSolidY != null)
+				{
+					int firstSolidInColumn = currentChunkFirstSolidY[localX];
+					if (firstSolidInColumn < 0)
+					{
+						continue;
+					}
+
+					if (columnMinY < firstSolidInColumn)
+					{
+						columnMinY = firstSolidInColumn;
+					}
+				}
+
+				for (int globalTileY = columnMinY; globalTileY < maxY; globalTileY++)
+				{
+					if ((WorldGen.drunkWorldGen && globalTileY < ctx.MaxTilesY - 300 && type == 57) || (ignoreTileType >= 0 && TryGetTileInChunk(ctx, globalTileX, globalTileY, out TileSnapshot ignoredTile) && ignoredTile.HasTile && ignoredTile.TileType == ignoreTileType))
+					{
+						continue;
+					}
+
 					double jitter = 1.0 + rng.NextInt(-10, 11) * 0.015;
 					if (Math.Abs(globalTileX - x) + Math.Abs(globalTileY - y) >= currentStrength * 0.5 * jitter)
 					{
 						continue;
 					}
 
-					if (!TryGetLocalCoords(ctx, globalTileX, globalTileY, out int localX, out int localY))
+					int localY = globalTileY - ctx.ChunkStartY;
+					if (localY < 0 || localY >= ctx.Geometry.Height)
 					{
 						continue;
 					}
 
 					TileSnapshot tile = ctx.Chunk[localX, localY];
+					if (GenVars.mudWall && globalTileY > ctx.WorldSurfaceBase && TryGetWallTypeInChunk(ctx, globalTileX, globalTileY - 1, out ushort topWallType) && topWallType != WallID.DirtUnsafe && globalTileY < ctx.MaxTilesY - 210 - rng.NextInt(3))
+					{
+						double mudWallJitter = 1.0 + rng.NextInt(-10, 11) * 0.01;
+						if (Math.Abs(globalTileX - x) + Math.Abs(globalTileY - y) < currentStrength * 0.45 * mudWallJitter)
+						{
+							if (globalTileY > GenVars.lavaLine - rng.NextInt(0, 4) - 50)
+							{
+								bool hasMudWallNeighbor =
+									(TryGetWallTypeInChunk(ctx, globalTileX, globalTileY - 1, out ushort upMudWallType) && upMudWallType == 64) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX, globalTileY + 1, out ushort downMudWallType) && downMudWallType == 64) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX - 1, globalTileY, out ushort leftMudWallType) && leftMudWallType == 64) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX + 1, globalTileY, out ushort rightMudWallType) && rightMudWallType == 64);
+								if (!hasMudWallNeighbor)
+								{
+									PlaceWallInChunk(ref tile, 15);
+								}
+							}
+							else
+							{
+								bool hasHiveUnsafeWallNeighbor =
+									(TryGetWallTypeInChunk(ctx, globalTileX, globalTileY - 1, out ushort upHiveWallType) && upHiveWallType == 15) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX, globalTileY + 1, out ushort downHiveWallType) && downHiveWallType == 15) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX - 1, globalTileY, out ushort leftHiveWallType) && leftHiveWallType == 15) ||
+									(TryGetWallTypeInChunk(ctx, globalTileX + 1, globalTileY, out ushort rightHiveWallType) && rightHiveWallType == 15);
+								if (!hasHiveUnsafeWallNeighbor)
+								{
+									PlaceWallInChunk(ref tile, 64);
+								}
+							}
+						}
+					}
+
 					if (type < 0)
 					{
-						if (tile.TileType == TileID.Sand)
+						if (tile.HasTile && tile.TileType == TileID.Sand)
 						{
 							continue;
 						}
 
-						if (type == -2 && tile.HasTile && (globalTileY < ctx.WaterLine || globalTileY > ctx.LavaLine))
+						if (type == -2 && tile.HasTile && (globalTileY < GenVars.waterLine || globalTileY > GenVars.lavaLine))
 						{
 							tile.LiquidAmount = byte.MaxValue;
-							tile.LiquidKind = globalTileY > ctx.LavaLine ? LiquidKind.Lava : LiquidKind.Water;
+							bool fillWithLava = lava;
+							if (WorldGen.remixWorldGen)
+							{
+								if (globalTileY > GenVars.lavaLine && (globalTileY < ctx.RockLayerBase - 80.0 || globalTileY > ctx.MaxTilesY - 350) && !IsOceanDepthsEquivalent(ctx, globalTileX, globalTileY))
+								{
+									fillWithLava = true;
+								}
+							}
+							else if (globalTileY > GenVars.lavaLine)
+							{
+								fillWithLava = true;
+							}
+
+							tile.LiquidKind = fillWithLava ? LiquidKind.Lava : LiquidKind.Water;
 						}
 
 						tile.HasTile = false;
@@ -640,16 +738,102 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 						{
 							tile.WallType = WallID.DirtUnsafe;
 						}
+
+						ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
+						continue;
 					}
-					else
+
+					if (placeLihzahrdWall)
 					{
-						tile.TileType = (ushort)type;
-						if (addTile)
+						double wallJitter = 1.0 + rng.NextInt(-10, 11) * 0.01;
+						if (Math.Abs(globalTileX - x) + Math.Abs(globalTileY - y) < currentStrength * 0.3 * wallJitter)
 						{
-							tile.HasTile = true;
-							tile.LiquidAmount = 0;
-							tile.LiquidKind = LiquidKind.None;
+							PlaceWallInChunk(ref tile, 180);
 						}
+					}
+
+					if (placeHiveWall)
+					{
+						double wallJitter = 1.0 + rng.NextInt(-10, 11) * 0.01;
+						if (Math.Abs(globalTileX - x) + Math.Abs(globalTileY - y) < currentStrength * 0.3 * wallJitter)
+						{
+							PlaceWallInChunk(ref tile, 178);
+						}
+					}
+
+					if (overRide || !tile.HasTile)
+					{
+						bool blocked = Main.tileStone[type] && tile.TileType != TileID.Stone;
+						if (!TileID.Sets.CanBeClearedDuringGeneration[tile.TileType])
+						{
+							blocked = true;
+						}
+
+						switch (tile.TileType)
+						{
+							case TileID.Sand:
+								if (type == TileID.Mud && IsInUndergroundDesert(ctx, localX, globalTileX, globalTileY))
+								{
+									blocked = true;
+								}
+								if (type == 40)
+								{
+									blocked = true;
+								}
+								if (type != TileID.Mud && globalTileY < ctx.WorldSurfaceBase)
+								{
+									blocked = true;
+								}
+								break;
+							case 45:
+							case 147:
+							case 189:
+							case 190:
+							case 196:
+							case 460:
+								blocked = true;
+								break;
+							case 396:
+							case 397:
+								blocked = !TileID.Sets.Ore[type];
+								break;
+							case TileID.Stone:
+								if (type == TileID.Mud && globalTileY < ctx.WorldSurfaceBase + rng.NextInt(-50, 50))
+								{
+									blocked = true;
+								}
+								break;
+							case 367:
+							case 368:
+								if (type == TileID.Mud)
+								{
+									blocked = true;
+								}
+								break;
+						}
+
+						if (!blocked)
+						{
+							tile.TileType = (ushort)type;
+						}
+					}
+
+					if (addTile)
+					{
+						tile.HasTile = true;
+						tile.LiquidAmount = 0;
+						tile.LiquidKind = LiquidKind.None;
+					}
+
+					if (noYChange && globalTileY < ctx.WorldSurfaceBase && type != TileID.Mud)
+					{
+						tile.WallType = WallID.DirtUnsafe;
+					}
+
+					if (type == TileID.Mud && globalTileY > GenVars.waterLine && tile.LiquidAmount > 0)
+					{
+						tile.LiquidKind = LiquidKind.None;
+						tile.LiquidAmount = 0;
 					}
 
 					ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
@@ -721,23 +905,6 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 						}
 					}
 				}
-			}
-
-			velocityX += rng.NextInt(-10, 11) * 0.05;
-			if (WorldGen.drunkWorldGen)
-			{
-				velocityX += rng.NextInt(-10, 11) * 0.25;
-			}
-
-			velocityX = Math.Clamp(velocityX, -1.0, 1.0);
-			if (!noYChange)
-			{
-				velocityY += rng.NextInt(-10, 11) * 0.05;
-				velocityY = Math.Clamp(velocityY, -1.0, 1.0);
-			}
-			else if (type != TileID.Mud && currentStrength < 3.0)
-			{
-				velocityY = Math.Clamp(velocityY, -1.0, 1.0);
 			}
 		}
 	}
@@ -881,6 +1048,72 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		localX = (int)(globalX - ctx.ChunkStartX);
 		localY = globalY - ctx.ChunkStartY;
 		return localX >= 0 && localX < ctx.Geometry.Width && localY >= 0 && localY < ctx.Geometry.Height;
+	}
+
+	private static bool TryGetTileInChunk(ChunkGenContext ctx, long globalX, int globalY, out TileSnapshot tile)
+	{
+		if (TryGetLocalCoords(ctx, globalX, globalY, out int localX, out int localY))
+		{
+			tile = ctx.Chunk[localX, localY];
+			return true;
+		}
+
+		tile = default;
+		return false;
+	}
+
+	private static bool TryGetWallTypeInChunk(ChunkGenContext ctx, long globalX, int globalY, out ushort wallType)
+	{
+		if (TryGetTileInChunk(ctx, globalX, globalY, out TileSnapshot tile))
+		{
+			wallType = tile.WallType;
+			return true;
+		}
+
+		wallType = WallID.None;
+		return false;
+	}
+
+	private static bool IsInUndergroundDesert(ChunkGenContext ctx, int localX, long globalX, int globalY)
+	{
+		if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Desert)
+		{
+			return false;
+		}
+
+		BiomeRegion region = ctx.BiomeRegionMap.GetRegion(globalX);
+		long regionCenterX = region.StartX + region.Length / 2;
+		double halfRegionWidth = Math.Max(1.0, region.Length * 0.5);
+		double edgeFactor = Math.Abs(globalX - regionCenterX) / halfRegionWidth;
+		if (edgeFactor > 1.0)
+		{
+			edgeFactor = 1.0;
+		}
+
+		double interiorFactor = 1.0 - edgeFactor;
+		int surfaceY = ctx.SurfaceYInt[localX];
+		int desertBottomY = ctx.RockLayerY[localX] + 30 + (int)(interiorFactor * 60.0);
+		return globalY > surfaceY && globalY <= desertBottomY;
+	}
+
+	private static bool IsOceanDepthsEquivalent(ChunkGenContext ctx, long globalX, int globalY)
+	{
+		double oceanLevel = (ctx.WorldSurfaceBase + ctx.RockLayerBase) / 2.0 + 40.0;
+		if (globalY > oceanLevel)
+		{
+			return false;
+		}
+
+		BiomeType biome = ctx.BiomeRegionMap.GetBiome(globalX);
+		return biome == BiomeType.Beach || biome == BiomeType.Ocean;
+	}
+
+	private static void PlaceWallInChunk(ref TileSnapshot tile, ushort wallType)
+	{
+		if (tile.WallType == WallID.None)
+		{
+			tile.WallType = wallType;
+		}
 	}
 
 	private struct DeterministicRandom

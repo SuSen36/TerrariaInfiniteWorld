@@ -15,16 +15,12 @@ public enum BiomeType
 	Ocean,
 	Corruption,
 	Crimson,
-	Mushroom,
-	Dungeon,
 
 	// --- 地下群系 ---
 	Granite,
 	Marble,
+	Mushroom,
 
 	// --- 地狱群系 ---
-	Underworld,
-
-	// --- 硬模式群系（生成时不使用，运行时转换）---
-	Hallow,
+	Underworld
 }

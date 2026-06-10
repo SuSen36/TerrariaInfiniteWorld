@@ -4,10 +4,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes;
 
 /// <summary>
 /// 群系 Pass: vanilla "Generate Ice Biome" (order #8)。
-/// 冰原群系：雪 + 冰 + 蓝冰。
-/// 参考 SRC/1.4.4.9/Terraria/WorldGen.cs line 8678。
-/// 原版使用 snowMinX/snowMaxX 逐行扫描雪原区域并替换图格/墙壁。
-/// 此实现按列扫描，通过 BiomeRegionMap 判断群系，通过 BiomeData 替换表替换图格。
+/// 参考本地 SRC 1.4.4.9 `WorldGen.cs` 中 `AddGenerationPass("Generate Ice Biome")`。
+/// 当前仍保留 BiomeData 作为 snow 群系的统一替换承载层，
+/// 先对齐原版“雪地有纵向深度范围，不是整列所有 y 都生效”这一点。
 /// </summary>
 public sealed class IceBiomePass : BiomePass
 {
@@ -20,28 +19,30 @@ public sealed class IceBiomePass : BiomePass
 		BiomeData biome = BiomeRegistry.Get(BiomeType.Snow);
 		int w = ctx.Geometry.Width;
 		int h = ctx.Geometry.Height;
+		int maxSnowY = Terraria.WorldGen.remixWorldGen ? ctx.MaxTilesY - 250 : ctx.LavaLine;
+		int maxApplyY = maxSnowY - 140;
 
 		for (int x = 0; x < w; x++)
 		{
 			long globalX = ctx.GlobalX(x);
-			if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Snow)
+			if (ctx.BiomeRegionMap.GetBiome(globalX) != biome.Type)
 				continue;
 
 			int rockLayerY = ctx.RockLayerY[x];
-
 			for (int y = 0; y < h; y++)
 			{
 				int globalY = ctx.GlobalY(y);
+				if (globalY > maxApplyY)
+				{
+					continue;
+				}
 
-				// 标记群系
 				ctx.BiomeMap[x, y] = BiomeType.Snow;
 
 				TileSnapshot tile = ctx.Chunk[x, y];
 				bool modified = false;
-
 				if (globalY < rockLayerY)
 				{
-					// 泥土层：替换图格和墙壁
 					if (tile.HasTile && biome.DirtLayerTileReplacements.TryGetValue(tile.TileType, out ushort dirtTile))
 					{
 						tile.TileType = dirtTile;
@@ -55,7 +56,6 @@ public sealed class IceBiomePass : BiomePass
 				}
 				else
 				{
-					// 岩石层：替换图格和墙壁
 					if (tile.HasTile && biome.RockLayerTileReplacements.TryGetValue(tile.TileType, out ushort rockTile))
 					{
 						tile.TileType = rockTile;
@@ -69,7 +69,9 @@ public sealed class IceBiomePass : BiomePass
 				}
 
 				if (modified)
+				{
 					ctx.Chunk.SetTileWithoutDirty(x, y, tile);
+				}
 			}
 		}
 	}
