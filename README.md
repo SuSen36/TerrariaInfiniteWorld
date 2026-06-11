@@ -23,8 +23,6 @@
 - 用于缓存、重叠且兼容世界生成源范围的原版 segment 架构；
 - 实验性多人同步：服务器拥有活动窗口原点，并同步玩家全局位置。
 
-Segment 生成器的目标是避免手写地形规则。无限 X 会映射到带重叠边距的原版缓存源范围，并且只使用每个范围的安全核心区域。当前 provider 会从捕获的原始世界 chunk 读取，作为兼容性回退。下一步生成方向是连续的重定向 worldgen provider：在普通活动窗口中运行原版和模组 `ModifyWorldGenTasks` 流程，同时把边界/全局 X 假设重定向到基于 `long` 的无限坐标，而不是拼接多个临时世界。多人目前是实验性的服务器权威原型；纵向无限、自定义全局地图 UI、完整的原版/模组重定向世界生成仍是未来里程碑。
-
 ## tModLoader 目录结构
 
 ```text
@@ -35,12 +33,6 @@ TerrariaInfiniteWorld.cs        模组入口点
 Core/                          Chunk 模型、存储和生成代码
 Systems/                       tModLoader 系统和图格适配器
 ```
-
-## 构建
-
-官方 tModLoader 模组模板默认依赖源码文件夹上一级的 `tModLoader.targets`。最稳妥的做法仍然是把此文件夹克隆或复制到 `Documents/My Games/Terraria/tModLoader/ModSources/TerrariaInfiniteWorld`，保持普通 tModLoader 模组源码目录结构。
-
-如果要把源码放在 `ModSources` 之外，tModLoader 官方支持的做法是创建一个自定义源码根目录，把原 `ModSources` 里的 `tModLoader.targets` 复制到这个根目录，然后把本模组文件夹放在该根目录下。也可以在构建时显式指定 targets 文件位置：
 
 ```sh
 dotnet build TerrariaInfiniteWorld.csproj -p:TModLoaderTargetsPath="/path/to/tModLoader.targets"
@@ -54,7 +46,6 @@ dotnet build TerrariaInfiniteWorld.csproj -p:TModLoaderTargetsPath="/path/to/tMo
 2. M1：chunk 模型、序列化器和 `.twld` 存储。
 3. M2：初始原版世界切分与重新加载。
 4. M3：横向重定位 MVP。
-5. M4：原版 segment/template 生成器。
 6. M5：脏 chunk 跟踪与返回已访问区域的体验打磨。
 7. M6：更深入的模组内容兼容。
 8. M7：实验性多人。

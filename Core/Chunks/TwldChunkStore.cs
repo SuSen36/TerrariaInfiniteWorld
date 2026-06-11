@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.World;
@@ -41,20 +42,42 @@ public sealed class TwldChunkStore : IChunkStore
         }
     }
 
-    public void LoadWorldData(TagCompound tag)
+    public int LoadWorldData(TagCompound tag, out bool chunksContainerCorrupted)
     {
         _chunks.Clear();
+        chunksContainerCorrupted = false;
         if (!tag.ContainsKey(ChunksKey))
         {
-            return;
+            return 0;
         }
 
-        foreach (TagCompound chunkTag in tag.GetList<TagCompound>(ChunksKey))
+        IList<TagCompound> chunkTags;
+        try
         {
-            ChunkData chunk = ChunkSerializer.LoadTag(chunkTag);
-            chunk.Dirty = false;
-            _chunks[chunk.Coord] = chunk;
+            chunkTags = tag.GetList<TagCompound>(ChunksKey);
         }
+        catch (Exception)
+        {
+            chunksContainerCorrupted = true;
+            return 0;
+        }
+
+        int skippedChunkCount = 0;
+        foreach (TagCompound chunkTag in chunkTags)
+        {
+            try
+            {
+                ChunkData chunk = ChunkSerializer.LoadTag(chunkTag);
+                chunk.Dirty = false;
+                _chunks[chunk.Coord] = chunk;
+            }
+            catch (Exception)
+            {
+                skippedChunkCount++;
+            }
+        }
+
+        return skippedChunkCount;
     }
 
     public void SaveWorldData(TagCompound tag)
@@ -64,7 +87,7 @@ public sealed class TwldChunkStore : IChunkStore
             return;
         }
 
-        List<TagCompound> chunks = new();
+        List<TagCompound> chunks = new(_chunks.Count);
         foreach (ChunkData chunk in _chunks.Values)
         {
             chunks.Add(ChunkSerializer.SaveTag(chunk));

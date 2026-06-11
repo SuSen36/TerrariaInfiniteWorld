@@ -16,6 +16,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public static class ChunkSerializer
 {
     private const int ChunkFormatVersion = 3;
+    private const string ChunkChecksumKey = "checksum";
 
     public static TagCompound SaveTag(ChunkData chunk)
     {
@@ -276,20 +277,26 @@ public static class ChunkSerializer
             chunkTag["liquidBufferData"] = liquidBufferData;
         }
 
+        chunkTag[ChunkChecksumKey] = ComputeTagChecksum(chunkTag);
         return chunkTag;
     }
 
     public static ChunkData LoadTag(TagCompound tag)
     {
-        ChunkData chunk = new(new ChunkCoord(tag.GetLong("coordX"), tag.GetInt("coordY")), tag.GetInt("width"), tag.GetInt("height"))
-        {
-            Generated = tag.GetBool("generated")
-        };
-
         if (!tag.ContainsKey("chunkFormatVersion") || tag.GetInt("chunkFormatVersion") != ChunkFormatVersion)
         {
             throw new InvalidDataException("Unsupported chunk format version.");
         }
+
+        if (!tag.ContainsKey(ChunkChecksumKey) || tag.GetInt(ChunkChecksumKey) != ComputeTagChecksum(tag))
+        {
+            throw new InvalidDataException("Stored chunk checksum does not match its payload.");
+        }
+
+        ChunkData chunk = new(new ChunkCoord(tag.GetLong("coordX"), tag.GetInt("coordY")), tag.GetInt("width"), tag.GetInt("height"))
+        {
+            Generated = tag.GetBool("generated")
+        };
 
         ReadTilesFromBytes(chunk, tag.GetByteArray("tiles"));
 
@@ -478,6 +485,27 @@ public static class ChunkSerializer
 
         chunk.Dirty = false;
         return chunk;
+    }
+
+    private static uint ComputeChecksum(ReadOnlySpan<byte> data)
+    {
+        uint checksum = 2166136261;
+        foreach (byte value in data)
+        {
+            checksum ^= value;
+            checksum *= 16777619;
+        }
+
+        return checksum;
+    }
+
+    private static int ComputeTagChecksum(TagCompound tag)
+    {
+        TagCompound tagWithoutChecksum = (TagCompound)tag.Clone();
+        tagWithoutChecksum.Remove(ChunkChecksumKey);
+        using MemoryStream stream = new();
+        TagIO.ToStream(tagWithoutChecksum, stream, compress: false);
+        return unchecked((int)ComputeChecksum(stream.GetBuffer().AsSpan(0, (int)stream.Length)));
     }
 
     private static byte[] WriteTilesToBytes(ChunkData chunk)

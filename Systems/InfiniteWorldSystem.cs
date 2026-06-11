@@ -14,6 +14,7 @@ using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using Terraria.UI;
+using Terraria.Utilities;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
@@ -69,6 +70,15 @@ public sealed class InfiniteWorldSystem : ModSystem
 	[ThreadStatic]
 	private static int _modTileCheckDepth;
 
+	[ThreadStatic]
+	private static int _spawnContextDepth;
+
+	[ThreadStatic]
+	private static PlayerSpawnContext _currentSpawnContext;
+
+	[ThreadStatic]
+	private static int _currentSpawningPlayer = -1;
+
 	private delegate void GrowCactusOrig(int i, int j);
 	private delegate void GrowCactusHook(GrowCactusOrig orig, int i, int j);
 	private delegate void CheckModTileOrig(int i, int j, int type);
@@ -77,6 +87,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private delegate void TeleportationPotionHook(TeleportationPotionOrig orig, Player self);
 	private delegate bool SpawnGetPositionAtWorldSpawnOrig(Player self, ref int floorX, ref int floorY);
 	private delegate bool SpawnGetPositionAtWorldSpawnHook(SpawnGetPositionAtWorldSpawnOrig orig, Player self, ref int floorX, ref int floorY);
+	private delegate void SpawnOrig(Player self, PlayerSpawnContext context);
+	private delegate void SpawnHook(SpawnOrig orig, Player self, PlayerSpawnContext context);
 	private delegate void FindSpawnOrig(Player self);
 	private delegate void FindSpawnHook(FindSpawnOrig orig, Player self);
 	private delegate void ChangeSpawnOrig(Player self, int x, int y);
@@ -169,6 +181,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		else
 		{
 			MonoModHooks.Add(findSpawn, new FindSpawnHook(FindSpawnDetour));
+		}
+
+		MethodInfo spawn = typeof(Player).GetMethod(nameof(Player.Spawn), BindingFlags.Public | BindingFlags.Instance);
+		if (spawn == null)
+		{
+			Mod.Logger.Warn("Could not hook Player.Spawn; infinite-world persisted spawn projection is disabled.");
+		}
+		else
+		{
+			MonoModHooks.Add(spawn, new SpawnHook(SpawnDetour));
 		}
 
 		MethodInfo changeSpawn = typeof(Player).GetMethod(nameof(Player.ChangeSpawn), BindingFlags.Public | BindingFlags.Instance);
@@ -446,7 +468,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_lastSyncedOriginX = originX;
 		_store = new TwldChunkStore();
-		((TwldChunkStore)_store).LoadWorldData(tag);
+		TwldChunkStore twldStore = (TwldChunkStore)_store;
+		int skippedChunkCount = twldStore.LoadWorldData(tag, out bool chunksContainerCorrupted);
+		if (chunksContainerCorrupted)
+		{
+			string twldPath = Path.ChangeExtension(Main.worldPathName, ".twld");
+			bool hasTwldBackup = FileUtilities.Exists(twldPath + ".bak", Main.ActiveWorldFileData?.IsCloudSave == true);
+			if (hasTwldBackup)
+			{
+				throw new InvalidDataException("Infinite world chunk container is corrupted. Falling back to tModLoader backup recovery.");
+			}
+
+			Mod.Logger.Warn("Infinite world chunk container is corrupted and no .twld.bak backup was found. Loading with an empty chunk store.");
+		}
+		else if (skippedChunkCount > 0)
+		{
+			Mod.Logger.Warn($"Skipped {skippedChunkCount} corrupted infinite-world chunks while loading world data.");
+		}
+
 		EnsureRuntime();
 		if (tag.ContainsKey(WorldSpawnGlobalXKey) && tag.ContainsKey(WorldSpawnTileYKey))
 		{
@@ -879,6 +918,34 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return true;
 	}
 
+	private bool TryProjectSavedPlayerSpawnIntoWindow(Player player, out int localTileX, out int localTileY)
+	{
+		localTileX = 0;
+		localTileY = 0;
+		InfiniteWorldPlayer infinitePlayer = player.GetModPlayer<InfiniteWorldPlayer>();
+		if (!infinitePlayer.TryGetSavedPositionForCurrentWorld(out double globalPixelX, out float pixelY))
+		{
+			return false;
+		}
+
+		// Match the inverse of vanilla Spawn_SetPosition as closely as possible:
+		// X = floorX * 16 + 8 - width / 2, Y = floorY * 16 - height.
+		long spawnGlobalTileX = (long)Math.Round((globalPixelX + player.width / 2d - 8d) / 16d, MidpointRounding.AwayFromZero);
+		int spawnTileY = Math.Clamp((int)Math.Round((pixelY + player.height) / 16f, MidpointRounding.AwayFromZero), 0, Main.maxTilesY - 1);
+		if (!MoveWindowToContain(spawnGlobalTileX))
+		{
+			return false;
+		}
+
+		localTileX = _window!.ToLocalX(spawnGlobalTileX);
+		localTileY = spawnTileY;
+		if (!WorldGen.InWorld(localTileX, localTileY, 0))
+		{
+			return false;
+		}
+		return true;
+	}
+
 	private bool TryCaptureWorldSpawnTruthFromMain()
 	{
 		if (!IsInfiniteWorld)
@@ -1180,6 +1247,37 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return foundSafeSpawnArea;
 	}
 
+	private static void SpawnDetour(SpawnOrig orig, Player self, PlayerSpawnContext context)
+	{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (!system.IsInfiniteWorld)
+		{
+			orig(self, context);
+			return;
+		}
+
+		int previousDepth = _spawnContextDepth;
+		PlayerSpawnContext previousContext = _currentSpawnContext;
+		int previousPlayer = _currentSpawningPlayer;
+		_spawnContextDepth++;
+		_currentSpawnContext = context;
+		_currentSpawningPlayer = self.whoAmI;
+		try
+		{
+			orig(self, context);
+			if (context == PlayerSpawnContext.SpawningIntoWorld)
+			{
+				self.GetModPlayer<InfiniteWorldPlayer>().TryRestoreSavedSpawnPlacement(system);
+			}
+		}
+		finally
+		{
+			_spawnContextDepth = previousDepth;
+			_currentSpawnContext = previousContext;
+			_currentSpawningPlayer = previousPlayer;
+		}
+	}
+
 	private static void FindSpawnDetour(FindSpawnOrig orig, Player self)
 	{
 		orig(self);
@@ -1187,6 +1285,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (!system.IsInfiniteWorld)
 		{
+			return;
+		}
+
+		if (IsPlayerSpawningIntoWorld(self) && system.TryProjectSavedPlayerSpawnIntoWindow(self, out int savedLocalTileX, out int savedLocalTileY))
+		{
+			self.SpawnX = savedLocalTileX;
+			self.SpawnY = savedLocalTileY;
 			return;
 		}
 
@@ -1506,6 +1611,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 				player.nearbyActiveNPCs = originalNearbyNpcCounts[i];
 			}
 		}
+	}
+
+	private static bool IsPlayerSpawningIntoWorld(Player player)
+	{
+		return _spawnContextDepth > 0
+			&& _currentSpawnContext == PlayerSpawnContext.SpawningIntoWorld
+			&& _currentSpawningPlayer == player.whoAmI;
 	}
 
 	private static bool[] CaptureActiveNpcSlots()
@@ -1928,6 +2040,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			if (_initialized)
 			{
 				InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+				Main.LocalPlayer.GetModPlayer<InfiniteWorldPlayer>().TryRestoreSavedSpawnPlacement(this);
 			}
 
 			return;
@@ -2327,17 +2440,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		HashSet<ChunkCoord> chunksToCapture = new();
 		Dictionary<ChunkCoord, ChunkData> chunksToSave = new();
-		HashSet<ChunkCoord> chunksToFrame = new();
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			ChunkData? storedChunk = LoadStoredChunk(coord);
 			bool loadedFromStore = storedChunk != null;
 			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk, carriedNpcs);
-			if (!loadedFromStore)
-			{
-				chunksToFrame.Add(coord);
-			}
 
 			if (chunk.Dirty)
 			{
@@ -2356,9 +2464,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		foreach (ChunkCoord coord in chunksToFrame)
+		if (activeChunks.Count > 0)
 		{
-			FrameChunk(coord);
+			// Mirror the vanilla section pipeline: after tiles are loaded into the local map,
+			// mark the local sections as loaded and frame them as sections rather than ad hoc chunks.
+			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
+			WorldGen.SectionTileFrame(0, 0, Netplay.GetSectionX(Main.maxTilesX - 1), Netplay.GetSectionY(Main.maxTilesY - 1));
 		}
 
 		foreach (ChunkCoord coord in chunksToCapture)
@@ -2546,36 +2657,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void FrameChunk(ChunkCoord coord)
 	{
-		int chunkStartY = _geometry.GetChunkStartY(coord);
-		for (int x = 0; x < _geometry.Width; x++)
-		{
-			long globalX = _geometry.GetChunkStartX(coord) + x;
-			int localX = _window!.ToLocalX(globalX);
-			if (localX < 1 || localX >= Main.maxTilesX - 1)
-			{
-				continue;
-			}
-
-			for (int y = 0; y < _geometry.Height; y++)
-			{
-				int localY = chunkStartY + y;
-				if (localY < 1 || localY >= Main.maxTilesY - 1 || !_window.ContainsLocal(localX, localY))
-				{
-					continue;
-				}
-
-				Tile tile = Main.tile[localX, localY];
-				if (tile.WallType != WallID.None)
-				{
-					Framing.WallFrame(localX, localY);
-				}
-
-				if (tile.HasTile)
-				{
-					WorldUtils.TileFrame(localX, localY);
-				}
-			}
-		}
+		int localStartX = _window!.ToLocalX(_geometry.GetChunkStartX(coord));
+		int localStartY = _geometry.GetChunkStartY(coord);
+		WorldGen.SectionTileFrame(Netplay.GetSectionX(localStartX), Netplay.GetSectionY(localStartY), Netplay.GetSectionX(localStartX), Netplay.GetSectionY(localStartY));
 	}
 
 	private static void ShiftEntities(float shiftPixels)

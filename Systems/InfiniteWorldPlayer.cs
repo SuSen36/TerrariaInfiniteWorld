@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -138,11 +139,6 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			return;
 		}
 
-		if (!_restoredPosition)
-		{
-			RestoreSavedPosition();
-		}
-
 		TryUpdateSavedPosition();
 	}
 
@@ -154,6 +150,8 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			_savedGlobalPixelX = state.GlobalPixelX;
 			_savedPixelY = state.PixelY;
 			_hasSavedPosition = true;
+			_restoredPosition = true;
+			_requestedServerRestore = false;
 		}
 
 		if (Main.netMode == NetmodeID.Server || Player.whoAmI == Main.myPlayer)
@@ -179,6 +177,61 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		globalTileX = 0L;
 		tileY = 0;
 		return false;
+	}
+
+	internal bool TryGetSavedPositionForCurrentWorld(out double globalPixelX, out float pixelY)
+	{
+		if (_hasSavedPosition && _savedWorldUniqueId == GetWorldUniqueId())
+		{
+			globalPixelX = _savedGlobalPixelX;
+			pixelY = _savedPixelY;
+			return true;
+		}
+
+		globalPixelX = 0d;
+		pixelY = 0f;
+		return false;
+	}
+
+	internal void TryRestoreSavedSpawnPlacement(InfiniteWorldSystem system)
+	{
+		if (_restoredPosition)
+		{
+			return;
+		}
+
+		if (!TryGetSavedPositionForCurrentWorld(out double globalPixelX, out float pixelY))
+		{
+			_restoredPosition = true;
+			_requestedServerRestore = false;
+			return;
+		}
+
+		double currentGlobalPixelX = 0d;
+		float currentPixelY = 0f;
+		bool alreadyNearSavedPosition = system.TryCapturePlayerPosition(Player, out currentGlobalPixelX, out currentPixelY)
+			&& Math.Abs(currentGlobalPixelX - globalPixelX) <= 8d
+			&& Math.Abs(currentPixelY - pixelY) <= 8f;
+		if (alreadyNearSavedPosition)
+		{
+			_restoredPosition = true;
+			_requestedServerRestore = false;
+			return;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			RequestServerRestore(system);
+			return;
+		}
+
+		if (!system.TryRestorePlayerPosition(Player, globalPixelX, pixelY))
+		{
+			return;
+		}
+
+		_restoredPosition = true;
+		_requestedServerRestore = false;
 	}
 
 	internal void SetInfiniteBedSpawn(long globalTileX, int tileY)
@@ -229,24 +282,6 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		return system.TryCapturePlayerPosition(Player, out double globalPixelX, out float pixelY)
 			? new InfiniteWorldPlayerSyncState(true, globalPixelX, pixelY)
 			: default;
-	}
-
-	private void RestoreSavedPosition()
-	{
-		if (!_hasSavedPosition || _savedWorldUniqueId != GetWorldUniqueId())
-		{
-			_restoredPosition = true;
-			return;
-		}
-
-		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.TryRestorePlayerPosition(Player, _savedGlobalPixelX, _savedPixelY))
-		{
-			RequestServerRestore(system);
-			return;
-		}
-
-		_restoredPosition = true;
 	}
 
 	private void RequestServerRestore(InfiniteWorldSystem system)
