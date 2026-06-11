@@ -3,8 +3,7 @@ using Terraria.ModLoader;
 namespace TerrariaInfiniteWorld.Systems;
 
 /// <summary>
-/// 根据无限世界窗口位置修正原版背景样式选择，
-/// 使背景与当前全局位置的生物群系匹配。
+/// 在无限世界中按屏幕中心对应的全局坐标修正原版背景样式选择。
 /// </summary>
 public sealed class InfiniteWorldBackgroundStyle : GlobalBackgroundStyle
 {

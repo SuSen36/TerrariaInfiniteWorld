@@ -13,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// 原版顺序概览：
 ///   1-2:   Reset + Terrain（初始化 + 地表/岩层计算 + FillColumn）
 ///   3-4:   Dunes + OceanSand（沙漠沙丘 + 海洋沙滩）
-///   5-7:   Cave + SurfaceCaves + WavyCaves（洞穴系统）
+///   5-6:   SurfaceCaves + WavyCaves（洞穴系统）
 ///   8-16:  IceBiome ~ Granite（群系生成）
 ///   17-18: DirtToMud + Silt（材质替换）
 ///   19:    Shinies（矿石）
@@ -92,7 +92,6 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new OceanSandPass());
 
 		// === 阶段3: 洞穴 ===
-		// pipeline.AddPass(new CavePass(_seed, _maxTilesY, _worldSurfaceBase));
 		pipeline.AddPass(new SurfaceCavesPass());
 		// pipeline.AddPass(new WavyCavesPass());
 

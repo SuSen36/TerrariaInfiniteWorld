@@ -101,7 +101,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	public override void Load()
 	{
-		if (!TrySetWorldLimit(InfiniteWorldSizeX, InfiniteWorldSizeY))
+		if (!TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY))
 		{
 			Mod.Logger.Warn("Could not extend world creation limits for the Infinite world size option.");
 			return;
@@ -128,7 +128,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			On_WorldFileData.GetFullSeedText -= OnGetFullSeedText;
 			On_WorldGen.GetWorldSize -= OnGetWorldSize;
 			IL_UIWorldCreation.FinishCreatingWorld -= ILFinishCreatingWorld;
-			TrySetWorldLimit(WorldGen.WorldSizeLargeX, WorldGen.WorldSizeLargeY);
+			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
 		}
 
 		_sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
@@ -151,24 +151,36 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return false;
 		}
 
-		int tileWidth = ((worldWidth - 1) / Main.sectionWidth + 1) * Main.sectionWidth;
-		int tileHeight = ((worldHeight - 1) / Main.sectionHeight + 1) * Main.sectionHeight;
-		Main.Map = new WorldMap(tileWidth, tileHeight);
-		Main.tile = (Tilemap)TilemapConstructor.Invoke(new object[]
+		int requestedWidth = Math.Max(worldWidth, Main.maxTilesX);
+		int requestedHeight = Math.Max(worldHeight, Main.maxTilesY);
+		int tileWidth = ((requestedWidth - 1) / Main.sectionWidth + 1) * Main.sectionWidth;
+		int tileHeight = ((requestedHeight - 1) / Main.sectionHeight + 1) * Main.sectionHeight;
+		if (Main.Map == null || Main.Map.MaxWidth < tileWidth || Main.Map.MaxHeight < tileHeight)
 		{
-			(ushort)tileWidth,
-			(ushort)tileHeight
-		});
+			Main.Map = new WorldMap(tileWidth, tileHeight);
+		}
+
+		if (Main.tile.Width < tileWidth || Main.tile.Height < tileHeight)
+		{
+			Main.tile = (Tilemap)TilemapConstructor.Invoke(new object[]
+			{
+				(ushort)tileWidth,
+				(ushort)tileHeight
+			});
+		}
 
 		if (Main.instance != null)
 		{
-			int mapWidth = Math.Max(5, worldWidth / Main.textureMaxWidth + 2);
-			int mapHeight = Math.Max(3, worldHeight / Main.textureMaxHeight + 2);
-			Main.mapTargetX = mapWidth;
-			Main.mapTargetY = mapHeight;
-			Main.instance.mapTarget = new RenderTarget2D[mapWidth, mapHeight];
-			Main.initMap = new bool[mapWidth, mapHeight];
-			Main.mapWasContentLost = new bool[mapWidth, mapHeight];
+			int mapWidth = Math.Max(5, requestedWidth / Main.textureMaxWidth + 2);
+			int mapHeight = Math.Max(3, requestedHeight / Main.textureMaxHeight + 2);
+			if (Main.instance.mapTarget == null || Main.mapTargetX < mapWidth || Main.mapTargetY < mapHeight)
+			{
+				Main.mapTargetX = mapWidth;
+				Main.mapTargetY = mapHeight;
+				Main.instance.mapTarget = new RenderTarget2D[mapWidth, mapHeight];
+				Main.initMap = new bool[mapWidth, mapHeight];
+				Main.mapWasContentLost = new bool[mapWidth, mapHeight];
+			}
 		}
 
 		return true;
@@ -338,6 +350,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	private static void OnSetWorldSize(On_WorldFileData.orig_SetWorldSize orig, WorldFileData self, int x, int y)
 	{
+		TrySetWorldLimit(x, y);
 		if (IsInfiniteWorld(x, y))
 		{
 			TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
@@ -396,6 +409,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 			Main.maxTilesX = InfiniteWorldSizeX;
 			Main.maxTilesY = InfiniteWorldSizeY;
+			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
 			WorldGen.setWorldSize();
 		});
 	}

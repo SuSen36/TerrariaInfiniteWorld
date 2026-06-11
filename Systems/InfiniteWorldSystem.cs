@@ -2497,6 +2497,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		// Main.DrawToMap() consumes MapHelper's incremental update queue without bounds checks.
+		// When the active window recenters, queued local coordinates from the old window can
+		// survive into the next draw unless we flush them before forcing a full redraw.
+		MapHelper.numUpdateTile = 0;
 		Main.clearMap = true;
 		Main.refreshMap = Main.sectionManager != null;
 		Main.updateMap = true;
