@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using MonoMod.Cil;
+using ReLogic.Content.Sources;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.GameContent.UI.Elements;
 using Terraria.GameContent.UI.States;
 using Terraria.IO;
@@ -16,13 +19,14 @@ namespace TerrariaInfiniteWorld.Systems;
 
 public sealed class InfiniteWorldCreationSystem : ModSystem
 {
-	private const int InfiniteWorldSizeX = 6400;
-	private const int InfiniteWorldSizeY = 2400;
+	private const int InfiniteWorldSizeX = WorldGen.WorldSizeLargeX;
+	private const int InfiniteWorldSizeY = WorldGen.WorldSizeMediumY;
 
 	private static readonly ConstructorInfo? TilemapConstructor = typeof(Tilemap).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(ushort), typeof(ushort) });
 
 	private static GroupOptionButton<InfiniteWorldSizeId>[] _sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
 	private static InfiniteWorldSizeId _sizeChoice = InfiniteWorldSizeId.Infinite;
+	private static bool _creatingInfiniteWorld;
 	private static bool _limitsExtended;
 
 	private static MethodInfo? _assignRandomWorldNameMethod;
@@ -33,9 +37,22 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	private static FieldInfo? _optionSizeField;
 	private static FieldInfo? _optionDifficultyField;
 	private static FieldInfo? _optionEvilField;
+	private static FieldInfo? _assetSourceControllerStaticSourcesField;
+	private static bool _registeredInfiniteIconSource;
+	private static UIElement? _evilButtonContainer;
+	private static string? _evilButtonTagGroup;
+	private static float _evilButtonsAccumulatedHeight;
+	private static float _evilButtonsUsableWidthPercent;
+	private static GroupOptionButton<int>[] _evilButtons = Array.Empty<GroupOptionButton<int>>();
 
 	internal static bool TryGetWorldSizeId(int worldWidth, int worldHeight, out InfiniteWorldSizeId sizeId)
 	{
+		if (worldWidth == InfiniteWorldSizeX && worldHeight == InfiniteWorldSizeY)
+		{
+			sizeId = InfiniteWorldSizeId.Infinite;
+			return true;
+		}
+
 		if (worldWidth == WorldGen.WorldSizeSmallX && worldHeight == WorldGen.WorldSizeSmallY)
 		{
 			sizeId = InfiniteWorldSizeId.Small;
@@ -54,12 +71,6 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return true;
 		}
 
-		if (worldWidth == InfiniteWorldSizeX && worldHeight == InfiniteWorldSizeY)
-		{
-			sizeId = InfiniteWorldSizeId.Infinite;
-			return true;
-		}
-
 		sizeId = default;
 		return false;
 	}
@@ -74,10 +85,22 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 				return InfiniteWorldSizeId.Infinite;
 			}
 
+			if (_creatingInfiniteWorld
+				&& worldFileData.WorldSizeX == InfiniteWorldSizeX
+				&& worldFileData.WorldSizeY == InfiniteWorldSizeY)
+			{
+				return InfiniteWorldSizeId.Infinite;
+			}
+
 			if (TryGetWorldSizeId(worldFileData.WorldSizeX, worldFileData.WorldSizeY, out InfiniteWorldSizeId fileSizeId))
 			{
 				return fileSizeId;
 			}
+		}
+
+		if (_creatingInfiniteWorld && Main.maxTilesX == InfiniteWorldSizeX && Main.maxTilesY == InfiniteWorldSizeY)
+		{
+			return InfiniteWorldSizeId.Infinite;
 		}
 
 		if (TryGetWorldSizeId(Main.maxTilesX, Main.maxTilesY, out InfiniteWorldSizeId currentSizeId))
@@ -99,6 +122,11 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			&& sizeId == InfiniteWorldSizeId.Infinite;
 	}
 
+	internal static void ClearPendingInfiniteWorldCreation()
+	{
+		_creatingInfiniteWorld = false;
+	}
+
 	public override void Load()
 	{
 		if (!TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY))
@@ -110,6 +138,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_limitsExtended = true;
 		On_UIWorldCreation.SetDefaultOptions += OnSetDefaultOptions;
 		On_UIWorldCreation.AddWorldSizeOptions += OnAddWorldSizeOptions;
+		On_UIWorldCreation.AddWorldEvilOptions += OnAddWorldEvilOptions;
 		On_UIWorldCreation.UpdateSliders += OnUpdateSliders;
 		On_WorldFileData.SetWorldSize += OnSetWorldSize;
 		On_WorldFileData.GetFullSeedText += OnGetFullSeedText;
@@ -119,10 +148,14 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	public override void Unload()
 	{
+		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
+		UnregisterInfiniteIconSource(mod);
+
 		if (_limitsExtended)
 		{
 			On_UIWorldCreation.SetDefaultOptions -= OnSetDefaultOptions;
 			On_UIWorldCreation.AddWorldSizeOptions -= OnAddWorldSizeOptions;
+			On_UIWorldCreation.AddWorldEvilOptions -= OnAddWorldEvilOptions;
 			On_UIWorldCreation.UpdateSliders -= OnUpdateSliders;
 			On_WorldFileData.SetWorldSize -= OnSetWorldSize;
 			On_WorldFileData.GetFullSeedText -= OnGetFullSeedText;
@@ -133,6 +166,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 		_sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
 		_sizeChoice = InfiniteWorldSizeId.Infinite;
+		_creatingInfiniteWorld = false;
 		_limitsExtended = false;
 		_assignRandomWorldNameMethod = null;
 		_assignRandomWorldSeedMethod = null;
@@ -142,6 +176,13 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_optionSizeField = null;
 		_optionDifficultyField = null;
 		_optionEvilField = null;
+		_assetSourceControllerStaticSourcesField = null;
+		_registeredInfiniteIconSource = false;
+		_evilButtonContainer = null;
+		_evilButtonTagGroup = null;
+		_evilButtonsAccumulatedHeight = 0f;
+		_evilButtonsUsableWidthPercent = 0f;
+		_evilButtons = Array.Empty<GroupOptionButton<int>>();
 	}
 
 	private static bool TrySetWorldLimit(int worldWidth, int worldHeight)
@@ -236,11 +277,13 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		}
 
 		UpdatePreviewPlate(self);
+		RebuildWorldEvilButtons(self);
 	}
 
 	private static void OnAddWorldSizeOptions(On_UIWorldCreation.orig_AddWorldSizeOptions orig, UIWorldCreation self, UIElement container, float accumulatedHeight, UIElement.MouseEvent clickEvent, string tagGroup, float usableWidthPercent)
 	{
 		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
+		RegisterInfiniteIconSource(mod);
 		InfiniteWorldSizeId[] sizes =
 		{
 			InfiniteWorldSizeId.Small,
@@ -253,14 +296,14 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			Lang.menu[92],
 			Lang.menu[93],
 			Lang.menu[94],
-			Language.GetOrRegister(mod.GetLocalizationKey("UI.WorldSizeInfinite"), () => "Infinite")
+			Language.GetText(mod.GetLocalizationKey("UI.WorldSizeInfinite"))
 		};
 		LocalizedText[] descriptions =
 		{
 			Language.GetText("UI.WorldDescriptionSizeSmall"),
 			Language.GetText("UI.WorldDescriptionSizeMedium"),
 			Language.GetText("UI.WorldDescriptionSizeLarge"),
-			Language.GetOrRegister(mod.GetLocalizationKey("UI.WorldDescriptionSizeInfinite"), () => "Built for endless exploration and limitless resources.")
+			Language.GetText(mod.GetLocalizationKey("UI.WorldDescriptionSizeInfinite"))
 		};
 		Color[] colors =
 		{
@@ -274,7 +317,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			"Images/UI/WorldCreation/IconSizeSmall",
 			"Images/UI/WorldCreation/IconSizeMedium",
 			"Images/UI/WorldCreation/IconSizeLarge",
-			"Images/UI/WorldCreation/IconSizeLarge"
+			"Images/UI/WorldCreation/IconSizeInfinite"
 		};
 
 		_sizeButtons = new GroupOptionButton<InfiniteWorldSizeId>[sizes.Length];
@@ -294,6 +337,17 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			container.Append(button);
 			_sizeButtons[i] = button;
 		}
+	}
+
+	private static void OnAddWorldEvilOptions(On_UIWorldCreation.orig_AddWorldEvilOptions orig, UIWorldCreation self, UIElement container, float accumulatedHeight, UIElement.MouseEvent clickEvent, string tagGroup, float usableWidthPercent)
+	{
+		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
+		_evilButtonContainer = container;
+		_evilButtonTagGroup = tagGroup;
+		_evilButtonsAccumulatedHeight = accumulatedHeight;
+		_evilButtonsUsableWidthPercent = usableWidthPercent;
+		RegisterInfiniteIconSource(mod);
+		RebuildWorldEvilButtons(self);
 	}
 
 	private static void OnUpdateSliders(On_UIWorldCreation.orig_UpdateSliders orig, UIWorldCreation self)
@@ -346,15 +400,17 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 					new[] { Enum.ToObject(button.GetType().GenericTypeArguments[0], choiceField.GetValue(button) ?? 0) });
 			}
 		}
+
+		SyncEvilButtonStates(self);
 	}
 
 	private static void OnSetWorldSize(On_WorldFileData.orig_SetWorldSize orig, WorldFileData self, int x, int y)
 	{
 		TrySetWorldLimit(x, y);
-		if (IsInfiniteWorld(x, y))
+		if (_sizeChoice == InfiniteWorldSizeId.Infinite)
 		{
 			TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
-			self._worldSizeName = Language.GetOrRegister(mod.GetLocalizationKey("UI.WorldSizeInfinite"), () => "Infinite");
+			self._worldSizeName = Language.GetText(mod.GetLocalizationKey("UI.WorldSizeInfinite"));
 			return;
 		}
 
@@ -363,7 +419,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	private static int OnGetWorldSize(On_WorldGen.orig_GetWorldSize orig)
 	{
-		if (IsInfiniteWorld(Main.maxTilesX, Main.maxTilesY))
+		if (_sizeChoice == InfiniteWorldSizeId.Infinite || IsInfiniteWorld(Main.ActiveWorldFileData))
 		{
 			return 3;
 		}
@@ -373,7 +429,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	private static string OnGetFullSeedText(On_WorldFileData.orig_GetFullSeedText orig, WorldFileData self, bool allowCropping)
 	{
-		if (!IsInfiniteWorld(self.WorldSizeX, self.WorldSizeY))
+		if (!IsInfiniteWorld(self))
 		{
 			return orig(self, allowCropping);
 		}
@@ -404,9 +460,11 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		{
 			if (_sizeChoice != InfiniteWorldSizeId.Infinite)
 			{
+				_creatingInfiniteWorld = false;
 				return;
 			}
 
+			_creatingInfiniteWorld = true;
 			Main.maxTilesX = InfiniteWorldSizeX;
 			Main.maxTilesY = InfiniteWorldSizeY;
 			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
@@ -444,6 +502,111 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_updatePreviewPlateMethod?.Invoke(self, Array.Empty<object>());
 	}
 
+	private static void RebuildWorldEvilButtons(UIWorldCreation self)
+	{
+		if (_evilButtonContainer == null || _evilButtonTagGroup == null)
+		{
+			return;
+		}
+
+		foreach (GroupOptionButton<int> evilButton in _evilButtons)
+		{
+			_evilButtonContainer.RemoveChild(evilButton);
+		}
+
+		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
+		bool useInfiniteAppearance = _sizeChoice == InfiniteWorldSizeId.Infinite;
+		int[] values = { 0, 1, 2 };
+		LocalizedText[] titles =
+		{
+			useInfiniteAppearance ? Language.GetText(mod.GetLocalizationKey("UI.WorldEvilBoth")) : Lang.misc[103],
+			Lang.misc[101],
+			Lang.misc[102]
+		};
+		LocalizedText[] descriptions =
+		{
+			useInfiniteAppearance ? Language.GetText(mod.GetLocalizationKey("UI.WorldDescriptionEvilBoth")) : Language.GetText("UI.WorldDescriptionEvilRandom"),
+			Language.GetText("UI.WorldDescriptionEvilCorrupt"),
+			Language.GetText("UI.WorldDescriptionEvilCrimson")
+		};
+		Color[] colors =
+		{
+			Color.White,
+			Color.MediumPurple,
+			Color.IndianRed
+		};
+		string[] icons =
+		{
+			useInfiniteAppearance ? "Images/UI/WorldCreation/IconEvilBoth" : "Images/UI/WorldCreation/IconEvilRandom",
+			"Images/UI/WorldCreation/IconEvilCorruption",
+			"Images/UI/WorldCreation/IconEvilCrimson"
+		};
+
+		_evilButtons = new GroupOptionButton<int>[values.Length];
+		for (int i = 0; i < _evilButtons.Length; i++)
+		{
+			GroupOptionButton<int> button = new(values[i], titles[i], descriptions[i], colors[i], icons[i], 1f, 1f, 16f)
+			{
+				Width = StyleDimension.FromPixelsAndPercent(-4 * (_evilButtons.Length - 1), 1f / _evilButtons.Length * _evilButtonsUsableWidthPercent),
+				Left = StyleDimension.FromPercent(1f - _evilButtonsUsableWidthPercent),
+				HAlign = (float)i / (_evilButtons.Length - 1)
+			};
+			button.Top.Set(_evilButtonsAccumulatedHeight, 0f);
+			button.SetSnapPoint(_evilButtonTagGroup, i);
+			button.OnLeftMouseDown += (_, element) => ClickEvilOption(self, element);
+			button.OnMouseOver += (_, element) => ShowOptionDescription(self, element);
+			button.OnMouseOut += (_, _) => ClearOptionDescription(self);
+			_evilButtonContainer.Append(button);
+			_evilButtons[i] = button;
+		}
+
+		SyncEvilButtonStates(self);
+	}
+
+	private static void RegisterInfiniteIconSource(TerrariaInfiniteWorld mod)
+	{
+		if (_registeredInfiniteIconSource || Main.AssetSourceController == null)
+		{
+			return;
+		}
+
+		_assetSourceControllerStaticSourcesField ??= typeof(AssetSourceController).GetField("_staticSources", BindingFlags.Instance | BindingFlags.NonPublic);
+		if (_assetSourceControllerStaticSourcesField?.GetValue(Main.AssetSourceController) is not List<IContentSource> staticSources)
+		{
+			return;
+		}
+
+		if (!mod.RootContentSource.HasAsset("Images/UI/WorldCreation/IconSizeInfinite"))
+		{
+			return;
+		}
+
+		staticSources.Add(mod.RootContentSource);
+		_registeredInfiniteIconSource = true;
+		Main.AssetSourceController.Refresh();
+	}
+
+	private static void UnregisterInfiniteIconSource(TerrariaInfiniteWorld mod)
+	{
+		if (!_registeredInfiniteIconSource || Main.AssetSourceController == null)
+		{
+			return;
+		}
+
+		_assetSourceControllerStaticSourcesField ??= typeof(AssetSourceController).GetField("_staticSources", BindingFlags.Instance | BindingFlags.NonPublic);
+		if (_assetSourceControllerStaticSourcesField?.GetValue(Main.AssetSourceController) is not List<IContentSource> staticSources)
+		{
+			return;
+		}
+
+		if (staticSources.Remove(mod.RootContentSource))
+		{
+			Main.AssetSourceController.Refresh();
+		}
+
+		_registeredInfiniteIconSource = false;
+	}
+
 	private static void ClickSizeOption(UIWorldCreation self, UIElement listeningElement)
 	{
 		if (listeningElement is not GroupOptionButton<InfiniteWorldSizeId> button)
@@ -458,12 +621,14 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			sizeButton.SetCurrentOption(button.OptionValue);
 		}
 
+		RebuildWorldEvilButtons(self);
 		UpdatePreviewPlate(self);
 	}
 
 	private static void ShowOptionDescription(UIWorldCreation self, UIElement listeningElement)
 	{
 		LocalizedText? text = (listeningElement as GroupOptionButton<InfiniteWorldSizeId>)?.Description;
+		text ??= (listeningElement as GroupOptionButton<int>)?.Description;
 		if (text == null)
 		{
 			return;
@@ -471,6 +636,34 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 		_descriptionTextField ??= typeof(UIWorldCreation).GetField("_descriptionText", BindingFlags.Instance | BindingFlags.NonPublic);
 		(_descriptionTextField?.GetValue(self) as UIText)?.SetText(text);
+	}
+
+	private static void ClickEvilOption(UIWorldCreation self, UIElement listeningElement)
+	{
+		if (listeningElement is not GroupOptionButton<int> button)
+		{
+			return;
+		}
+
+		SetWorldCreationField(self, ref _optionEvilField, "_optionEvil", button.OptionValue);
+		SyncEvilButtonStates(self);
+		UpdatePreviewPlate(self);
+	}
+
+	private static void SyncEvilButtonStates(UIWorldCreation self)
+	{
+		int currentChoice = GetCurrentEvilChoice(self);
+		foreach (GroupOptionButton<int> button in _evilButtons)
+		{
+			button.SetCurrentOption(currentChoice);
+		}
+	}
+
+	private static int GetCurrentEvilChoice(UIWorldCreation self)
+	{
+		_optionEvilField ??= typeof(UIWorldCreation).GetField("_optionEvil", BindingFlags.Instance | BindingFlags.NonPublic);
+		object? value = _optionEvilField?.GetValue(self);
+		return value == null ? 0 : Convert.ToInt32(value);
 	}
 
 	private static void SetWorldCreationField(UIWorldCreation self, ref FieldInfo? field, string fieldName, int value)
