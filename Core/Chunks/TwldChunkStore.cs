@@ -82,6 +82,11 @@ public sealed class TwldChunkStore : IChunkStore
 
     public void SaveWorldData(TagCompound tag)
     {
+        SaveWorldData(tag, excludedCoords: null);
+    }
+
+    public void SaveWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords)
+    {
         if (_chunks.Count == 0)
         {
             return;
@@ -90,6 +95,11 @@ public sealed class TwldChunkStore : IChunkStore
         List<TagCompound> chunks = new(_chunks.Count);
         foreach (ChunkData chunk in _chunks.Values)
         {
+            if (excludedCoords?.Contains(chunk.Coord) == true)
+            {
+                continue;
+            }
+
             chunks.Add(ChunkSerializer.SaveTag(chunk));
         }
 

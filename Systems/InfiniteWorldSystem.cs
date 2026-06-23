@@ -405,7 +405,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		// Ensure the runtime is set up so we have a window and generator.
-		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		_store ??= new TwldChunkStore();
 		_generator ??= new ChunkGenerator(
 			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
 			(int)Main.worldSurface,
@@ -416,16 +417,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 		for (int i = 0; i < coords.Count; i++)
 		{
 			ChunkData chunk = _generator.Generate(coords[i], _geometry);
+			SaveChunk(chunk);
 			ApplyChunk(chunk);
-			_generatedChunks.Add(coords[i]);
 			progress.Set((double)i / coords.Count * 0.7);
 		}
 
 		// Frame tiles so the spawn point search can detect solid ground.
-		for (int i = 0; i < coords.Count; i++)
+		List<List<ChunkCoord>> frameRows = coords
+			.GroupBy(coord => coord.Y)
+			.OrderBy(group => group.Key)
+			.Select(group => group.ToList())
+			.ToList();
+		for (int i = 0; i < frameRows.Count; i++)
 		{
-			FrameChunk(coords[i]);
-			progress.Set(0.7 + (double)i / coords.Count * 0.3);
+			FrameChunkRange(frameRows[i]);
+			progress.Set(0.7 + (double)(i + 1) / frameRows.Count * 0.3);
 		}
 	}
 
@@ -450,7 +456,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (!hasInfiniteWorldMarker && !hasLegacyData)
 		{
 			_initialized = false;
-			_window = new ActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
+			_window = CreateActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
 			_lastSyncedOriginX = 0L;
 			_store = new TwldChunkStore();
 			EnsureRuntime();
@@ -464,8 +470,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_initialized = tag.GetBool("initialized");
-		long originX = tag.ContainsKey("originX") ? tag.GetLong("originX") : 0L;
-		_window = new ActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		long originX = tag.ContainsKey("originX") ? AlignWindowOriginToChunk(tag.GetLong("originX")) : 0L;
+		_window = CreateActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
 		_lastSyncedOriginX = originX;
 		_store = new TwldChunkStore();
 		TwldChunkStore twldStore = (TwldChunkStore)_store;
@@ -519,7 +525,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		tag["saveFormatVersion"] = SaveFormatVersion;
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
-		tag["originX"] = _window?.OriginX ?? 0L;
+		tag["originX"] = AlignWindowOriginToChunk(_window?.OriginX ?? 0L);
 		if (_hasWorldSpawn)
 		{
 			tag[WorldSpawnGlobalXKey] = _worldSpawnGlobalX;
@@ -529,9 +535,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		if (_store is TwldChunkStore twldStore)
 		{
 			// The active window is already persisted by vanilla .wld/.twld save data.
-			// Keep custom chunk storage as the authority only for out-of-window terrain.
-			twldStore.Remove(new HashSet<ChunkCoord>(EnumerateActiveChunks()));
-			twldStore.SaveWorldData(tag);
+			// Keep runtime chunk state intact and filter active chunks only at export time.
+			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
+			twldStore.SaveWorldData(tag, activeChunks);
 		}
 	}
 
@@ -585,7 +591,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		writer.Write(_initialized);
-		writer.Write(_window?.OriginX ?? 0L);
+		writer.Write(AlignWindowOriginToChunk(_window?.OriginX ?? 0L));
 		writer.Write(_window?.Width ?? Main.maxTilesX);
 		writer.Write(_window?.Height ?? Main.maxTilesY);
 		writer.Write(_leftEdgeGenerated);
@@ -1077,16 +1083,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		long oldOriginX = _window.OriginX;
-		long newOriginX = globalTileX - _window.Width / 2L;
-		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
-		FlushActiveWindow();
-		_window.MoveOrigin(newOriginX);
-		ShiftEntities((oldOriginX - newOriginX) * 16f);
-		RestoreActiveWindow(carriedNpcs);
-		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
-		RestorePlayerAnchors(playerAnchors);
-		SyncWindowStateIfNeeded(force: true);
+		long desiredOriginX = globalTileX - _window.Width / 2L;
+		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
+		MoveWindowChunkAligned(newOriginX, syncWindowState: true);
 		return _window.ContainsGlobal(globalTileX, 0);
 	}
 
@@ -1755,13 +1754,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 		chunkHeight = _geometry.Height;
 		recenterThresholdTiles = _config.RecenterThresholdTiles;
 		activeChunks = Array.Empty<ChunkCoord>();
-		window = new ActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
+		window = CreateActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
 		if (!IsInfiniteWorld || _window == null)
 		{
 			return false;
 		}
 
-		window = new ActiveWindow(_window.OriginX, _window.Width, _window.Height);
+		window = CreateActiveWindow(_window.OriginX, _window.Width, _window.Height);
 		activeChunks = EnumerateActiveChunks().ToArray();
 		return true;
 	}
@@ -1914,10 +1913,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		long originX = GetRecenterTargetOriginX(direction);
-		List<ChunkCoord> targetChunks = new(EnumerateWindowChunks(originX, _window.Width, _window.Height));
+		long oldOriginX = _window.OriginX;
+		long newOriginX = GetRecenterTargetOriginX(direction);
+		(_, _, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
 		bool prepared = false;
-		foreach (ChunkCoord coord in targetChunks)
+		foreach (ChunkCoord coord in enteringChunks)
 		{
 			if (IsChunkGenerated(coord))
 			{
@@ -1931,7 +1931,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 			if (!prepared && _generator is IChunkGeneratorPreloader preloader)
 			{
-				preloader.Prepare(targetChunks, _geometry);
+				// Overlap chunks stay in the active window and are captured during the move.
+				// Only the entering strip must already exist before recentering.
+				preloader.Prepare(enteringChunks, _geometry);
 				prepared = true;
 			}
 
@@ -1943,7 +1945,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 			SaveChunk(chunk);
 		}
-
 		return true;
 	}
 
@@ -1989,7 +1990,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			RefreshDynamicBoundaryCoverage();
 		}
 
-		state = new InfiniteWorldWindowSyncState(_initialized, _window.OriginX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
+		long originX = AlignWindowOriginToChunk(_window.OriginX);
+		state = new InfiniteWorldWindowSyncState(_initialized, originX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
 		return true;
 	}
 
@@ -2001,18 +2003,19 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		long previousOriginX = _window?.OriginX ?? state.OriginX;
+		long alignedOriginX = AlignWindowOriginToChunk(state.OriginX);
+		long previousOriginX = _window?.OriginX ?? alignedOriginX;
 		int previousWidth = _window?.Width ?? state.Width;
 		int previousHeight = _window?.Height ?? state.Height;
 		bool wasInitialized = _initialized;
 		bool shouldShiftClientEntities = UsesRemoteWindowState
 			&& _initialized
 			&& _window != null
-			&& previousOriginX != state.OriginX;
+			&& previousOriginX != alignedOriginX;
 
 		_initialized = state.Initialized;
-		_window = new ActiveWindow(state.OriginX, state.Width, state.Height);
-		_lastSyncedOriginX = state.OriginX;
+		_window = CreateActiveWindow(alignedOriginX, state.Width, state.Height);
+		_lastSyncedOriginX = alignedOriginX;
 		EnsureRuntime();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
@@ -2029,10 +2032,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			if (shouldShiftClientEntities)
 			{
-				ShiftEntities((previousOriginX - state.OriginX) * 16f);
+				ShiftEntities((previousOriginX - alignedOriginX) * 16f);
 			}
 
-			if (wasInitialized != state.Initialized || previousOriginX != state.OriginX || previousWidth != state.Width || previousHeight != state.Height)
+			if (wasInitialized != state.Initialized || previousOriginX != alignedOriginX || previousWidth != state.Width || previousHeight != state.Height)
 			{
 				RequestMapRedraw();
 			}
@@ -2113,7 +2116,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void EnsureRuntime()
 	{
-		_window ??= new ActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+			_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
@@ -2323,16 +2326,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
-		FlushActiveWindow();
 		int shiftTiles = GetRecenterShiftTiles();
-		long newOriginX = _window.OriginX + direction * (long)shiftTiles;
-		_window.MoveOrigin(newOriginX);
-		ShiftEntities(-direction * shiftTiles * 16f);
-		RestoreActiveWindow(carriedNpcs);
-		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
-		RestorePlayerAnchors(playerAnchors);
-		SyncWindowStateIfNeeded(force: true);
+		long oldOriginX = _window.OriginX;
+		long newOriginX = oldOriginX + direction * (long)shiftTiles;
+		(List<ChunkCoord> overlapChunks, List<ChunkCoord> leavingChunks, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
+		ExecuteChunkAlignedWindowMove(
+			oldOriginX,
+			newOriginX,
+			overlapChunks,
+			leavingChunks,
+			enteringChunks,
+			syncWindowState: true,
+			playerAnchors);
 	}
 
 	private bool MoveWindowToContain(long globalTileX)
@@ -2353,16 +2358,144 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		long oldOriginX = _window.OriginX;
-		long newOriginX = globalTileX - _window.Width / 2L;
+		long desiredOriginX = globalTileX - _window.Width / 2L;
+		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
+		MoveWindowChunkAligned(newOriginX, syncWindowState: false);
+		return _window.ContainsGlobal(globalTileX, 0);
+	}
+
+	private void MoveWindowChunkAligned(long newOriginX, bool syncWindowState)
+	{
+		if (_window == null || UsesRemoteWindowState)
+		{
+			return;
+		}
+
+		long oldOriginX = _window.OriginX;
+		if (oldOriginX == newOriginX)
+		{
+			return;
+		}
+
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window);
-		FlushActiveWindow();
-		_window.MoveOrigin(newOriginX);
-		ShiftEntities((oldOriginX - newOriginX) * 16f);
-		RestoreActiveWindow(carriedNpcs);
+		(List<ChunkCoord> overlapChunks, List<ChunkCoord> leavingChunks, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
+		ExecuteChunkAlignedWindowMove(oldOriginX, newOriginX, overlapChunks, leavingChunks, enteringChunks, syncWindowState, playerAnchors);
+	}
+
+	private (List<ChunkCoord> OverlapChunks, List<ChunkCoord> LeavingChunks, List<ChunkCoord> EnteringChunks) BuildChunkAlignedWindowMovePlan(long oldOriginX, long newOriginX)
+	{
+		List<ChunkCoord> oldChunks = new(EnumerateWindowChunks(oldOriginX, _window!.Width, _window.Height));
+		List<ChunkCoord> newChunks = new(EnumerateWindowChunks(newOriginX, _window.Width, _window.Height));
+		HashSet<ChunkCoord> newChunkSet = new(newChunks);
+		List<ChunkCoord> overlapChunks = new();
+		List<ChunkCoord> leavingChunks = new();
+		foreach (ChunkCoord coord in oldChunks)
+		{
+			if (newChunkSet.Contains(coord))
+			{
+				overlapChunks.Add(coord);
+			}
+			else
+			{
+				leavingChunks.Add(coord);
+			}
+		}
+
+		HashSet<ChunkCoord> oldChunkSet = new(oldChunks);
+		List<ChunkCoord> enteringChunks = new();
+		foreach (ChunkCoord coord in newChunks)
+		{
+			if (!oldChunkSet.Contains(coord))
+			{
+				enteringChunks.Add(coord);
+			}
+		}
+
+		return (overlapChunks, leavingChunks, enteringChunks);
+	}
+
+	private int ExecuteChunkAlignedWindowMove(
+		long oldOriginX,
+		long newOriginX,
+		IReadOnlyCollection<ChunkCoord> overlapChunks,
+		IReadOnlyCollection<ChunkCoord> leavingChunks,
+		IReadOnlyCollection<ChunkCoord> enteringChunks,
+		bool syncWindowState,
+		PlayerAnchor[] playerAnchors)
+	{
+		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window!);
+		MarkActiveNpcAreasDirty();
+
+		Dictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData = new(enteringChunks.Count);
+		List<ChunkCoord> missingEnteringChunks = new();
+		foreach (ChunkCoord coord in enteringChunks)
+		{
+			ChunkData? storedChunk = LoadStoredChunk(coord);
+			if (storedChunk != null)
+			{
+				enteringChunkData[coord] = (storedChunk, LoadedFromStore: true);
+			}
+			else
+			{
+				missingEnteringChunks.Add(coord);
+			}
+		}
+
+		if (missingEnteringChunks.Count > 0)
+		{
+			if (_generator == null)
+			{
+				return 0;
+			}
+
+			if (_generator is IChunkGeneratorPreloader preloader)
+			{
+				preloader.Prepare(missingEnteringChunks, _geometry);
+			}
+
+			foreach (ChunkCoord coord in missingEnteringChunks)
+			{
+				ChunkData chunk = _generator.Generate(coord, _geometry);
+				if (!chunk.Generated)
+				{
+					return 0;
+				}
+
+				enteringChunkData[coord] = (chunk, LoadedFromStore: false);
+			}
+		}
+
+		FlushWindowChunks(leavingChunks, oldOriginX);
+
+		Dictionary<ChunkCoord, ChunkData> overlapChunkData = CaptureOrLoadOverlapChunks(overlapChunks, oldOriginX);
+
+		_window!.MoveOrigin(newOriginX);
+
+		int localShiftX = checked((int)(oldOriginX - newOriginX));
+		ShiftEntities(localShiftX * 16f);
+
+		ShiftLocalTiles(localShiftX);
+
+		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs);
+
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
-		return _window.ContainsGlobal(globalTileX, 0);
+		if (syncWindowState)
+		{
+			SyncWindowStateIfNeeded(force: true);
+		}
+
+		return overlapChunkData.Count;
+	}
+
+	private long AlignWindowOriginToChunk(long originX)
+	{
+		return ChunkGeometry.FloorDiv(originX, _geometry.Width) * _geometry.Width;
+	}
+
+	private ActiveWindow CreateActiveWindow(long originX, int width, int height)
+	{
+		return new ActiveWindow(originX, width, height, _geometry.Width);
 	}
 
 	private static void SyncPlayerSectionsAfterWindowChange()
@@ -2414,7 +2547,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		foreach (ChunkCoord coord in activeChunks)
 		{
-			if (!_dirtyChunks.IsDirty(coord) && _store.Exists(coord))
+			bool isDirty = _dirtyChunks.IsDirty(coord);
+			bool existsInStore = _store.Exists(coord);
+			if (!isDirty && existsInStore)
 			{
 				continue;
 			}
@@ -2427,6 +2562,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
+		int loadedChunkCount = 0;
+		int generatedChunkCount = 0;
+
 		if (_window == null || _store == null || _generator == null)
 		{
 			return;
@@ -2446,6 +2584,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 			bool loadedFromStore = storedChunk != null;
 			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
 			ApplyChunk(chunk, carriedNpcs);
+			if (loadedFromStore)
+			{
+				loadedChunkCount++;
+			}
+			else
+			{
+				generatedChunkCount++;
+			}
 
 			if (chunk.Dirty)
 			{
@@ -2469,7 +2615,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			// Mirror the vanilla section pipeline: after tiles are loaded into the local map,
 			// mark the local sections as loaded and frame them as sections rather than ad hoc chunks.
 			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
-			WorldGen.SectionTileFrame(0, 0, Netplay.GetSectionX(Main.maxTilesX - 1), Netplay.GetSectionY(Main.maxTilesY - 1));
+			bool skippedFullSectionFrame = generatedChunkCount == 0;
+			if (!skippedFullSectionFrame)
+			{
+				WorldGen.SectionTileFrame(0, 0, Netplay.GetSectionX(Main.maxTilesX - 1), Netplay.GetSectionY(Main.maxTilesY - 1));
+			}
 		}
 
 		foreach (ChunkCoord coord in chunksToCapture)
@@ -2488,6 +2638,177 @@ public sealed class InfiniteWorldSystem : ModSystem
 		RefreshDynamicBoundaryCoverage();
 		UpdateDynamicWorldBounds();
 		RequestMapRedraw();
+	}
+
+	private Dictionary<ChunkCoord, ChunkData> CaptureOrLoadOverlapChunks(IReadOnlyCollection<ChunkCoord> overlapChunks, long windowOriginX)
+	{
+		Dictionary<ChunkCoord, ChunkData> overlapChunkData = new(overlapChunks.Count);
+		foreach (ChunkCoord coord in overlapChunks)
+		{
+			bool captureLiveChunk = _dirtyChunks.IsDirty(coord) || _store?.Exists(coord) != true;
+			ChunkData? chunk = captureLiveChunk
+				? CaptureChunk(coord, windowOriginX, captureRange: null)
+				: LoadStoredChunk(coord);
+			if (chunk != null)
+			{
+				overlapChunkData[coord] = chunk;
+			}
+		}
+
+		return overlapChunkData;
+	}
+
+	private void FlushWindowChunks(IReadOnlyCollection<ChunkCoord> coords, long windowOriginX)
+	{
+		if (_store == null || coords.Count == 0)
+		{
+			return;
+		}
+
+		foreach (ChunkCoord coord in coords)
+		{
+			bool isDirty = _dirtyChunks.IsDirty(coord);
+			bool existsInStore = _store.Exists(coord);
+			if (!isDirty && existsInStore)
+			{
+				continue;
+			}
+
+			SaveChunk(CaptureChunk(coord, windowOriginX, captureRange: null));
+		}
+	}
+
+	private void RestoreWindowMoveChunks(
+		IReadOnlyDictionary<ChunkCoord, ChunkData> overlapChunkData,
+		IReadOnlyCollection<ChunkCoord> enteringChunks,
+		IReadOnlyDictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData,
+		IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
+	{
+		if (_window == null)
+		{
+			return;
+		}
+
+		bool generatedAnyEnteringChunk = false;
+		HashSet<ChunkCoord> chunksToCapture = new();
+		Dictionary<ChunkCoord, ChunkData> chunksToSave = new();
+		foreach (ChunkCoord coord in enteringChunks)
+		{
+			(ChunkData chunk, bool loadedFromStore) = enteringChunkData[coord];
+			ApplyChunk(chunk, carriedNpcs);
+			if (!loadedFromStore)
+			{
+				generatedAnyEnteringChunk = true;
+			}
+
+			if (chunk.Dirty)
+			{
+				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
+				{
+					chunksToCapture.Add(coord);
+				}
+				else
+				{
+					chunksToSave[coord] = chunk;
+				}
+			}
+			else
+			{
+				_dirtyChunks.MarkClean(chunk.Coord);
+			}
+		}
+
+		foreach (ChunkData overlapChunk in overlapChunkData.Values)
+		{
+			ApplyChunk(overlapChunk, carriedNpcs, applyTiles: false);
+		}
+
+		if (overlapChunkData.Count > 0 || enteringChunks.Count > 0)
+		{
+			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
+			if (generatedAnyEnteringChunk)
+			{
+				FrameChunkRange(enteringChunks);
+			}
+		}
+
+		foreach (ChunkCoord coord in chunksToCapture)
+		{
+			SaveChunk(CaptureChunk(coord));
+		}
+
+		foreach (KeyValuePair<ChunkCoord, ChunkData> pending in chunksToSave)
+		{
+			if (!chunksToCapture.Contains(pending.Key))
+			{
+				SaveChunk(pending.Value);
+			}
+		}
+
+		RefreshDynamicBoundaryCoverage();
+		UpdateDynamicWorldBounds();
+		RequestMapRedraw();
+	}
+
+	private void ShiftLocalTiles(int localShiftX)
+	{
+		if (_window == null || localShiftX == 0)
+		{
+			return;
+		}
+
+		int width = _window.Width;
+		int height = _window.Height;
+		if (Math.Abs(localShiftX) >= width)
+		{
+			for (int x = 0; x < width; x++)
+			{
+				for (int y = 0; y < height; y++)
+				{
+					Main.tile[x, y].ClearEverything();
+				}
+			}
+
+			return;
+		}
+
+		if (localShiftX < 0)
+		{
+			int offset = -localShiftX;
+			for (int x = 0; x < width - offset; x++)
+			{
+				for (int y = 0; y < height; y++)
+				{
+					Main.tile[x, y].CopyFrom(Main.tile[x + offset, y]);
+				}
+			}
+
+			for (int x = width - offset; x < width; x++)
+			{
+				for (int y = 0; y < height; y++)
+				{
+					Main.tile[x, y].ClearEverything();
+				}
+			}
+
+			return;
+		}
+
+		for (int x = width - 1; x >= localShiftX; x--)
+		{
+			for (int y = 0; y < height; y++)
+			{
+				Main.tile[x, y].CopyFrom(Main.tile[x - localShiftX, y]);
+			}
+		}
+
+		for (int x = 0; x < localShiftX; x++)
+		{
+			for (int y = 0; y < height; y++)
+			{
+				Main.tile[x, y].ClearEverything();
+			}
+		}
 	}
 
 	private static void RequestMapRedraw()
@@ -2573,7 +2894,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		chunk.Dirty = true;
-		ActiveWindow captureWindow = captureRange.HasValue ? new ActiveWindow(windowOriginX, _window!.Width, _window.Height) : _window!;
+		ActiveWindow captureWindow = captureRange.HasValue ? CreateActiveWindow(windowOriginX, _window!.Width, _window.Height) : _window!;
 		VanillaPersistenceAdapter.Capture(chunk, _geometry, captureWindow);
 		return chunk;
 	}
@@ -2637,33 +2958,77 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_boundaryCoverageCached = false;
 	}
 
-	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
+	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null, bool applyTiles = true)
 	{
 		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
-		for (int x = 0; x < chunk.Width; x++)
+		if (applyTiles)
 		{
-			long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
-			int localX = _window!.ToLocalX(globalX);
-			for (int y = 0; y < chunk.Height; y++)
-			{
-				int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
-				if (!_window.ContainsLocal(localX, localY))
-				{
-					continue;
-				}
+			int localStartX = _window.ToLocalX(_geometry.GetChunkStartX(chunk.Coord));
+			int localStartY = _geometry.GetChunkStartY(chunk.Coord);
+			bool fullyInsideWindow =
+				localStartX >= 0 &&
+				localStartY >= 0 &&
+				localStartX + chunk.Width <= _window.Width &&
+				localStartY + chunk.Height <= _window.Height;
 
-				TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
+			if (fullyInsideWindow)
+			{
+				for (int x = 0; x < chunk.Width; x++)
+				{
+					int localX = localStartX + x;
+					for (int y = 0; y < chunk.Height; y++)
+					{
+						TileSnapshotAdapter.Apply(Main.tile[localX, localStartY + y], chunk[x, y]);
+					}
+				}
+			}
+			else
+			{
+				for (int x = 0; x < chunk.Width; x++)
+				{
+					long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
+					int localX = _window!.ToLocalX(globalX);
+					for (int y = 0; y < chunk.Height; y++)
+					{
+						int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
+						if (!_window.ContainsLocal(localX, localY))
+						{
+							continue;
+						}
+
+						TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
+					}
+				}
 			}
 		}
 
 		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
 	}
 
-	private void FrameChunk(ChunkCoord coord)
+	private void FrameChunkRange(IReadOnlyCollection<ChunkCoord> coords)
 	{
-		int localStartX = _window!.ToLocalX(_geometry.GetChunkStartX(coord));
-		int localStartY = _geometry.GetChunkStartY(coord);
-		WorldGen.SectionTileFrame(Netplay.GetSectionX(localStartX), Netplay.GetSectionY(localStartY), Netplay.GetSectionX(localStartX), Netplay.GetSectionY(localStartY));
+		if (_window == null || coords.Count == 0)
+		{
+			return;
+		}
+
+		int minSectionX = int.MaxValue;
+		int maxSectionX = int.MinValue;
+		int minSectionY = int.MaxValue;
+		int maxSectionY = int.MinValue;
+		foreach (ChunkCoord coord in coords)
+		{
+			int localStartX = _window.ToLocalX(_geometry.GetChunkStartX(coord));
+			int localStartY = _geometry.GetChunkStartY(coord);
+			int sectionX = Netplay.GetSectionX(localStartX);
+			int sectionY = Netplay.GetSectionY(localStartY);
+			minSectionX = Math.Min(minSectionX, sectionX);
+			maxSectionX = Math.Max(maxSectionX, sectionX);
+			minSectionY = Math.Min(minSectionY, sectionY);
+			maxSectionY = Math.Max(maxSectionY, sectionY);
+		}
+
+		WorldGen.SectionTileFrame(minSectionX, minSectionY, maxSectionX, maxSectionY);
 	}
 
 	private static void ShiftEntities(float shiftPixels)

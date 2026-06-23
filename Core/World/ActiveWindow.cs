@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 /// </summary>
 public sealed class ActiveWindow
 {
-    public ActiveWindow(long originX, int width, int height)
+    public ActiveWindow(long originX, int width, int height, int chunkWidth)
     {
         if (width <= 0)
         {
@@ -20,9 +20,25 @@ public sealed class ActiveWindow
             throw new ArgumentOutOfRangeException(nameof(height));
         }
 
+        if (chunkWidth <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(chunkWidth));
+        }
+
+        if (width % chunkWidth != 0)
+        {
+            throw new ArgumentException("ActiveWindow width must be chunk-aligned.", nameof(width));
+        }
+
+        if (ChunkGeometry.FloorMod(originX, chunkWidth) != 0)
+        {
+            throw new ArgumentException("ActiveWindow origin must be chunk-aligned.", nameof(originX));
+        }
+
         OriginX = originX;
         Width = width;
         Height = height;
+        ChunkWidth = chunkWidth;
     }
 
     /// <summary>
@@ -33,6 +49,8 @@ public sealed class ActiveWindow
     public int Width { get; }
 
     public int Height { get; }
+
+    public int ChunkWidth { get; }
 
     public long RightExclusive => OriginX + Width;
 
@@ -69,6 +87,11 @@ public sealed class ActiveWindow
 
     public void MoveOrigin(long newOriginX)
     {
+        if (ChunkGeometry.FloorMod(newOriginX, ChunkWidth) != 0)
+        {
+            throw new ArgumentException("ActiveWindow origin must be chunk-aligned.", nameof(newOriginX));
+        }
+
         OriginX = newOriginX;
     }
 }

@@ -49,15 +49,17 @@ internal static class VanillaPersistenceAdapter
 
 		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
 		long chunkRight = chunkLeft + geometry.Width - 1L;
-		CaptureChests(chunk, window, chunkLeft, chunkRight);
-		CaptureSigns(chunk, window, chunkLeft, chunkRight);
-		CaptureTileEntities(chunk, window, chunkLeft, chunkRight);
-		CapturePressurePlates(chunk, window, chunkLeft, chunkRight);
-		CaptureNpcs(chunk, window, chunkLeft, chunkRight);
+		int chunkTop = geometry.GetChunkStartY(chunk.Coord);
+		int chunkBottom = chunkTop + geometry.Height - 1;
+		CaptureChests(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		CaptureSigns(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		CaptureTileEntities(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		CapturePressurePlates(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		CaptureNpcs(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		CaptureMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureModTiles(chunk, geometry, window, chunkLeft, chunkRight);
-		CaptureModContainers(chunk, geometry, window, chunkLeft, chunkRight);
-		CaptureLiquids(chunk, window, chunkLeft, chunkRight);
+		CaptureModContainers(chunk, geometry, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		CaptureLiquids(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		foreach (StoredLiquid deferredLiquid in deferredLiquids)
 		{
 			if (!ContainsLiquidUpdate(chunk.Liquids, deferredLiquid.GlobalX, deferredLiquid.Y))
@@ -65,22 +67,24 @@ internal static class VanillaPersistenceAdapter
 				chunk.Liquids.Add(deferredLiquid);
 			}
 		}
-		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight);
+		CaptureLiquidBuffers(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 	}
 
 	public static void ClearLocalRange(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
 		long chunkLeft = geometry.GetChunkStartX(chunk.Coord);
 		long chunkRight = chunkLeft + geometry.Width - 1L;
-		ClearChests(window, chunkLeft, chunkRight);
-		ClearSigns(window, chunkLeft, chunkRight);
-		ClearTileEntities(window, chunkLeft, chunkRight);
-		ClearPressurePlates(window, chunkLeft, chunkRight);
-		ClearNpcs(window, chunkLeft, chunkRight, carriedNpcs);
+		int chunkTop = geometry.GetChunkStartY(chunk.Coord);
+		int chunkBottom = chunkTop + geometry.Height - 1;
+		ClearChests(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		ClearSigns(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		ClearTileEntities(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		ClearPressurePlates(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		ClearNpcs(window, chunkLeft, chunkRight, chunkTop, chunkBottom, carriedNpcs);
 		ClearMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		ClearModTiles(chunk, geometry, window, chunkLeft, chunkRight);
-		ClearLiquids(window, chunkLeft, chunkRight);
-		ClearLiquidBuffers(window, chunkLeft, chunkRight);
+		ClearLiquids(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
+		ClearLiquidBuffers(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 	}
 
 	public static void Restore(ChunkData chunk, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
@@ -142,7 +146,7 @@ internal static class VanillaPersistenceAdapter
 		return keys;
 	}
 
-	private static void CaptureChests(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureChests(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Main.chest.Length; i++)
 		{
@@ -153,7 +157,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(chest.x);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, chest.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -168,7 +172,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureSigns(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureSigns(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Main.sign.Length; i++)
 		{
@@ -179,7 +183,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(sign.x);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, sign.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -193,7 +197,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureTileEntities(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureTileEntities(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		lock (TileEntity.EntityCreationLock)
 		{
@@ -205,7 +209,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				long globalX = window.ToGlobalX(tileEntity.Position.X);
-				if (globalX < chunkLeft || globalX > chunkRight)
+				if (!IsWithinChunkBounds(globalX, tileEntity.Position.Y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 				{
 					continue;
 				}
@@ -222,7 +226,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CapturePressurePlates(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CapturePressurePlates(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		lock (PressurePlateHelper.EntityCreationLock)
 		{
@@ -234,7 +238,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				long globalX = window.ToGlobalX(point.X);
-				if (globalX < chunkLeft || globalX > chunkRight)
+				if (!IsWithinChunkBounds(globalX, point.Y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 				{
 					continue;
 				}
@@ -248,7 +252,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureNpcs(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureNpcs(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Main.npc.Length; i++)
 		{
@@ -266,7 +270,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(tileX);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, tileY, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -372,10 +376,10 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureModContainers(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureModContainers(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		CaptureMannequinEquipment(chunk, geometry, window, chunkLeft, chunkRight);
-		CaptureItemFrames(chunk, window, chunkLeft, chunkRight);
+		CaptureItemFrames(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 	}
 
 	private static void CaptureMannequinEquipment(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -415,7 +419,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureItemFrames(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureItemFrames(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		foreach (TileEntity tileEntity in TileEntity.ByID.Values)
 		{
@@ -425,7 +429,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(itemFrame.Position.X);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, itemFrame.Position.Y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -450,7 +454,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureLiquids(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureLiquids(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Liquid.numLiquid; i++)
 		{
@@ -461,7 +465,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(liquid.x);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, liquid.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -477,7 +481,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void CaptureLiquidBuffers(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void CaptureLiquidBuffers(ChunkData chunk, ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < LiquidBuffer.numLiquidBuffer; i++)
 		{
@@ -488,7 +492,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(liquidBuffer.x);
-			if (globalX < chunkLeft || globalX > chunkRight)
+			if (!IsWithinChunkBounds(globalX, liquidBuffer.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				continue;
 			}
@@ -781,7 +785,7 @@ internal static class VanillaPersistenceAdapter
 		return stream.ToArray();
 	}
 
-	private static void ClearChests(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearChests(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Main.chest.Length; i++)
 		{
@@ -792,14 +796,14 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(chest.x);
-			if (globalX >= chunkLeft && globalX <= chunkRight)
+			if (IsWithinChunkBounds(globalX, chest.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				Main.chest[i] = null;
 			}
 		}
 	}
 
-	private static void ClearSigns(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearSigns(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = 0; i < Main.sign.Length; i++)
 		{
@@ -810,14 +814,14 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(sign.x);
-			if (globalX >= chunkLeft && globalX <= chunkRight)
+			if (IsWithinChunkBounds(globalX, sign.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				Main.sign[i] = null;
 			}
 		}
 	}
 
-	private static void ClearTileEntities(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearTileEntities(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		lock (TileEntity.EntityCreationLock)
 		{
@@ -830,7 +834,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				long globalX = window.ToGlobalX(pair.Value.Position.X);
-				if (globalX >= chunkLeft && globalX <= chunkRight)
+				if (IsWithinChunkBounds(globalX, pair.Value.Position.Y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 				{
 					ids.Add(pair.Key);
 				}
@@ -847,7 +851,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void ClearPressurePlates(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearPressurePlates(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		lock (PressurePlateHelper.EntityCreationLock)
 		{
@@ -860,7 +864,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				long globalX = window.ToGlobalX(point.X);
-				if (globalX >= chunkLeft && globalX <= chunkRight)
+				if (IsWithinChunkBounds(globalX, point.Y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 				{
 					points.Add(point);
 				}
@@ -873,7 +877,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void ClearNpcs(ActiveWindow window, long chunkLeft, long chunkRight, IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
+	private static void ClearNpcs(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom, IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
 	{
 		for (int i = 0; i < Main.npc.Length; i++)
 		{
@@ -891,7 +895,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(tileX);
-			if (globalX >= chunkLeft && globalX <= chunkRight)
+			if (IsWithinChunkBounds(globalX, tileY, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				if (carriedNpcs?.Contains(CreateNpcKey(npc, globalX, tileY)) == true)
 				{
@@ -960,7 +964,7 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void ClearLiquids(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearLiquids(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
 		{
@@ -971,14 +975,14 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(liquid.x);
-			if (globalX >= chunkLeft && globalX <= chunkRight)
+			if (IsWithinChunkBounds(globalX, liquid.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				RemoveLiquidAt(i);
 			}
 		}
 	}
 
-	private static void ClearLiquidBuffers(ActiveWindow window, long chunkLeft, long chunkRight)
+	private static void ClearLiquidBuffers(ActiveWindow window, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
 	{
 		for (int i = LiquidBuffer.numLiquidBuffer - 1; i >= 0; i--)
 		{
@@ -989,7 +993,7 @@ internal static class VanillaPersistenceAdapter
 			}
 
 			long globalX = window.ToGlobalX(liquidBuffer.x);
-			if (globalX >= chunkLeft && globalX <= chunkRight)
+			if (IsWithinChunkBounds(globalX, liquidBuffer.y, chunkLeft, chunkRight, chunkTop, chunkBottom))
 			{
 				RemoveLiquidBufferAt(i);
 			}
@@ -1275,6 +1279,14 @@ internal static class VanillaPersistenceAdapter
 			liquidBuffer.y = storedLiquidBuffer.Y;
 			LiquidBuffer.numLiquidBuffer++;
 		}
+	}
+
+	private static bool IsWithinChunkBounds(long globalX, int y, long chunkLeft, long chunkRight, int chunkTop, int chunkBottom)
+	{
+		return globalX >= chunkLeft
+			&& globalX <= chunkRight
+			&& y >= chunkTop
+			&& y <= chunkBottom;
 	}
 
 	private static Item RestoreItem(StoredItem? storedItem)
