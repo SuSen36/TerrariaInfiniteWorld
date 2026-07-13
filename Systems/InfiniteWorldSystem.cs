@@ -20,6 +20,7 @@ using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using TerrariaInfiniteWorld.Core.Worldgen;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -31,7 +32,6 @@ namespace TerrariaInfiniteWorld.Systems;
 public sealed class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 3;
-	private const string SaveMagic = "TIW";
 	private const int SaveFormatVersion = 3;
 	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
@@ -47,7 +47,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private readonly DirtyChunkTracker _dirtyChunks = new();
 	private ActiveWindow? _window;
 	private IChunkStore? _store;
-	private IChunkGenerator? _generator;
+	private MacroWorldgenHost? _macroWorldgenHost;
+	private MacroWorldgenGenerator? _macroWorldgenGenerator;
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
 	private bool _boundaryCoverageCached;
 	private long _boundaryCoverageOriginX;
@@ -278,7 +279,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 	{
 		_window = null;
 		_store = null;
-		_generator = null;
+		_macroWorldgenHost = null;
+		_macroWorldgenGenerator = null;
 		ResetNpcSpawnLimitViews();
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
@@ -345,93 +347,43 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
-		RefreshWorldSizeId();
-		if (!IsInfiniteWorld)
+		bool isInfiniteWorld = InfiniteWorldCreationSystem.IsInfiniteWorld(Main.maxTilesX, Main.maxTilesY);
+		if (!isInfiniteWorld)
+		{
+			RefreshWorldSizeId();
+			isInfiniteWorld = IsInfiniteWorld;
+		}
+
+		if (!isInfiniteWorld)
 		{
 			return;
 		}
 
-		// Skip all vanilla terrain generation passes since the deterministic generator
-		// will produce terrain on demand. Keep only:
-		// - "Reset": sets up world metadata (seed, evil type, ore tiers, etc.)
-		// - "Spawn Point": sets Main.spawnTileX/Y based on existing terrain.
-		HashSet<string> keepPasses = new()
+		// Capture the complete vanilla order before replacing the adapted Terrain pass.
+		// Runtime generation has no WorldGen coordinate redirection: unadapted passes operate
+		// against the finite Main.tile macro window exactly as vanilla sees it.
+		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		_macroWorldgenHost = new MacroWorldgenHost(tasks.ToArray(), seed);
+		_macroWorldgenGenerator = new MacroWorldgenGenerator(_macroWorldgenHost);
+		int terrainIndex = tasks.FindIndex(task => task.Name == "Terrain");
+		if (terrainIndex >= 0)
 		{
-			"Reset",
-			"Spawn Point",
-		};
-
-		for (int i = tasks.Count - 1; i >= 0; i--)
-		{
-			if (!keepPasses.Contains(tasks[i].Name))
-			{
-				totalWeight -= tasks[i].Weight;
-				tasks.RemoveAt(i);
-			}
+			double terrainWeight = tasks[terrainIndex].Weight;
+			tasks[terrainIndex] = new PassLegacy(
+				"Terrain",
+				(GenerationProgress progress, GameConfiguration passConfig) => ApplyInitialTerrainAdapter(progress, passConfig),
+				terrainWeight);
 		}
 
-		// Insert the deterministic terrain fill pass immediately after Reset, so
-		// Reset clears/rebuilds worldgen state first and Spawn Point still sees an
-		// initialized initial window.
-		int resetPassIndex = tasks.FindIndex(task => task.Name == "Reset");
-		if (resetPassIndex < 0)
-		{
-			resetPassIndex = -1;
-		}
-
-		tasks.Insert(resetPassIndex + 1, new PassLegacy(
-			"InfiniteWorld Initial Terrain",
-			(GenerationProgress progress, GameConfiguration passConfig) =>
-			{
-				progress.Message = Lang.gen[0].Value;
-				FillInitialWindowTerrain(progress);
-			},
-			0.8));
+		InfiniteWorldCreationSystem.MarkWorldGenTasksModified(tasks);
 	}
 
-	private void FillInitialWindowTerrain(GenerationProgress progress)
+	private void ApplyInitialTerrainAdapter(GenerationProgress progress, GameConfiguration configuration)
 	{
-		// TerrainPass is removed from the task list, so Main.worldSurface and
-		// Main.rockLayer are still 0. Set them to reasonable defaults based on
-		// world size (matching the vanilla TerrainPass calculation).
-		if (Main.worldSurface <= 0)
+		ActiveWindow window = CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		if (_macroWorldgenHost?.TryApplyAdapter("Terrain", window, progress, configuration) != true)
 		{
-			Main.worldSurface = (int)(Main.maxTilesY * 0.3);
-		}
-
-		if (Main.rockLayer <= 0)
-		{
-			Main.rockLayer = (int)(Main.worldSurface + Main.maxTilesY * 0.2);
-		}
-
-		// Ensure the runtime is set up so we have a window and generator.
-		_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_store ??= new TwldChunkStore();
-		_generator ??= new ChunkGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer);
-
-		// Generate terrain for all chunks covering the initial window.
-		List<ChunkCoord> coords = EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height).ToList();
-		for (int i = 0; i < coords.Count; i++)
-		{
-			ChunkData chunk = _generator.Generate(coords[i], _geometry);
-			SaveChunk(chunk);
-			ApplyChunk(chunk);
-			progress.Set((double)i / coords.Count * 0.7);
-		}
-
-		// Frame tiles so the spawn point search can detect solid ground.
-		List<List<ChunkCoord>> frameRows = coords
-			.GroupBy(coord => coord.Y)
-			.OrderBy(group => group.Key)
-			.Select(group => group.ToList())
-			.ToList();
-		for (int i = 0; i < frameRows.Count; i++)
-		{
-			FrameChunkRange(frameRows[i]);
-			progress.Set(0.7 + (double)(i + 1) / frameRows.Count * 0.3);
+			throw new InvalidOperationException("Terrain adapter is unavailable during initial world generation.");
 		}
 	}
 
@@ -443,7 +395,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_initialized = false;
 			_window = null;
 			_store = null;
-			_generator = null;
+			_macroWorldgenHost = null;
+			_macroWorldgenGenerator = null;
 			_lastSyncedOriginX = 0L;
 			_hasWorldSpawn = false;
 			_worldSpawnGlobalX = 0L;
@@ -1916,36 +1869,91 @@ public sealed class InfiniteWorldSystem : ModSystem
 		long oldOriginX = _window.OriginX;
 		long newOriginX = GetRecenterTargetOriginX(direction);
 		(_, _, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
-		bool prepared = false;
+		if (generateMissing && !EnsureMacroChunksGenerated(enteringChunks))
+		{
+			return false;
+		}
+
 		foreach (ChunkCoord coord in enteringChunks)
 		{
-			if (IsChunkGenerated(coord))
+			if (!IsChunkGenerated(coord))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private bool EnsureMacroChunksGenerated(IReadOnlyCollection<ChunkCoord> requestedChunks)
+	{
+		if (requestedChunks.Count == 0)
+		{
+			return true;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient || _store == null || _macroWorldgenGenerator == null)
+		{
+			return false;
+		}
+
+		HashSet<long> requestedMacroXs = new();
+		HashSet<long> macroXsToGenerate = new();
+		List<ChunkCoord> missingChunks = new();
+		foreach (ChunkCoord requestedCoord in requestedChunks)
+		{
+			long macroX = MacroChunkGeometry.GetMacroX(requestedCoord);
+			if (!requestedMacroXs.Add(macroX))
 			{
 				continue;
 			}
 
-			if (!generateMissing || _generator == null)
+			bool macroHasMissingChunks = false;
+			foreach (ChunkCoord coord in MacroChunkGeometry.EnumerateChunks(macroX, _geometry, Main.maxTilesY))
 			{
-				return false;
+				if (!IsChunkGenerated(coord))
+				{
+					macroHasMissingChunks = true;
+					missingChunks.Add(coord);
+				}
 			}
 
-			if (!prepared && _generator is IChunkGeneratorPreloader preloader)
+			if (macroHasMissingChunks)
 			{
-				// Overlap chunks stay in the active window and are captured during the move.
-				// Only the entering strip must already exist before recentering.
-				preloader.Prepare(enteringChunks, _geometry);
-				prepared = true;
+				macroXsToGenerate.Add(macroX);
 			}
-
-			ChunkData chunk = _generator.Generate(coord, _geometry);
-			if (!chunk.Generated)
-			{
-				return false;
-			}
-
-			SaveChunk(chunk);
 		}
-		return true;
+
+		if (macroXsToGenerate.Count == 0)
+		{
+			return true;
+		}
+
+		FlushActiveWindow();
+		try
+		{
+			foreach (long macroX in macroXsToGenerate)
+			{
+				_macroWorldgenGenerator.GenerateMacro(macroX, _geometry);
+			}
+
+			foreach (ChunkCoord coord in missingChunks)
+			{
+				ChunkData chunk = _macroWorldgenGenerator.Generate(coord, _geometry);
+				if (!chunk.Generated)
+				{
+					return false;
+				}
+
+				SaveChunk(chunk);
+			}
+
+			return true;
+		}
+		finally
+		{
+			RestoreActiveWindow();
+		}
 	}
 
 	internal bool IsChunkGenerated(ChunkCoord coord)
@@ -2127,17 +2135,19 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void EnsureRuntime()
 	{
-			_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
+		_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
 
 		_store ??= new TwldChunkStore();
-		_generator ??= new ChunkGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer);
+		if (_macroWorldgenHost == null)
+		{
+			int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+			_macroWorldgenHost = new MacroWorldgenHost(WorldGen.VanillaGenPasses.Values.ToArray(), seed);
+			_macroWorldgenGenerator = new MacroWorldgenGenerator(_macroWorldgenHost);
+		}
 	}
 
 	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
@@ -2368,7 +2378,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return true;
 		}
 
-		long oldOriginX = _window.OriginX;
 		long desiredOriginX = globalTileX - _window.Width / 2L;
 		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
 		MoveWindowChunkAligned(newOriginX, syncWindowState: false);
@@ -2452,27 +2461,23 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		if (missingEnteringChunks.Count > 0)
+		bool generatedEnteringChunks = missingEnteringChunks.Count > 0;
+		if (generatedEnteringChunks)
 		{
-			if (_generator == null)
+			if (!EnsureMacroChunksGenerated(missingEnteringChunks))
 			{
 				return 0;
 			}
 
-			if (_generator is IChunkGeneratorPreloader preloader)
-			{
-				preloader.Prepare(missingEnteringChunks, _geometry);
-			}
-
 			foreach (ChunkCoord coord in missingEnteringChunks)
 			{
-				ChunkData chunk = _generator.Generate(coord, _geometry);
-				if (!chunk.Generated)
+				ChunkData? chunk = LoadStoredChunk(coord);
+				if (chunk == null)
 				{
 					return 0;
 				}
 
-				enteringChunkData[coord] = (chunk, LoadedFromStore: false);
+				enteringChunkData[coord] = (chunk, LoadedFromStore: true);
 			}
 		}
 
@@ -2488,7 +2493,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		ShiftLocalTiles(localShiftX);
 
-		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs);
+		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs, generatedEnteringChunks);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
@@ -2554,11 +2559,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
-		if (_generator is IChunkGeneratorPreloader preloader)
-		{
-			preloader.Prepare(activeChunks, _geometry);
-		}
-
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			bool isDirty = _dirtyChunks.IsDirty(coord);
@@ -2576,18 +2576,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
-		int loadedChunkCount = 0;
-		int generatedChunkCount = 0;
-
-		if (_window == null || _store == null || _generator == null)
+		if (_window == null || _store == null || _macroWorldgenGenerator == null)
 		{
 			return;
 		}
 
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
-		if (_generator is IChunkGeneratorPreloader preloader)
+		List<ChunkCoord> missingActiveChunks = activeChunks.Where(coord => !IsChunkGenerated(coord)).ToList();
+		bool generatedActiveChunks = missingActiveChunks.Count > 0;
+		if (generatedActiveChunks && !EnsureMacroChunksGenerated(missingActiveChunks))
 		{
-			preloader.Prepare(activeChunks, _geometry);
+			return;
 		}
 
 		HashSet<ChunkCoord> chunksToCapture = new();
@@ -2595,21 +2594,16 @@ public sealed class InfiniteWorldSystem : ModSystem
 		foreach (ChunkCoord coord in activeChunks)
 		{
 			ChunkData? storedChunk = LoadStoredChunk(coord);
-			bool loadedFromStore = storedChunk != null;
-			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
-			ApplyChunk(chunk, carriedNpcs);
-			if (loadedFromStore)
+			if (storedChunk == null)
 			{
-				loadedChunkCount++;
-			}
-			else
-			{
-				generatedChunkCount++;
+				return;
 			}
 
+			ChunkData chunk = storedChunk;
+			ApplyChunk(chunk, carriedNpcs);
 			if (chunk.Dirty)
 			{
-				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
+				if (_dirtyChunks.IsDirty(coord))
 				{
 					chunksToCapture.Add(coord);
 				}
@@ -2629,7 +2623,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			// Mirror the vanilla section pipeline: after tiles are loaded into the local map,
 			// mark the local sections as loaded and frame them as sections rather than ad hoc chunks.
 			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
-			bool skippedFullSectionFrame = generatedChunkCount == 0;
+			bool skippedFullSectionFrame = !generatedActiveChunks;
 			if (!skippedFullSectionFrame)
 			{
 				WorldGen.SectionTileFrame(0, 0, Netplay.GetSectionX(Main.maxTilesX - 1), Netplay.GetSectionY(Main.maxTilesY - 1));
@@ -2696,25 +2690,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 		IReadOnlyDictionary<ChunkCoord, ChunkData> overlapChunkData,
 		IReadOnlyCollection<ChunkCoord> enteringChunks,
 		IReadOnlyDictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData,
-		IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
+		IReadOnlySet<NpcPersistenceKey>? carriedNpcs,
+		bool generatedEnteringChunks)
 	{
 		if (_window == null)
 		{
 			return;
 		}
 
-		bool generatedAnyEnteringChunk = false;
+		bool generatedAnyEnteringChunk = generatedEnteringChunks;
 		HashSet<ChunkCoord> chunksToCapture = new();
 		Dictionary<ChunkCoord, ChunkData> chunksToSave = new();
 		foreach (ChunkCoord coord in enteringChunks)
 		{
 			(ChunkData chunk, bool loadedFromStore) = enteringChunkData[coord];
 			ApplyChunk(chunk, carriedNpcs);
-			if (!loadedFromStore)
-			{
-				generatedAnyEnteringChunk = true;
-			}
-
 			if (chunk.Dirty)
 			{
 				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))

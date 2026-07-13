@@ -14,6 +14,7 @@ using Terraria.Localization;
 using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.UI;
+using Terraria.WorldBuilding;
 
 namespace TerrariaInfiniteWorld.Systems;
 
@@ -23,6 +24,9 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	private const int InfiniteWorldSizeY = WorldGen.WorldSizeMediumY;
 
 	private static readonly ConstructorInfo? TilemapConstructor = typeof(Tilemap).GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(ushort), typeof(ushort) });
+	private static readonly FieldInfo? WorldGeneratorPassesField = typeof(WorldGenerator).GetField("_passes", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly FieldInfo? WorldGeneratorTotalWeightField = typeof(WorldGenerator).GetField("_totalLoadWeight", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly HashSet<List<GenPass>> ModifiedWorldGenTaskLists = new();
 
 	private static GroupOptionButton<InfiniteWorldSizeId>[] _sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
 	private static InfiniteWorldSizeId _sizeChoice = InfiniteWorldSizeId.Infinite;
@@ -143,6 +147,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		On_WorldFileData.SetWorldSize += OnSetWorldSize;
 		On_WorldFileData.GetFullSeedText += OnGetFullSeedText;
 		On_WorldGen.GetWorldSize += OnGetWorldSize;
+		On_WorldGenerator.GenerateWorld += OnWorldGeneratorGenerateWorld;
 		IL_UIWorldCreation.FinishCreatingWorld += ILFinishCreatingWorld;
 	}
 
@@ -160,6 +165,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			On_WorldFileData.SetWorldSize -= OnSetWorldSize;
 			On_WorldFileData.GetFullSeedText -= OnGetFullSeedText;
 			On_WorldGen.GetWorldSize -= OnGetWorldSize;
+			On_WorldGenerator.GenerateWorld -= OnWorldGeneratorGenerateWorld;
 			IL_UIWorldCreation.FinishCreatingWorld -= ILFinishCreatingWorld;
 			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
 		}
@@ -183,6 +189,12 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_evilButtonsAccumulatedHeight = 0f;
 		_evilButtonsUsableWidthPercent = 0f;
 		_evilButtons = Array.Empty<GroupOptionButton<int>>();
+		ModifiedWorldGenTaskLists.Clear();
+	}
+
+	internal static void MarkWorldGenTasksModified(List<GenPass> tasks)
+	{
+		ModifiedWorldGenTaskLists.Add(tasks);
 	}
 
 	private static bool TrySetWorldLimit(int worldWidth, int worldHeight)
@@ -427,6 +439,22 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		return orig();
 	}
 
+	private static void OnWorldGeneratorGenerateWorld(On_WorldGenerator.orig_GenerateWorld orig, WorldGenerator self, GenerationProgress? progress)
+	{
+		if (IsInfiniteWorld(Main.ActiveWorldFileData)
+			&& WorldGeneratorPassesField?.GetValue(self) is List<GenPass> tasks
+			&& WorldGeneratorTotalWeightField != null
+			&& !ModifiedWorldGenTaskLists.Contains(tasks))
+		{
+			double totalWeight = (double)WorldGeneratorTotalWeightField.GetValue(self)!;
+			SystemLoader.ModifyWorldGenTasks(tasks, ref totalWeight);
+			WorldGeneratorTotalWeightField.SetValue(self, totalWeight);
+			ModifiedWorldGenTaskLists.Add(tasks);
+		}
+
+		orig(self, progress);
+	}
+
 	private static string OnGetFullSeedText(On_WorldFileData.orig_GetFullSeedText orig, WorldFileData self, bool allowCropping)
 	{
 		if (!IsInfiniteWorld(self))
@@ -464,11 +492,17 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 				return;
 			}
 
+			#region debug-point A:world-size-before-after
+			mod.Logger.Info($"[DEBUG] worldgen-reset-index before resize max={Main.maxTilesX}x{Main.maxTilesY} tile={Main.tile.Width}x{Main.tile.Height}");
+			#endregion
 			_creatingInfiniteWorld = true;
 			Main.maxTilesX = InfiniteWorldSizeX;
 			Main.maxTilesY = InfiniteWorldSizeY;
 			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
 			WorldGen.setWorldSize();
+			#region debug-point A:world-size-after
+			mod.Logger.Info($"[DEBUG] worldgen-reset-index after resize max={Main.maxTilesX}x{Main.maxTilesY} tile={Main.tile.Width}x{Main.tile.Height}");
+			#endregion
 		});
 	}
 
