@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -1930,14 +1929,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return true;
 		}
 
-		#region debug-point B:runtime-generation-phases
-		Stopwatch flushStopwatch = Stopwatch.StartNew();
-		#endregion
 		FlushActiveWindow();
-		#region debug-point B:runtime-generation-phases
-		flushStopwatch.Stop();
-		Stopwatch generationStopwatch = Stopwatch.StartNew();
-		#endregion
 		try
 		{
 			foreach (long macroX in macroXsToGenerate)
@@ -1945,10 +1937,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 				_macroWorldgenGenerator.GenerateMacro(macroX, _geometry);
 			}
 
-			#region debug-point B:runtime-generation-phases
-			generationStopwatch.Stop();
-			Stopwatch saveStopwatch = Stopwatch.StartNew();
-			#endregion
 			foreach (ChunkCoord coord in missingChunks)
 			{
 				ChunkData chunk = _macroWorldgenGenerator.Generate(coord, _geometry);
@@ -1959,23 +1947,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 				SaveChunk(chunk);
 			}
-			#region debug-point B:runtime-generation-phases
-			saveStopwatch.Stop();
-			Mod.Logger.Info($"[DEBUG] runtime-generation-stall macros={macroXsToGenerate.Count} chunks={missingChunks.Count} flushMs={flushStopwatch.ElapsedMilliseconds} generateMs={generationStopwatch.ElapsedMilliseconds} saveMs={saveStopwatch.ElapsedMilliseconds}");
-			#endregion
 
 			return true;
 		}
 		finally
 		{
-			#region debug-point C:runtime-generation-restore
-			Stopwatch restoreStopwatch = Stopwatch.StartNew();
-			#endregion
 			RestoreActiveWindow();
-			#region debug-point C:runtime-generation-restore
-			restoreStopwatch.Stop();
-			Mod.Logger.Info($"[DEBUG] runtime-generation-stall restoreMs={restoreStopwatch.ElapsedMilliseconds}");
-			#endregion
 		}
 	}
 

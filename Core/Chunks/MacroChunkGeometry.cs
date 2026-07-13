@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Terraria;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
@@ -8,10 +9,10 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// </summary>
 public static class MacroChunkGeometry
 {
-	public const int TilesWidth = 8400;
-	public const int TilesHeight = 1800;
-	public const int ChunksWide = 42;
-	public const int ChunksHigh = 12;
+	public const int TilesWidth = WorldGen.WorldSizeLargeX;
+	public const int TilesHeight = WorldGen.WorldSizeMediumY;
+	public const int ChunksWide = TilesWidth / ChunkGeometry.DefaultWidth;
+	public const int ChunksHigh = TilesHeight / ChunkGeometry.DefaultHeight;
 
 	public static long GetMacroX(ChunkCoord coord)
 	{

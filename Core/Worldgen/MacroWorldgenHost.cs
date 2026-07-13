@@ -133,9 +133,6 @@ public sealed class MacroWorldgenHost
 			WorldGen._genRand = new UnifiedRandom(_seed);
 			Main.rand = new UnifiedRandom(_seed);
 			GameConfiguration configuration = _configuration.GetPassConfiguration(pass.Name);
-			#region debug-point D:runtime-pass-name
-			ModContent.GetInstance<TerrariaInfiniteWorld>().Logger.Info($"[DEBUG] runtime-generation-stall pass={pass.Name}");
-			#endregion
 			if (_adapters.TryGetValue(pass.Name, out IWorldgenPassAdapter? adapter))
 			{
 				adapter.Apply(window, progress, configuration);

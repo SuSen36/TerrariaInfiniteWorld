@@ -492,17 +492,11 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 				return;
 			}
 
-			#region debug-point A:world-size-before-after
-			mod.Logger.Info($"[DEBUG] worldgen-reset-index before resize max={Main.maxTilesX}x{Main.maxTilesY} tile={Main.tile.Width}x{Main.tile.Height}");
-			#endregion
 			_creatingInfiniteWorld = true;
 			Main.maxTilesX = InfiniteWorldSizeX;
 			Main.maxTilesY = InfiniteWorldSizeY;
 			TrySetWorldLimit(Main.maxTilesX, Main.maxTilesY);
 			WorldGen.setWorldSize();
-			#region debug-point A:world-size-after
-			mod.Logger.Info($"[DEBUG] worldgen-reset-index after resize max={Main.maxTilesX}x{Main.maxTilesY} tile={Main.tile.Width}x{Main.tile.Height}");
-			#endregion
 		});
 	}
 
