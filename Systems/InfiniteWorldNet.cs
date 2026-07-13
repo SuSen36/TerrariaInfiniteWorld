@@ -14,7 +14,9 @@ internal enum InfiniteWorldPacketType : byte
 	WindowState,
 	PlayerGlobalPosition,
 	PlayerRestorePosition,
-	TownNpcHomeTruth
+	TownNpcHomeTruth,
+	GlobalPingRequest,
+	GlobalPingBroadcast
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -100,6 +102,24 @@ internal static class InfiniteWorldNet
 		packet.Send(toClient, ignoreClient);
 	}
 
+	public static void SendGlobalPingRequest(double globalTileX, float tileY)
+	{
+		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		packet.Write((byte)InfiniteWorldPacketType.GlobalPingRequest);
+		packet.Write(globalTileX);
+		packet.Write(tileY);
+		packet.Send();
+	}
+
+	private static void SendGlobalPingBroadcast(double globalTileX, float tileY, int ignoreClient)
+	{
+		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		packet.Write((byte)InfiniteWorldPacketType.GlobalPingBroadcast);
+		packet.Write(globalTileX);
+		packet.Write(tileY);
+		packet.Send(ignoreClient: ignoreClient);
+	}
+
 	public static bool NeedsPlayerPositionSync(InfiniteWorldPlayerSyncState current, InfiniteWorldPlayerSyncState previous, double pixelTolerance)
 	{
 		if (current.HasPosition != previous.HasPosition)
@@ -132,6 +152,12 @@ internal static class InfiniteWorldNet
 				break;
 			case InfiniteWorldPacketType.TownNpcHomeTruth:
 				ReceiveTownNpcHomeTruth(reader);
+				break;
+			case InfiniteWorldPacketType.GlobalPingRequest:
+				ReceiveGlobalPingRequest(reader, whoAmI);
+				break;
+			case InfiniteWorldPacketType.GlobalPingBroadcast:
+				ReceiveGlobalPingBroadcast(reader);
 				break;
 		}
 	}
@@ -193,6 +219,26 @@ internal static class InfiniteWorldNet
 		}
 
 		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
+	}
+
+	private static void ReceiveGlobalPingRequest(BinaryReader reader, int whoAmI)
+	{
+		double globalTileX = reader.ReadDouble();
+		float tileY = reader.ReadSingle();
+		if (Main.netMode == NetmodeID.Server)
+		{
+			SendGlobalPingBroadcast(globalTileX, tileY, whoAmI);
+		}
+	}
+
+	private static void ReceiveGlobalPingBroadcast(BinaryReader reader)
+	{
+		double globalTileX = reader.ReadDouble();
+		float tileY = reader.ReadSingle();
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			ModContent.GetInstance<InfiniteWorldPingSystem>().ReceiveGlobalPing(globalTileX, tileY);
+		}
 	}
 
 	private static void ReceiveTownNpcHomeTruth(BinaryReader reader)

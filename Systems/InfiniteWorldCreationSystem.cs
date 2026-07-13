@@ -599,11 +599,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return;
 		}
 
-		if (staticSources.Remove(mod.RootContentSource))
-		{
-			Main.AssetSourceController.Refresh();
-		}
-
+		staticSources.Remove(mod.RootContentSource);
 		_registeredInfiniteIconSource = false;
 	}
 
