@@ -440,7 +440,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		string seedText = self.SeedText;
 		if (allowCropping)
 		{
-			seedText = Terraria.GameContent.FontAssets.MouseText.Value.CreateCroppedText(seedText, 340f);
+			seedText = FontAssets.MouseText.Value.CreateCroppedText(seedText, 340f);
 		}
 
 		return $"{sizeValue}.{difficultyValue}.{evilValue}.{seedText}";

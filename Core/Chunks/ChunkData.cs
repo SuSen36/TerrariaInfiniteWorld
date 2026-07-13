@@ -79,9 +79,6 @@ public sealed class ChunkData
     /// <summary>该 chunk 范围内保存的 NPC（城镇 NPC 等）。</summary>
     public List<StoredNpc> Npcs { get; } = new();
 
-    /// <summary>该 chunk 范围内已探索的地图图格。</summary>
-    public List<StoredMapTile> MapTiles { get; } = new();
-
     /// <summary>该 chunk 范围内模组图格/墙的身份数据。</summary>
     public List<StoredModTileData> ModTiles { get; } = new();
 
@@ -118,7 +115,6 @@ public sealed class ChunkData
         clone.TileEntities.AddRange(TileEntities);
         clone.PressurePlates.AddRange(PressurePlates);
         clone.Npcs.AddRange(Npcs);
-        clone.MapTiles.AddRange(MapTiles);
         clone.ModTiles.AddRange(ModTiles);
         clone.ModContainers.AddRange(ModContainers);
         clone.Liquids.AddRange(Liquids);

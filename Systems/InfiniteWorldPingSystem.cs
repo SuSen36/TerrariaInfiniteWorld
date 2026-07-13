@@ -108,7 +108,7 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 			}
 
 			frame.CurrentRow = (byte)((int)(elapsedSeconds * PingFrameRate) % frame.RowCount);
-			// 原版 MapOverlayDrawContext 仍使用当前窗口 local tile X，故仅在绘制边界投影。
+			// 原版 MapOverlayDrawContext 仍使用当前窗口 local tile X，故仅在绘制边界投影
 			context.Draw(TextureAssets.MapPing.Value, new Vector2((float)(ping.GlobalTileX - originX), ping.TileY), frame, Alignment.Center);
 		}
 	}

@@ -2012,6 +2012,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 			&& _initialized
 			&& _window != null
 			&& previousOriginX != alignedOriginX;
+		bool shouldRefreshClientMap = UsesRemoteWindowState
+			&& (wasInitialized != state.Initialized || previousOriginX != alignedOriginX || previousWidth != state.Width || previousHeight != state.Height);
+		if (UsesRemoteWindowState && wasInitialized && _window != null && shouldRefreshClientMap)
+		{
+			ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
+		}
 
 		_initialized = state.Initialized;
 		_window = CreateActiveWindow(alignedOriginX, state.Width, state.Height);
@@ -2035,8 +2041,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 				ShiftEntities((previousOriginX - alignedOriginX) * 16f);
 			}
 
-			if (wasInitialized != state.Initialized || previousOriginX != alignedOriginX || previousWidth != state.Width || previousHeight != state.Height)
+			if (shouldRefreshClientMap)
 			{
+				if (_initialized)
+				{
+					ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window);
+				}
+
 				RequestMapRedraw();
 			}
 
@@ -2465,6 +2476,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 		}
 
+		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
 		FlushWindowChunks(leavingChunks, oldOriginX);
 
 		Dictionary<ChunkCoord, ChunkData> overlapChunkData = CaptureOrLoadOverlapChunks(overlapChunks, oldOriginX);
@@ -2477,6 +2489,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		ShiftLocalTiles(localShiftX);
 
 		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs);
+		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
@@ -2538,6 +2551,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)

@@ -7,7 +7,6 @@ using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Tile_Entities;
 using Terraria.ID;
-using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Default;
 using Terraria.ModLoader.IO;
@@ -41,7 +40,6 @@ internal static class VanillaPersistenceAdapter
 		chunk.TileEntities.Clear();
 		chunk.PressurePlates.Clear();
 		chunk.Npcs.Clear();
-		chunk.MapTiles.Clear();
 		chunk.ModTiles.Clear();
 		chunk.ModContainers.Clear();
 		chunk.Liquids.Clear();
@@ -56,7 +54,6 @@ internal static class VanillaPersistenceAdapter
 		CaptureTileEntities(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		CapturePressurePlates(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		CaptureNpcs(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
-		CaptureMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureModTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		CaptureModContainers(chunk, geometry, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		CaptureLiquids(chunk, window, chunkLeft, chunkRight, chunkTop, chunkBottom);
@@ -81,7 +78,6 @@ internal static class VanillaPersistenceAdapter
 		ClearTileEntities(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		ClearPressurePlates(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		ClearNpcs(window, chunkLeft, chunkRight, chunkTop, chunkBottom, carriedNpcs);
-		ClearMapTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		ClearModTiles(chunk, geometry, window, chunkLeft, chunkRight);
 		ClearLiquids(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
 		ClearLiquidBuffers(window, chunkLeft, chunkRight, chunkTop, chunkBottom);
@@ -94,7 +90,6 @@ internal static class VanillaPersistenceAdapter
 		RestoreTileEntities(chunk, window);
 		RestorePressurePlates(chunk, window);
 		RestoreNpcs(chunk, window, carriedNpcs);
-		RestoreMapTiles(chunk, window);
 		RestoreModTiles(chunk, window);
 		RestoreModContainers(chunk, window);
 		RestoreLiquids(chunk, window);
@@ -280,58 +275,6 @@ internal static class VanillaPersistenceAdapter
 				Tag = SaveNpc(npc, globalX)
 			});
 		}
-	}
-
-	private static void CaptureMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
-	{
-		if (Main.Map == null ||
-			!TryGetChunkLocalMapBounds(chunk, geometry, window, chunkLeft, chunkRight, out int left, out int right, out int top, out int bottom))
-		{
-			return;
-		}
-
-		for (int x = left; x <= right; x++)
-		{
-			long globalX = window.ToGlobalX(x);
-			for (int localY = top; localY <= bottom; localY++)
-			{
-				MapTile mapTile = Main.Map[x, localY];
-				if (mapTile.Light == 0)
-				{
-					continue;
-				}
-
-				chunk.MapTiles.Add(new StoredMapTile
-				{
-					GlobalX = globalX,
-					Y = localY,
-					Type = mapTile.Type,
-					Light = mapTile.Light,
-					Color = mapTile.Color,
-					Tag = SaveMapTile(mapTile)
-				});
-			}
-		}
-	}
-
-	private static bool TryGetChunkLocalMapBounds(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight, out int left, out int right, out int top, out int bottom)
-	{
-		long clippedLeft = Math.Max(chunkLeft, window.OriginX);
-		long clippedRight = Math.Min(chunkRight, window.RightExclusive - 1L);
-		int chunkTop = geometry.GetChunkStartY(chunk.Coord);
-		int chunkBottom = chunkTop + geometry.Height - 1;
-
-		left = right = top = bottom = 0;
-		if (clippedLeft > clippedRight || chunkTop >= window.Height || chunkBottom < 0)
-		{
-			return false;
-		}
-
-		left = window.ToLocalX(clippedLeft);
-		right = window.ToLocalX(clippedRight);
-		top = Math.Max(chunkTop, 0);
-		bottom = Math.Min(chunkBottom, window.Height - 1);
-		return true;
 	}
 
 	private static void CaptureModTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
@@ -683,11 +626,6 @@ internal static class VanillaPersistenceAdapter
 		return globalData;
 	}
 
-	private static TagCompound SaveMapTile(MapTile mapTile)
-	{
-		return new TagCompound();
-	}
-
 	private static TagCompound SaveModTile(Tile tile, long globalX, int y)
 	{
 		TagCompound tag = SaveCurrentModTile(tile);
@@ -903,25 +841,6 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				npc.active = false;
-			}
-		}
-	}
-
-	private static void ClearMapTiles(ChunkData chunk, ChunkGeometry geometry, ActiveWindow window, long chunkLeft, long chunkRight)
-	{
-		if (Main.Map == null ||
-			!TryGetChunkLocalMapBounds(chunk, geometry, window, chunkLeft, chunkRight, out int left, out int right, out int top, out int bottom))
-		{
-			return;
-		}
-
-		for (int x = left; x <= right; x++)
-		{
-			for (int y = top; y <= bottom; y++)
-			{
-				MapTile mapTile = Main.Map[x, y];
-				mapTile.Clear();
-				Main.Map.SetTile(x, y, ref mapTile);
 			}
 		}
 	}
@@ -1149,28 +1068,6 @@ internal static class VanillaPersistenceAdapter
 
 			LoadNpcGlobals(npc, tag.GetList<TagCompound>("globalData"));
 			InfiniteWorldSystem.AssignNpcCurrentView(npc);
-		}
-	}
-
-	private static void RestoreMapTiles(ChunkData chunk, ActiveWindow window)
-	{
-		if (Main.Map == null)
-		{
-			return;
-		}
-
-		foreach (StoredMapTile storedMapTile in chunk.MapTiles)
-		{
-			int localX = window.ToLocalX(storedMapTile.GlobalX);
-			if (!window.ContainsLocal(localX, storedMapTile.Y))
-			{
-				continue;
-			}
-
-			MapTile mapTile = storedMapTile.Tag.Count == 0
-				? MapTile.Create(storedMapTile.Type, storedMapTile.Light, storedMapTile.Color)
-				: RestoreMapTile(storedMapTile.Tag);
-			Main.Map.SetTile(localX, storedMapTile.Y, ref mapTile);
 		}
 	}
 
@@ -1423,11 +1320,6 @@ internal static class VanillaPersistenceAdapter
 			}
 
 		}
-	}
-
-	private static MapTile RestoreMapTile(TagCompound tag)
-	{
-		return MapTile.Create((ushort)tag.GetInt("type"), tag.GetByte("light"), tag.GetByte("color"));
 	}
 
 	private static void RestoreModTile(Tile tile, TagCompound tag, long globalX, int y)

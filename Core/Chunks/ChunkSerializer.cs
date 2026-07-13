@@ -78,29 +78,6 @@ public static class ChunkSerializer
             npcs.Add(npc.Tag);
         }
 
-        byte[] mapTileData;
-        if (chunk.MapTiles.Count == 0)
-        {
-            mapTileData = [];
-        }
-        else
-        {
-            using MemoryStream stream = new();
-            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            writer.Write(chunk.MapTiles.Count);
-            foreach (StoredMapTile mapTile in chunk.MapTiles)
-            {
-                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, mapTile.GlobalX, mapTile.Y);
-                writer.Write(mapTile.Type);
-                writer.Write(mapTile.Light);
-                writer.Write(mapTile.Color);
-            }
-
-            mapTileData = stream.ToArray();
-        }
-
         byte[] modTileData;
         if (chunk.ModTiles.Count == 0)
         {
@@ -252,11 +229,6 @@ public static class ChunkSerializer
             chunkTag["npcs"] = npcs;
         }
 
-        if (mapTileData.Length != 0)
-        {
-            chunkTag["mapTileData"] = mapTileData;
-        }
-
         if (modTileData.Length != 0)
         {
             chunkTag["modTileData"] = modTileData;
@@ -374,28 +346,6 @@ public static class ChunkSerializer
             {
                 Tag = npcTag
             });
-        }
-
-        if (tag.ContainsKey("mapTileData"))
-        {
-            using MemoryStream stream = new(tag.GetByteArray("mapTileData"), writable: false);
-            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            int count = reader.ReadInt32();
-            for (int i = 0; i < count; i++)
-            {
-                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
-                chunk.MapTiles.Add(new StoredMapTile
-                {
-                    GlobalX = globalX,
-                    Y = y,
-                    Type = reader.ReadUInt16(),
-                    Light = reader.ReadByte(),
-                    Color = reader.ReadByte(),
-                    Tag = new TagCompound()
-                });
-            }
         }
 
         if (tag.ContainsKey("modTileData"))

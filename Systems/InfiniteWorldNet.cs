@@ -2,7 +2,6 @@ using Microsoft.Xna.Framework;
 using System;
 using System.IO;
 using Terraria;
-using Terraria.GameContent;
 using Terraria.ID;
 using Terraria.ModLoader;
 
@@ -40,7 +39,7 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.WindowState);
 		packet.Write(state.Initialized);
 		packet.Write(state.OriginX);
@@ -58,7 +57,7 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.PlayerGlobalPosition);
 		packet.Write((byte)playerId);
 		packet.Write(state.HasPosition);
@@ -78,7 +77,7 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.PlayerRestorePosition);
 		packet.Write((byte)playerId);
 		packet.Write(state.GlobalPixelX);
@@ -93,7 +92,7 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.TownNpcHomeTruth);
 		packet.Write((short)npcId);
 		packet.Write(homeless);
@@ -104,7 +103,7 @@ internal static class InfiniteWorldNet
 
 	public static void SendGlobalPingRequest(double globalTileX, float tileY)
 	{
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.GlobalPingRequest);
 		packet.Write(globalTileX);
 		packet.Write(tileY);
@@ -113,7 +112,7 @@ internal static class InfiniteWorldNet
 
 	private static void SendGlobalPingBroadcast(double globalTileX, float tileY, int ignoreClient)
 	{
-		ModPacket packet = ModContent.GetInstance<global::TerrariaInfiniteWorld.TerrariaInfiniteWorld>().GetPacket();
+		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.GlobalPingBroadcast);
 		packet.Write(globalTileX);
 		packet.Write(tileY);
@@ -277,7 +276,7 @@ internal static class InfiniteWorldNet
 			return;
 		}
 
-		float localPixelX = (float)(state.GlobalPixelX - (double)originX * 16d);
+		float localPixelX = (float)(state.GlobalPixelX - originX * 16d);
 		if (localPixelX < 0f || localPixelX > windowWidth * 16f - player.width)
 		{
 			return;
