@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Terraria;
+using Terraria.ModLoader;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Systems;
@@ -42,12 +44,24 @@ public sealed class MacroWorldgenGenerator : IChunkGenerator
 
 		long originX = macroX * MacroChunkGeometry.TilesWidth;
 		ActiveWindow macroWindow = new(originX, MacroChunkGeometry.TilesWidth, MacroChunkGeometry.TilesHeight, geometry.Width);
+		#region debug-point A:macro-generation-duration
+		Stopwatch hostStopwatch = Stopwatch.StartNew();
+		#endregion
 		_host.Generate(macroWindow);
+		#region debug-point A:macro-generation-duration
+		hostStopwatch.Stop();
+		Stopwatch captureStopwatch = Stopwatch.StartNew();
+		#endregion
 
 		foreach (ChunkCoord coord in MacroChunkGeometry.EnumerateChunks(macroX, geometry, MacroChunkGeometry.TilesHeight))
 		{
 			_generatedChunks[coord] = CaptureChunk(coord, geometry, originX);
 		}
+
+		#region debug-point A:macro-generation-duration
+		captureStopwatch.Stop();
+		ModContent.GetInstance<TerrariaInfiniteWorld>().Logger.Info($"[DEBUG] runtime-generation-stall macro={macroX} passesMs={hostStopwatch.ElapsedMilliseconds} captureMs={captureStopwatch.ElapsedMilliseconds}");
+		#endregion
 	}
 
 	private bool ContainsMacro(long macroX, ChunkGeometry geometry)
