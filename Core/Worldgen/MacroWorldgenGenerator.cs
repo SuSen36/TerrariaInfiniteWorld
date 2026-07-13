@@ -80,6 +80,8 @@ public sealed class MacroWorldgenGenerator : IChunkGenerator
 			}
 		}
 
+		ActiveWindow macroWindow = new(macroOriginX, MacroChunkGeometry.TilesWidth, MacroChunkGeometry.TilesHeight, geometry.Width);
+		VanillaPersistenceAdapter.Capture(chunk, geometry, macroWindow);
 		chunk.Dirty = true;
 		return chunk;
 	}

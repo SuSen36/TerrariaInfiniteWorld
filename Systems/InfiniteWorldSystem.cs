@@ -63,7 +63,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private int _windowSyncTimer;
 	private long _lastSyncedOriginX;
 	private bool _pendingLoadedWorldChunking;
-	private InfiniteWorldSizeId _worldSizeId = InfiniteWorldSizeId.Large;
+	private bool _clientIsInfiniteWorld;
 	private bool _hasWorldSpawn;
 	private long _worldSpawnGlobalX;
 	private int _worldSpawnTileY;
@@ -114,23 +114,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_boundaries = new DynamicWorldBoundaryController(_config);
 	}
 
-	internal bool IsInfiniteWorld => _worldSizeId == InfiniteWorldSizeId.Infinite;
-
-	private void RefreshWorldSizeId()
-	{
-		_worldSizeId = InfiniteWorldCreationSystem.ResolveWorldSizeId(Main.ActiveWorldFileData);
-	}
-
-	private void RefreshWorldSizeId(int worldWidth, int worldHeight)
-	{
-		if (InfiniteWorldCreationSystem.TryGetWorldSizeId(worldWidth, worldHeight, out InfiniteWorldSizeId sizeId))
-		{
-			_worldSizeId = sizeId;
-			return;
-		}
-
-		RefreshWorldSizeId();
-	}
+	internal bool IsInfiniteWorld => UsesRemoteWindowState
+		? _clientIsInfiniteWorld
+		: InfiniteWorldCreationSystem.IsInfiniteWorld(Main.ActiveWorldFileData);
 
 	public override void Load()
 	{
@@ -294,7 +280,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_windowSyncTimer = 0;
 		_lastSyncedOriginX = 0L;
 		_pendingLoadedWorldChunking = false;
-		_worldSizeId = InfiniteWorldSizeId.Large;
+		_clientIsInfiniteWorld = false;
 		_hasWorldSpawn = false;
 		_worldSpawnGlobalX = 0L;
 		_worldSpawnTileY = 0;
@@ -303,7 +289,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void OnWorldLoad()
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld)
 		{
 			return;
@@ -327,7 +312,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void PostWorldGen()
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld)
 		{
 			return;
@@ -347,12 +331,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
-		bool isInfiniteWorld = InfiniteWorldCreationSystem.IsInfiniteWorld(Main.maxTilesX, Main.maxTilesY);
-		if (!isInfiniteWorld)
-		{
-			RefreshWorldSizeId();
-			isInfiniteWorld = IsInfiniteWorld;
-		}
+		bool isInfiniteWorld = InfiniteWorldCreationSystem.IsInfiniteWorld(Main.ActiveWorldFileData);
 
 		if (!isInfiniteWorld)
 		{
@@ -389,7 +368,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void LoadWorldData(TagCompound tag)
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld)
 		{
 			_initialized = false;
@@ -460,7 +438,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldData(TagCompound tag)
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld || UsesRemoteWindowState)
 		{
 			return;
@@ -496,7 +473,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void SaveWorldHeader(TagCompound tag)
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld)
 		{
 			return;
@@ -525,15 +501,18 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void NetSend(BinaryWriter writer)
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld)
 		{
+			writer.Write(false);
 			writer.Write(false);
 			writer.Write(0L);
 			writer.Write(Main.maxTilesX);
 			writer.Write(Main.maxTilesY);
 			writer.Write(false);
 			writer.Write(false);
+			writer.Write(false);
+			writer.Write(0L);
+			writer.Write(0);
 			return;
 		}
 
@@ -543,6 +522,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			RefreshDynamicBoundaryCoverage();
 		}
 
+		writer.Write(IsInfiniteWorld);
 		writer.Write(_initialized);
 		writer.Write(AlignWindowOriginToChunk(_window?.OriginX ?? 0L));
 		writer.Write(_window?.Width ?? Main.maxTilesX);
@@ -556,11 +536,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void NetReceive(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		bool hasWorldSpawn = reader.ReadBoolean();
 		long worldSpawnGlobalX = reader.ReadInt64();
 		int worldSpawnTileY = reader.ReadInt32();
-		RefreshWorldSizeId(state.Width, state.Height);
+		ReceiveWindowState(state);
 		if (!IsInfiniteWorld)
 		{
 			return;
@@ -569,12 +549,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_hasWorldSpawn = hasWorldSpawn;
 		_worldSpawnGlobalX = worldSpawnGlobalX;
 		_worldSpawnTileY = worldSpawnTileY;
-		ReceiveWindowState(state);
 	}
 
 	public override void PreSaveAndQuit()
 	{
-		RefreshWorldSizeId();
 		if (!IsInfiniteWorld || UsesRemoteWindowState)
 		{
 			return;
@@ -1999,13 +1977,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		long originX = AlignWindowOriginToChunk(_window.OriginX);
-		state = new InfiniteWorldWindowSyncState(_initialized, originX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
+		state = new InfiniteWorldWindowSyncState(IsInfiniteWorld, _initialized, originX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
 		return true;
 	}
 
 	internal void ReceiveWindowState(InfiniteWorldWindowSyncState state)
 	{
-		RefreshWorldSizeId(state.Width, state.Height);
+		if (UsesRemoteWindowState)
+		{
+			_clientIsInfiniteWorld = state.IsInfiniteWorld;
+		}
+
 		if (!IsInfiniteWorld)
 		{
 			return;
@@ -2094,10 +2076,31 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_lastSyncedOriginX = state.OriginX;
 		_lastSyncedLeftEdgeGenerated = state.LeftEdgeGenerated;
 		_lastSyncedRightEdgeGenerated = state.RightEdgeGenerated;
-		InfiniteWorldNet.SendWindowState(state);
 		if (resyncSections)
 		{
 			SyncPlayerSectionsAfterWindowChange();
+		}
+
+		InfiniteWorldNet.SendWindowState(state);
+		if (resyncSections)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				Player player = Main.player[i];
+				if (player != null && player.active)
+				{
+					NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
+				}
+			}
+
+			for (int i = 0; i < Main.maxNPCs; i++)
+			{
+				NPC npc = Main.npc[i];
+				if (npc != null && npc.active)
+				{
+					NetMessage.SendData(MessageID.SyncNPC, remoteClient: -1, ignoreClient: -1, number: i);
+				}
+			}
 		}
 	}
 
@@ -2534,18 +2537,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			}
 
 			RemoteClient.CheckSection(i, player.position, fluff: 2);
-			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: i);
-		}
-
-		for (int i = 0; i < Main.maxNPCs; i++)
-		{
-			NPC npc = Main.npc[i];
-			if (npc == null || !npc.active)
-			{
-				continue;
-			}
-
-			NetMessage.SendData(MessageID.SyncNPC, remoteClient: -1, ignoreClient: -1, number: i);
 		}
 	}
 
