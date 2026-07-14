@@ -1,6 +1,6 @@
-using Microsoft.Xna.Framework;
 using System;
 using System.IO;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -22,7 +22,7 @@ internal enum InfiniteWorldPacketType : byte
 internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, double GlobalPixelX, float PixelY);
 
 /// <summary>窗口同步状态，服务端发送给客户端。</summary>
-internal readonly record struct InfiniteWorldWindowSyncState(bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
+internal readonly record struct InfiniteWorldWindowSyncState(bool IsInfiniteWorld, bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
 
 /// <summary>
 /// 无限世界网络通信工具类。处理窗口状态同步、玩家全局位置同步和位置恢复。
@@ -41,6 +41,7 @@ internal static class InfiniteWorldNet
 
 		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.WindowState);
+		packet.Write(state.IsInfiniteWorld);
 		packet.Write(state.Initialized);
 		packet.Write(state.OriginX);
 		packet.Write(state.Width);
@@ -163,7 +164,7 @@ internal static class InfiniteWorldNet
 
 	private static void ReceiveWindowState(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);

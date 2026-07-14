@@ -13,6 +13,7 @@ using Terraria.IO;
 using Terraria.Localization;
 using Terraria.Map;
 using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
 using Terraria.UI;
 
 namespace TerrariaInfiniteWorld.Systems;
@@ -47,12 +48,6 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 
 	internal static bool TryGetWorldSizeId(int worldWidth, int worldHeight, out InfiniteWorldSizeId sizeId)
 	{
-		if (worldWidth == InfiniteWorldSizeX && worldHeight == InfiniteWorldSizeY)
-		{
-			sizeId = InfiniteWorldSizeId.Infinite;
-			return true;
-		}
-
 		if (worldWidth == WorldGen.WorldSizeSmallX && worldHeight == WorldGen.WorldSizeSmallY)
 		{
 			sizeId = InfiniteWorldSizeId.Small;
@@ -85,20 +80,13 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 				return InfiniteWorldSizeId.Infinite;
 			}
 
-			if (_creatingInfiniteWorld
-				&& worldFileData.WorldSizeX == InfiniteWorldSizeX
-				&& worldFileData.WorldSizeY == InfiniteWorldSizeY)
-			{
-				return InfiniteWorldSizeId.Infinite;
-			}
-
 			if (TryGetWorldSizeId(worldFileData.WorldSizeX, worldFileData.WorldSizeY, out InfiniteWorldSizeId fileSizeId))
 			{
 				return fileSizeId;
 			}
 		}
 
-		if (_creatingInfiniteWorld && Main.maxTilesX == InfiniteWorldSizeX && Main.maxTilesY == InfiniteWorldSizeY)
+		if (_creatingInfiniteWorld)
 		{
 			return InfiniteWorldSizeId.Infinite;
 		}
@@ -114,12 +102,6 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	internal static bool IsInfiniteWorld(WorldFileData? worldFileData)
 	{
 		return ResolveWorldSizeId(worldFileData) == InfiniteWorldSizeId.Infinite;
-	}
-
-	internal static bool IsInfiniteWorld(int worldWidth, int worldHeight)
-	{
-		return TryGetWorldSizeId(worldWidth, worldHeight, out InfiniteWorldSizeId sizeId)
-			&& sizeId == InfiniteWorldSizeId.Infinite;
 	}
 
 	internal static void ClearPendingInfiniteWorldCreation()
@@ -140,7 +122,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		On_UIWorldCreation.AddWorldSizeOptions += OnAddWorldSizeOptions;
 		On_UIWorldCreation.AddWorldEvilOptions += OnAddWorldEvilOptions;
 		On_UIWorldCreation.UpdateSliders += OnUpdateSliders;
-		On_WorldFileData.SetWorldSize += OnSetWorldSize;
+		On_WorldFile.GetAllMetadata += OnGetAllMetadata;
 		On_WorldFileData.GetFullSeedText += OnGetFullSeedText;
 		On_WorldGen.GetWorldSize += OnGetWorldSize;
 		IL_UIWorldCreation.FinishCreatingWorld += ILFinishCreatingWorld;
@@ -157,7 +139,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			On_UIWorldCreation.AddWorldSizeOptions -= OnAddWorldSizeOptions;
 			On_UIWorldCreation.AddWorldEvilOptions -= OnAddWorldEvilOptions;
 			On_UIWorldCreation.UpdateSliders -= OnUpdateSliders;
-			On_WorldFileData.SetWorldSize -= OnSetWorldSize;
+			On_WorldFile.GetAllMetadata -= OnGetAllMetadata;
 			On_WorldFileData.GetFullSeedText -= OnGetFullSeedText;
 			On_WorldGen.GetWorldSize -= OnGetWorldSize;
 			IL_UIWorldCreation.FinishCreatingWorld -= ILFinishCreatingWorld;
@@ -277,11 +259,11 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		}
 
 		UpdatePreviewPlate(self);
-		RebuildWorldEvilButtons(self);
 	}
 
 	private static void OnAddWorldSizeOptions(On_UIWorldCreation.orig_AddWorldSizeOptions orig, UIWorldCreation self, UIElement container, float accumulatedHeight, UIElement.MouseEvent clickEvent, string tagGroup, float usableWidthPercent)
 	{
+		_sizeChoice = InfiniteWorldSizeId.Infinite;
 		TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
 		RegisterInfiniteIconSource(mod);
 		InfiniteWorldSizeId[] sizes =
@@ -404,18 +386,18 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		SyncEvilButtonStates(self);
 	}
 
-	private static void OnSetWorldSize(On_WorldFileData.orig_SetWorldSize orig, WorldFileData self, int x, int y)
+	private static WorldFileData? OnGetAllMetadata(On_WorldFile.orig_GetAllMetadata orig, string file, bool cloudSave)
 	{
-		TrySetWorldLimit(x, y);
-		if (_sizeChoice == InfiniteWorldSizeId.Infinite)
+		WorldFileData? worldFileData = orig(file, cloudSave);
+		if (worldFileData != null&& worldFileData.TryGetHeaderData<InfiniteWorldSystem>(out TagCompound headerData)&& InfiniteWorldSystem.HasInfiniteWorldHeaderTag(headerData))
 		{
 			TerrariaInfiniteWorld mod = ModContent.GetInstance<TerrariaInfiniteWorld>();
-			self._worldSizeName = Language.GetText(mod.GetLocalizationKey("UI.WorldSizeInfinite"));
-			return;
+			worldFileData!._worldSizeName = Language.GetText(mod.GetLocalizationKey("UI.WorldSizeInfinite"));
 		}
 
-		orig(self, x, y);
+		return worldFileData;
 	}
+
 
 	private static int OnGetWorldSize(On_WorldGen.orig_GetWorldSize orig)
 	{
@@ -617,8 +599,8 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			sizeButton.SetCurrentOption(button.OptionValue);
 		}
 
-		RebuildWorldEvilButtons(self);
 		UpdatePreviewPlate(self);
+		RebuildWorldEvilButtons(self);
 	}
 
 	private static void ShowOptionDescription(UIWorldCreation self, UIElement listeningElement)
