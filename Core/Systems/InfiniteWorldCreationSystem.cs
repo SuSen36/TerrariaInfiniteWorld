@@ -16,7 +16,7 @@ using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using Terraria.UI;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed class InfiniteWorldCreationSystem : ModSystem
 {

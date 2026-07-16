@@ -1,6 +1,6 @@
 using Terraria.ModLoader;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 在无限世界中按屏幕中心对应的全局坐标修正原版背景样式选择。

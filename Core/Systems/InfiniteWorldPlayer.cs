@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 无限世界玩家扩展。管理玩家在全局坐标系中的位置保存/恢复，

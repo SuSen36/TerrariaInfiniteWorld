@@ -1,12 +1,11 @@
 using System;
 using System.Reflection;
-using MonoMod.RuntimeDetour.HookGen;
 using Terraria;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 {
@@ -184,9 +183,9 @@ public sealed class InfiniteWorldTownNpcHomeSystem : ModSystem
 			return;
 		}
 
-		int npcId = System.BitConverter.ToInt16(self.readBuffer, start + 1);
-		short localHomeX = System.BitConverter.ToInt16(self.readBuffer, start + 3);
-		short localHomeY = System.BitConverter.ToInt16(self.readBuffer, start + 5);
+		int npcId = BitConverter.ToInt16(self.readBuffer, start + 1);
+		short localHomeX = BitConverter.ToInt16(self.readBuffer, start + 3);
+		short localHomeY = BitConverter.ToInt16(self.readBuffer, start + 5);
 		byte householdStatus = self.readBuffer[start + 7];
 		if (npcId < 0 || npcId >= Main.maxNPCs)
 		{

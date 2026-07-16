@@ -1,7 +1,7 @@
 using Terraria;
 using Terraria.ModLoader;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 监听图格放置、破坏和斜面变更，并将该图格周围的本地 3x3 区域映射到脏 chunk。

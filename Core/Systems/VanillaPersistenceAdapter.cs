@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Xna.Framework;
@@ -14,7 +13,7 @@ using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>NPC 持久化唯一键，用于识别跨 chunk 移动的城镇 NPC。</summary>
 internal readonly record struct NpcPersistenceKey(string Mod, string Name, int NetId, long GlobalTileX, int TileY);

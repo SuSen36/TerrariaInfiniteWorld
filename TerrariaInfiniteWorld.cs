@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using Terraria.ModLoader;
-using TerrariaInfiniteWorld.Systems;
+using TerrariaInfiniteWorld.Core.Systems;
 
 namespace TerrariaInfiniteWorld;
 

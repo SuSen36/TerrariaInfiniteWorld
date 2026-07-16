@@ -5,7 +5,7 @@ using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>无限世界自定义网络包类型。</summary>
 internal enum InfiniteWorldPacketType : byte

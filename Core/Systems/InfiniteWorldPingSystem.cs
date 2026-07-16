@@ -4,11 +4,12 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
+using Terraria.ID;
 using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.UI;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 保持原版 Ping 的临时生命周期和图标动画，但将 X 坐标存为不随活动窗口移动的全局 tile 坐标。
@@ -80,7 +81,7 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 		double globalTileX = originX + localTilePosition.X;
 		InfiniteWorldPingSystem system = ModContent.GetInstance<InfiniteWorldPingSystem>();
 		system.ReceiveGlobalPing(globalTileX, localTilePosition.Y);
-		if (Main.netMode == Terraria.ID.NetmodeID.MultiplayerClient)
+		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			InfiniteWorldNet.SendGlobalPingRequest(globalTileX, localTilePosition.Y);
 		}

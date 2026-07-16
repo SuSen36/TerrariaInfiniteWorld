@@ -21,7 +21,7 @@ using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 无限世界核心系统。管理滑动窗口、chunk 生成/加载/卸载/持久化、

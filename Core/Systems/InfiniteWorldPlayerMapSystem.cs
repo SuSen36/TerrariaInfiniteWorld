@@ -9,7 +9,7 @@ using Terraria.ModLoader;
 using Terraria.Utilities;
 using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 为无限世界维护玩家私有的地图存档。Main.Map 仅作为当前活动窗口的有限投影。

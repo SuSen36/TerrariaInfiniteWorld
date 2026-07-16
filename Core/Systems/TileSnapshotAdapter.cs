@@ -2,7 +2,7 @@ using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// Terraria.Tile ↔ TileSnapshot 双向转换适配器。

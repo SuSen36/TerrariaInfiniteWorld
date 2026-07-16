@@ -9,8 +9,9 @@ using Terraria.GameContent;
 using Terraria.Localization;
 using Terraria.ModLoader;
 using Terraria.UI;
+using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// 接入原版 F7 诊断显示流程，并在无限世界中追加窗口、chunk 与阈值调试叠加层。
@@ -118,7 +119,7 @@ public sealed class InfiniteWorldDebugOverlaySystem : ModSystem
 		return true;
 	}
 
-	private static void DrawWorldOverlay(Core.World.ActiveWindow window, Core.World.ChunkCoord[] activeChunks, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
+	private static void DrawWorldOverlay(ActiveWindow window, ChunkCoord[] activeChunks, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
 	{
 		Texture2D pixel = TextureAssets.MagicPixel.Value;
 		Main.spriteBatch.Begin(
@@ -160,14 +161,14 @@ public sealed class InfiniteWorldDebugOverlaySystem : ModSystem
 		return true;
 	}
 
-	private static void DrawChunkGrid(Texture2D pixel, Core.World.ActiveWindow window, Core.World.ChunkCoord[] activeChunks, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
+	private static void DrawChunkGrid(Texture2D pixel, ActiveWindow window, ChunkCoord[] activeChunks, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
 	{
 		int leftThresholdLocalX = recenterThresholdTiles;
 		int rightThresholdLocalX = window.Width - recenterThresholdTiles;
 		Color thresholdColor = new(255, 215, 0, 220);
 		for (int i = 0; i < activeChunks.Length; i++)
 		{
-			Core.World.ChunkCoord coord = activeChunks[i];
+			ChunkCoord coord = activeChunks[i];
 			long globalStartX = coord.X * chunkWidth;
 			int localStartX = window.ToLocalX(globalStartX);
 			int localStartY = coord.Y * chunkHeight;
@@ -196,7 +197,7 @@ public sealed class InfiniteWorldDebugOverlaySystem : ModSystem
 		}
 	}
 
-	private static void DrawDebugText(InfiniteWorldSystem system, Core.World.ActiveWindow window, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
+	private static void DrawDebugText(InfiniteWorldSystem system, ActiveWindow window, int chunkWidth, int chunkHeight, int recenterThresholdTiles)
 	{
 		string originText = "originX: n/a";
 		if (system.TryGetWindowOrigin(out long originX))
@@ -231,8 +232,8 @@ public sealed class InfiniteWorldDebugOverlaySystem : ModSystem
 			float playerCenterPixelY = pixelY + player.height * 0.5f;
 			long globalTileX = (long)Math.Floor(playerCenterGlobalPixelX / TileSize);
 			int tileY = (int)Math.Floor(playerCenterPixelY / TileSize);
-			long chunkX = Core.World.ChunkGeometry.FloorDiv(globalTileX, chunkWidth);
-			int chunkY = Core.World.ChunkGeometry.FloorDiv(tileY, chunkHeight);
+			long chunkX = ChunkGeometry.FloorDiv(globalTileX, chunkWidth);
+			int chunkY = ChunkGeometry.FloorDiv(tileY, chunkHeight);
 			globalText = $"globalX: {globalTileX}";
 			chunkText = $"currentChunk: ({chunkX}, {chunkY})";
 		}

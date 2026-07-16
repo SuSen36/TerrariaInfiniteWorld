@@ -1,4 +1,4 @@
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 internal enum InfiniteWorldSizeId
 {

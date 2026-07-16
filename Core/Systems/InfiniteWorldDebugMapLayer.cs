@@ -6,8 +6,9 @@ using Terraria;
 using Terraria.GameContent;
 using Terraria.Map;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.World;
 
-namespace TerrariaInfiniteWorld.Systems;
+namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed class InfiniteWorldDebugMapLayer : ModMapLayer
 {
@@ -36,7 +37,7 @@ public sealed class InfiniteWorldDebugMapLayer : ModMapLayer
 
 		for (int i = 0; i < activeChunks.Length; i++)
 		{
-			Core.World.ChunkCoord coord = activeChunks[i];
+			ChunkCoord coord = activeChunks[i];
 			long globalStartX = coord.X * chunkWidth;
 			int localStartX = window.ToLocalX(globalStartX);
 			int localStartY = coord.Y * chunkHeight;
