@@ -1,5 +1,13 @@
 using TerrariaInfiniteWorld.Core.Biomes;
-using TerrariaInfiniteWorld.Core.Chunks.Passes;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Initialize;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.WorldInitialization;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
