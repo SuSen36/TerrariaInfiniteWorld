@@ -21,9 +21,13 @@ internal static class TileSnapshotAdapter
 		return new TileSnapshot
 		{
 			HasTile = tile.HasTile,
+			CheckingLiquid = tile.CheckingLiquid,
+			SkipLiquid = tile.SkipLiquid,
 			TileType = tile.TileType,
 			WallType = tile.WallType,
+			WallFrameBits = (ushort)(tile.WallFrameNumber | (tile.WallFrameX / 36 << 2) | (tile.WallFrameY / 36 << 6)),
 			FrameX = frameX,
+			TileFrameNumber = (byte)tile.TileFrameNumber,
 			FrameY = tile.TileFrameY,
 			TileColor = tile.TileColor,
 			WallColor = tile.WallColor,
@@ -48,17 +52,21 @@ internal static class TileSnapshotAdapter
 	{
 		tile.ClearEverything();
 		tile.HasTile = snapshot.HasTile;
+		tile.CheckingLiquid = snapshot.CheckingLiquid;
+		tile.SkipLiquid = snapshot.SkipLiquid;
 		tile.TileType = snapshot.TileType;
 		tile.WallType = snapshot.WallType;
+		tile.WallFrameNumber = snapshot.WallFrameBits & 3;
+		tile.WallFrameX = ((snapshot.WallFrameBits >> 2) & 15) * 36;
+		tile.WallFrameY = ((snapshot.WallFrameBits >> 6) & 7) * 36;
+		tile.TileFrameNumber = snapshot.TileFrameNumber;
 		tile.TileFrameX = snapshot.FrameX;
 		tile.TileFrameY = snapshot.FrameY;
 		tile.TileColor = snapshot.TileColor;
 		tile.WallColor = snapshot.WallColor;
 		tile.LiquidAmount = snapshot.LiquidAmount;
 		ApplyLiquidKind(tile, snapshot.LiquidKind);
-		tile.BlockType = snapshot.HalfBlock
-			? BlockType.HalfBlock
-			: (snapshot.Slope != 0 ? (BlockType)(snapshot.Slope + 1) : BlockType.Solid);
+		tile.BlockType = snapshot.HalfBlock ? BlockType.HalfBlock : (snapshot.Slope != 0 ? (BlockType)(snapshot.Slope + 1) : BlockType.Solid);
 		tile.RedWire = snapshot.WireRed;
 		tile.BlueWire = snapshot.WireBlue;
 		tile.GreenWire = snapshot.WireGreen;
@@ -73,7 +81,7 @@ internal static class TileSnapshotAdapter
 
 	public static LiquidKind GetLiquidKind(Tile tile)
 	{
-		if (tile.LiquidAmount == 0)
+		if (tile.LiquidAmount == 0 && tile.LiquidType == LiquidID.Water)
 		{
 			return LiquidKind.None;
 		}

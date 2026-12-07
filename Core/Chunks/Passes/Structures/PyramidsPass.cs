@@ -1,113 +1,147 @@
+﻿using System;
+using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
-/// Structure Pass: vanilla "Pyramids" (order #33).
-/// Simplified desert pyramid: deterministic hash decides placement in desert biome,
-/// then places a triangular sandstone brick pyramid buried underground with a
-/// small gold brick room at the top.
+/// 金字塔放置器。负责"在哪里放"（概率、群系、地表检查），
+/// 结构本身由 PyramidStructure 构建。
 /// </summary>
 public sealed class PyramidsPass : StructurePass
 {
-	public PyramidsPass() : base("Pyramids", StructureType.Pyramid, priority: 80, 1.0)
+	private const int PyramidWidth = 26;
+	private const int SearchRadius = 3;
+	private static readonly PyramidStructure _structure = new();
+
+	private readonly int _regionalVersion;
+	internal bool UsesRegionalTerrain => _regionalVersion > 0;
+
+	public PyramidsPass() : this(0)
 	{
+	}
+
+	public PyramidsPass(int regionalVersion) : base("Pyramids", StructureType.Pyramid, 80, 1.0,
+		regionalVersion > 0 ? PassCategory.TerrainShape : PassCategory.StructureAndMacro,
+		writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
+	{
+		_regionalVersion = regionalVersion;
+		if (regionalVersion == 0) StructureUtils.RegisterBuilder(StructureType.Pyramid, _structure);
 	}
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		// Only place in Desert biome
-		long globalX = ctx.GlobalX(ctx.Geometry.Width / 2);
-		if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Desert)
-			return;
+		if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+		else ApplyLegacy(ctx);
+	}
 
-		// About 1 in 12 chunks gets a pyramid
-		if (ctx.Hash(ctx.ChunkStartX, 3300) % 12 != 0)
-			return;
-
+	private void ApplyLegacy(ChunkGenContext ctx)
+	{
 		int w = ctx.Geometry.Width;
 		int h = ctx.Geometry.Height;
+		long chunkMinX = ctx.ChunkStartX;
+		long chunkMaxX = chunkMinX + w;
+		int chunkY = ctx.ChunkStartY;
 
-		// Pick a random X position, keeping margin for the pyramid width
-		const int halfBase = 15;
-		int centerX = ctx.HashRange(ctx.ChunkStartX, 3301, halfBase + 2, w - halfBase - 2);
+		var handled = new HashSet<(long, int)>();
+		foreach (var existing in ctx.OriginRegistry.FindIntersecting(chunkMinX, w, SearchRadius))
+		{
+			if (existing.Type != StructureType.Pyramid)
+				continue;
+			handled.Add((existing.OriginX, existing.OriginY));
+		}
 
-		// Top of the pyramid is just below surface
-		int surfaceAtCenter = ctx.SurfaceYInt[centerX];
-		int topY = surfaceAtCenter + 5;
-		// Convert to local Y
-		int localTopY = topY - ctx.ChunkStartY;
+		for (int dx = -SearchRadius; dx <= SearchRadius; dx++)
+		{
+			for (int dy = -SearchRadius; dy <= SearchRadius; dy++)
+			{
+				long sourceChunkX = chunkMinX + dx * w;
+				int  sourceChunkY = chunkY    + dy * h;
+				if (dx == 0 && dy == 0)
+					PlaceLocalOrigin(ctx, sourceChunkX, sourceChunkY, w, h, chunkMinX, chunkMaxX, chunkY, handled);
+				else
+					PlaceReplayedNeighborOrigin(ctx, sourceChunkX, sourceChunkY, w, h, chunkMinX, chunkMaxX, chunkY, h, handled);
+			}
+		}
+	}
 
-		// Pyramid height
-		const int pyramidHeight = 15;
-
-		// Check bounds
-		int localBottomY = localTopY + pyramidHeight;
-		if (localTopY < 0 || localBottomY >= h)
+	private static void PlaceLocalOrigin(ChunkGenContext ctx, long sourceChunkX, int sourceChunkY, int w, int h,
+		long chunkMinX, long chunkMaxX, int chunkY, HashSet<(long, int)> handled)
+	{
+		long chunkCenterX = sourceChunkX + w / 2;
+		if (ctx.BiomeStream.GetBiome(chunkCenterX) != BiomeType.Desert)
 			return;
 
-		// Place the pyramid: triangle of Sandstone Brick
-		for (int row = 0; row < pyramidHeight; row++)
+		if (ctx.Hash(sourceChunkX, 3300) % 12 != 0)
+			return;
+
+		int centerX = ctx.HashRange(sourceChunkX, 3301, PyramidWidth + 2, w - PyramidWidth - 2);
+		long globalCenterX = sourceChunkX + centerX;
+
+		int surfaceY = ctx.SurfaceYInt[centerX];
+		int maxGlobalY = sourceChunkY + h;
+		int j = surfaceY;
+		for (; j < maxGlobalY; j++)
 		{
-			int rowHalfWidth = halfBase * (row + 1) / pyramidHeight;
-			int y = localTopY + row;
-
-			for (int dx = -rowHalfWidth; dx <= rowHalfWidth; dx++)
-			{
-				int x = centerX + dx;
-				if (x < 0 || x >= w || y < 0 || y >= h)
-					continue;
-
-				// Determine if this is an interior tile (hollow inside)
-				int innerMargin = 2;
-				bool isEdgeRow = row < innerMargin || row >= pyramidHeight - innerMargin;
-				bool isEdgeCol = dx <= -rowHalfWidth + innerMargin || dx >= rowHalfWidth - innerMargin;
-				bool isInterior = !isEdgeRow && !isEdgeCol;
-
-				if (isInterior)
-				{
-					// Clear interior (air)
-					ctx.Chunk.SetTileWithoutDirty(x, y, new TileSnapshot());
-				}
-				else
-				{
-					// Sandstone Brick wall
-					ctx.Chunk.SetTileWithoutDirty(x, y, new TileSnapshot
-					{
-						HasTile = true,
-						TileType = TileID.SandstoneBrick,
-					});
-				}
-			}
+			int localY = j - chunkY;
+			if (localY >= 0 && localY < h && ctx.Chunk[centerX, localY].HasTile)
+				break;
 		}
 
-		// Small room at the top with Gold Brick floor
-		int roomY = localTopY + 1;
-		int roomHalfWidth = 3;
-		for (int dx = -roomHalfWidth; dx <= roomHalfWidth; dx++)
-		{
-			int x = centerX + dx;
-			if (x < 0 || x >= w)
-				continue;
+		// 扫描可能停在 maxGlobalY（本地范围内整列都没有实心块），也可能从 chunk 顶上方起算
+		// 而从未进入本地范围；两种情形都没有可用地基，必须先按边界放弃再索引。
+		int groundLocalY = j - chunkY;
+		if (groundLocalY < 0 || groundLocalY >= h)
+			return;
 
-			// Gold Brick floor
-			if (roomY + 2 < h)
-			{
-				ctx.Chunk.SetTileWithoutDirty(x, roomY + 2, new TileSnapshot
-				{
-					HasTile = true,
-					TileType = TileID.GoldBrick,
-				});
-			}
+		if (j >= ctx.WorldSurfaceBase || ctx.Chunk[centerX, groundLocalY].TileType != TileID.Sand)
+			return;
 
-			// Clear room interior
-			for (int ry = 0; ry < 2; ry++)
-			{
-				int y = roomY + ry;
-				if (y >= 0 && y < h)
-					ctx.Chunk.SetTileWithoutDirty(x, y, new TileSnapshot());
-			}
-		}
+		if (ctx.Chunk[centerX, groundLocalY].TileType == 151)
+			return;
+
+		j -= ctx.HashRange(sourceChunkX, 3302, 0, 7);
+
+		if (j < sourceChunkY || j >= sourceChunkY + h)
+			return;
+
+		var origin = new StructureOrigin(StructureType.Pyramid, globalCenterX, j, PyramidWidth * 2, 150, 3303);
+		ctx.Chunk.StructureOrigins.Add(origin);
+		ctx.OriginRegistry.Register(origin);
+		handled.Add((origin.OriginX, origin.OriginY));
+
+		_structure.Build(ctx, origin.OriginX, origin.OriginY, 3303, chunkMinX, chunkMaxX);
+	}
+
+	private static void PlaceReplayedNeighborOrigin(ChunkGenContext ctx, long sourceChunkX, int sourceChunkY, int w, int h,
+		long chunkMinX, long chunkMaxX, int chunkY, int chunkH, HashSet<(long, int)> handled)
+	{
+		long chunkCenterX = sourceChunkX + w / 2;
+		if (ctx.BiomeStream.GetBiome(chunkCenterX) != BiomeType.Desert)
+			return;
+
+		if (ctx.Hash(sourceChunkX, 3300) % 12 != 0)
+			return;
+
+		int centerX = ctx.HashRange(sourceChunkX, 3301, PyramidWidth + 2, w - PyramidWidth - 2);
+		long globalCenterX = sourceChunkX + centerX;
+
+		int j = ctx.TerrainProfile.GetSurfaceYInt(globalCenterX);
+		j -= ctx.HashRange(sourceChunkX, 3302, 0, 7);
+
+		long bboxMinX = globalCenterX - PyramidWidth;
+		long bboxMaxX = globalCenterX + PyramidWidth;
+		int  bboxMinY = j - 75;
+		int  bboxMaxY = j + 75;
+		if (bboxMaxX <= chunkMinX || bboxMinX >= chunkMaxX)
+			return;
+		if (bboxMaxY <= chunkY    || bboxMinY >= chunkY + chunkH)
+			return;
+
+		if (handled.Contains((globalCenterX, j)))
+			return;
+
+		_structure.Build(ctx, globalCenterX, j, 3303, chunkMinX, chunkMaxX);
 	}
 }

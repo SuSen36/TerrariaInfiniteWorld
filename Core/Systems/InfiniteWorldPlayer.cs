@@ -160,7 +160,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 		if (ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
 		{
-			InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.OriginX, windowState.Width, windowState.Height);
+			InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.Layout!);
 		}
 	}
 

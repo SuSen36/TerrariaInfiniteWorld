@@ -1,14 +1,19 @@
+using StoneRectangle = System.Drawing.Rectangle;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
+using Newtonsoft.Json.Linq;
+using Terraria.IO;
 using Microsoft.Xna.Framework;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Generation;
 using Terraria.ID;
-using Terraria.IO;
 using Terraria.Localization;
 using Terraria.Map;
 using Terraria.ModLoader;
@@ -27,14 +32,19 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 /// 无限世界核心系统。管理滑动窗口、chunk 生成/加载/卸载/持久化、
 /// 世界特征扫描、自动保存、边界控制和多人同步等全部逻辑。
 /// </summary>
-// TODO: 此类承担了过多职责（2500+ 行），可拆分为多个子系统（生成、持久化、同步等）
-public sealed class InfiniteWorldSystem : ModSystem
+public sealed partial class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 3;
 	private const string SaveMagic = "TIW";
 	private const int SaveFormatVersion = 3;
+	private const string TerrainVersionKey = "terrainGeneratorVersion";
+	private static readonly RegionalStructureAdapter StructureAdapter = new();
+	private TerrainRegionSettings? _regionSettings;
+	private const string RegionSettingsKey = "terrainRegionSettings";
+	private int _terrainVersion = ChunkGenerator.DefaultWorldVersion;
 	/// <summary>窗口状态同步间隔（tick）。</summary>
 	private const int WindowSyncIntervalTicks = 300;
+	private const int PreloadRefreshTicks = 30;
 	private const int LiquidCrossViewEdgePadding = 8;
 	private const long UnassignedNpcSpawnLimitView = long.MinValue;
 	private const string WorldSpawnGlobalXKey = "worldSpawnGlobalX";
@@ -48,19 +58,27 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private ActiveWindow? _window;
 	private IChunkStore? _store;
 	private IChunkGenerator? _generator;
+	/// <summary>异步生成泵。与 _generator 同生命周期，负责把阻塞生成移出主线程。</summary>
+	private AsyncChunkGenerationPump? _chunkPump;
+	private int _pumpStatsLogTimer;
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
+	private readonly HashSet<long> _requestedColumns = new();
+	private int _preloadCountdown;
 	private bool _boundaryCoverageCached;
 	private long _boundaryCoverageOriginX;
 	private int _boundaryCoverageWidth;
 	private int _boundaryCoverageHeight;
 	private bool _initialized;
+	private bool _initialDecorationPublished;
 	private bool _leftEdgeGenerated;
 	private bool _rightEdgeGenerated;
 	private bool _lastSyncedLeftEdgeGenerated;
 	private bool _lastSyncedRightEdgeGenerated;
 	private int _autosaveTimer;
 	private int _windowSyncTimer;
-	private long _lastSyncedOriginX;
+	private long _layoutRevision;
+	private long _receivedLayoutRevision = -1;
+	private ActiveWindow? _lastSyncedLayout;
 	private bool _pendingLoadedWorldChunking;
 	private bool _clientIsInfiniteWorld;
 	private bool _hasWorldSpawn;
@@ -262,12 +280,20 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void ClearWorld()
 	{
+		_regionSettings = null;
+		_terrainVersion = ChunkGenerator.DefaultWorldVersion;
 		_window = null;
 		_store = null;
 		_generator = null;
+		_chunkPump?.Dispose();
+		_chunkPump = null;
 		ResetNpcSpawnLimitViews();
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
+		_requestedColumns.Clear();
+		_preloadCountdown = 0;
+		_layoutRevision = 0;
+		_receivedLayoutRevision = -1;
 		InvalidateBoundaryCoverage();
 		_initialized = false;
 		_leftEdgeGenerated = false;
@@ -276,7 +302,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		_lastSyncedRightEdgeGenerated = false;
 		_autosaveTimer = 0;
 		_windowSyncTimer = 0;
-		_lastSyncedOriginX = 0L;
+		_lastSyncedLayout = null;
 		_pendingLoadedWorldChunking = false;
 		_clientIsInfiniteWorld = false;
 		_hasWorldSpawn = false;
@@ -324,98 +350,378 @@ public sealed class InfiniteWorldSystem : ModSystem
 		TryCaptureWorldSpawnTruthFromMain();
 		_initialized = true;
 		RefreshDynamicBoundaryCoverage();
-		_lastSyncedOriginX = _window?.OriginX ?? 0L;
+		_lastSyncedLayout = _window;
 	}
 
 	public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 	{
-		bool isInfiniteWorld = InfiniteWorldCreationSystem.IsInfiniteWorld(Main.ActiveWorldFileData);
-		if (!isInfiniteWorld)
+		if (IsInfiniteWorld)
 		{
-			return;
-		}
-
-		// Skip all vanilla terrain generation passes since the deterministic generator
-		// will produce terrain on demand. Keep only:
-		// - "Reset": sets up world metadata (seed, evil type, ore tiers, etc.)
-		// - "Spawn Point": sets Main.spawnTileX/Y based on existing terrain.
-		HashSet<string> keepPasses = new()
-		{
-			"Reset",
-			"Spawn Point",
-		};
-
-		for (int i = tasks.Count - 1; i >= 0; i--)
-		{
-			if (!keepPasses.Contains(tasks[i].Name))
+			GenPass reset = tasks.Single(pass => pass.Name == "Reset");
+			GenPass spawn = tasks.Single(pass => pass.Name == "Spawn Point");
+			int version = _terrainVersion;
+			List<GenPass> initial = new() { reset, new PassLegacy("InfiniteWorld Initial Terrain", (progress, _) => FillInitialWindowTerrain(progress), 0.8) };
+			if (version >= ChunkGenerator.RegionalSpawnPointVersion)
 			{
-				totalWeight -= tasks[i].Weight;
-				tasks.RemoveAt(i);
+				bool generateGrassWall = version >= ChunkGenerator.RegionalGrassWallVersion;
+				double spawnWeight = spawn.Weight;
+				if (generateGrassWall) spawnWeight += tasks.Single(pass => pass.Name == "Grass Wall").Weight;
+				initial.Add(new PassLegacy(spawn.Name, (progress, _) =>
+				{
+					if (_generator is not ChunkGenerator generator || generator.InitialRegion.SpawnCandidate is not GlobalTilePosition candidate || _window == null || !_window.ContainsGlobal(candidate.X, candidate.Y))
+						throw new InvalidOperationException("Missing initial spawn in the active window.");
+					if (generator.InitialRegion.Settings.Anniversary && !generator.InitialRegion.Settings.Remix) WorldGen.genRand.Next(2);
+					for (int attempt = 0; attempt < generator.InitialRegion.SpawnAttempts; attempt++) WorldGen.genRand.Next(-5 - attempt, 6 + attempt);
+					_worldSpawnGlobalX = candidate.X;
+					_worldSpawnTileY = candidate.Y;
+					_hasWorldSpawn = true;
+					Main.spawnTileX = _window.ToLocalX(candidate.X);
+					Main.spawnTileY = candidate.Y;
+					if (generateGrassWall) AdvanceInitialWindow(ChunkGenerationStage.ResourceAndObject, progress);
+					else progress.Set(1.0);
+				}, spawnWeight));
+				if (version >= ChunkGenerator.RegionalGuideVersion)
+					initial.Add(new PassLegacy("Guide", (progress, _) => PlaceInitialTownNpcs(progress), tasks.Single(pass => pass.Name == "Guide").Weight));
+				initial.Add(new PassLegacy("InfiniteWorld Initial Decoration", (progress, _) => AdvanceInitialWindow(ChunkGenerationStage.Complete, progress), 0.2));
 			}
+			else initial.Add(spawn);
+			tasks.Clear();
+			tasks.AddRange(initial);
+			totalWeight = tasks.Sum(pass => pass.Weight);
 		}
+	}
 
-		// Insert the deterministic terrain fill pass immediately after Reset, so
-		// Reset clears/rebuilds worldgen state first and Spawn Point still sees an
-		// initialized initial window.
-		int resetPassIndex = tasks.FindIndex(task => task.Name == "Reset");
-		if (resetPassIndex < 0)
+	public static TerrainRegionSettings CaptureTerrainRegionSettings()
+	{
+		GameConfiguration dunes = GenVars.configuration.GetPassConfiguration("Dunes");
+		WorldGenRange count = dunes.Get<WorldGenRange>("Count");
+		WorldGenRange marble = GenVars.configuration.GetPassConfiguration("Marble").Get<WorldGenRange>("Count");
+		WorldGenRange granite = GenVars.configuration.GetPassConfiguration("Granite").Get<WorldGenRange>("Count");
+		JToken biome = GenVars.configuration.Get<JObject>("Biomes")["DunesBiome"]!;
+		WorldGenRange width = biome["SingleDunesWidth"]!.ToObject<WorldGenRange>()!;
+		return new TerrainRegionSettings(WorldGen._lastSeed, Main.maxTilesX, Main.maxTilesY, GenVars.leftBeachEnd, GenVars.rightBeachStart,
+			GenVars.configuration.GetPassConfiguration("Terrain").Get<int>("FlatBeachPadding"), GenVars.jungleOriginX, GenVars.snowOriginLeft,
+			GenVars.snowOriginRight, count.ScaledMinimum, count.ScaledMaximum, dunes.Get<double>("ChanceOfPyramid"), width.ScaledMinimum,
+			width.ScaledMaximum, biome.Value<double>("HeightScale"), WorldGen.drunkWorldGen, WorldGen.remixWorldGen, WorldGen.getGoodWorldGen,
+			WorldGen.tenthAnniversaryWorldGen, GenVars.maxTunnels - 1 - GenVars.numTunnels, WorldGen.dontStarveWorldGen, GenVars.dungeonSide, WorldGen.notTheBees,
+			GenVars.configuration.Get<JObject>("Biomes")["DesertBiome"]?.Value<double?>("ChanceOfEntrance") ?? 0.3333, WorldGen.crimson, GenVars.crimsonLeft,
+			marble.ScaledMinimum, marble.ScaledMaximum, granite.ScaledMinimum, granite.ScaledMaximum,
+			(ushort)GenVars.copper, (ushort)GenVars.iron, (ushort)GenVars.silver, (ushort)GenVars.gold)
 		{
-			resetPassIndex = -1;
-		}
+			StructureAdapter = StructureAdapter,
+			MicroBiomes = CaptureMicroBiomeSettings(),
+			BastCount = GenVars.extraBastStatueCount,
+			BastLimit = GenVars.extraBastStatueCountMax,
+			DungeonLocation = GenVars.dungeonLocation,
+			JungleHut = GenVars.jungleHut,
+			NoTraps = WorldGen.noTrapsWorldGen,
+			UnderworldChests = GenVars.hellChestItem is [int first, int second, int third, int fourth, int fifth]
+				? new UnderworldChestOrder(first, second, third, fourth, fifth) : null,
+			UnderworldChestIndex = GenVars.hellChest,
+			BeachBordersWidth = GenVars.beachBordersWidth,
+			OrePatchCapacity = GenVars.maxOrePatch,
+			JungleMinX = GenVars.jungleMinX,
+			JungleMaxX = GenVars.jungleMaxX,
+			InitialTileCount = WorldGen.numTileCount,
+			Halloween = Main.halloween,
+			WorldGenActive = WorldGen.gen,
+			GeneratingWorld = WorldGen.generatingWorld,
+			LiquidServerMode = Main.netMode == NetmodeID.Server,
+			ReducedMaxLiquids = Main.Setting_UseReducedMaxLiquids,
+			StatueTiles = GenVars.statueList?.Select(point => (ushort)point.X | (point.Y << 16)).ToArray() ?? Array.Empty<int>(),
+			TrappedStatues = GenVars.StatuesWithTraps?.ToArray() ?? Array.Empty<int>(),
+			JungleItemCount = GenVars.JungleItemCount,
+			StarGameMultiplier = Main.starGame ? Main.starGameMath(0.2) : 1.0,
+			GeneratedShadowKey = GenVars.generatedShadowKey
+		};
+	}
 
-		tasks.Insert(resetPassIndex + 1, new PassLegacy(
-			"InfiniteWorld Initial Terrain",
-			(GenerationProgress progress, GameConfiguration passConfig) =>
-			{
-				progress.Message = Lang.gen[0].Value;
-				FillInitialWindowTerrain(progress);
-			},
-			0.8));
+	public static WorldGenSettings CaptureInitialWorldSettings() => CaptureInitialWorldSettingsForVersion(ChunkGenerator.DefaultWorldVersion);
+
+	public static WorldGenSettings CaptureInitialWorldSettingsForVersion(int generatorVersion)
+	{
+		int height = Main.maxTilesY;
+		int surface = (int)(height * 0.3);
+		int rock = (int)(surface + height * 0.2);
+		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		return new WorldGenSettings(seed, surface, rock, height, WorldGen.crimson, generatorVersion)
+		{
+			Regions = generatorVersion >= ChunkGenerator.RegionalJungleTreesVersion ? CaptureTerrainRegionSettings() with { ResetSolidity = (bool[])Main.tileSolid.Clone() }
+				: generatorVersion >= ChunkGenerator.RegionalTerrainVersion ? CaptureTerrainRegionSettings() : null
+		};
 	}
 
 	private void FillInitialWindowTerrain(GenerationProgress progress)
 	{
-		// TerrainPass is removed from the task list, so Main.worldSurface and
-		// Main.rockLayer are still 0. Set them to reasonable defaults based on
-		// world size (matching the vanilla TerrainPass calculation).
-		if (Main.worldSurface <= 0)
-		{
-			Main.worldSurface = (int)(Main.maxTilesY * 0.3);
-		}
-
-		if (Main.rockLayer <= 0)
-		{
-			Main.rockLayer = (int)(Main.worldSurface + Main.maxTilesY * 0.2);
-		}
-
-		// Ensure the runtime is set up so we have a window and generator.
-		_window ??= CreateActiveWindow(0, Main.maxTilesX, Main.maxTilesY);
-		_store ??= new TwldChunkStore();
-		_generator ??= new ChunkGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer);
-
-		// Generate terrain for all chunks covering the initial window.
-		List<ChunkCoord> coords = EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height).ToList();
+		long stageStart = Stopwatch.GetTimestamp();
+		const string label = "Mods.TerrariaInfiniteWorld.UI.InitialTerrain";
+		progress.Message = Language.GetTextValue(label);
+		WorldGenSettings settings = CaptureInitialWorldSettingsForVersion(_terrainVersion);
+		_regionSettings = settings.Regions;
+		_terrainVersion = settings.GeneratorVersion;
+		Main.worldSurface = settings.WorldSurface;
+		Main.rockLayer = settings.RockLayer;
+		_chunkPump?.Dispose();
+		_chunkPump = null;
+		ChunkGenerator generator = new(settings);
+		_generator = generator;
+		_initialDecorationPublished = false;
+		EnsureRuntime();
+		VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue = new(_window!, Main.maxTilesX);
+		List<ChunkCoord> coords = new(EnumerateActiveChunks());
+		string terrainLabel = progress.Message;
+		generator.InitialPassStarting = name => progress.Message = $"{terrainLabel} · {name}";
+		List<StructureOrigin> initialIslands = new();
+		Stopwatch clock = Stopwatch.StartNew();
+		long setupMs = (long)Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+		long firstChunkMs = 0, secondChunkMs = 0, previousChunkEnd = 0, maxRemainingMs = 0;
+		ChunkCoord slowestOwner = default;
 		for (int i = 0; i < coords.Count; i++)
 		{
-			ChunkData chunk = _generator.Generate(coords[i], _geometry);
-			SaveChunk(chunk);
+			ChunkGenerationStage target = settings.GeneratorVersion >= ChunkGenerator.RegionalSpawnPointVersion ? ChunkGenerationStage.StructureAndMacro : ChunkGenerationStage.Complete;
+			ChunkData chunk = generator.GenerateUpToStage(coords[i], _geometry, target);
+			if (i == 0) generator.InitialPassStarting = null;
+			progress.Message = $"{terrainLabel} · {i + 1}/{coords.Count}";
 			ApplyChunk(chunk);
-			progress.Set((double)i / coords.Count * 0.7);
+			waveQueue.Include(chunk);
+			if (settings.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion)
+				initialIslands.AddRange(chunk.StructureOrigins.Where(origin => origin.Type == StructureType.FloatingIsland));
+			SaveChunk(chunk);
+			long chunkEnd = clock.ElapsedMilliseconds;
+			if (i == 0) firstChunkMs = chunkEnd;
+			else if (i == 1 || chunkEnd - previousChunkEnd > maxRemainingMs)
+			{
+				maxRemainingMs = chunkEnd - previousChunkEnd;
+				slowestOwner = coords[i];
+				if (i == 1) secondChunkMs = maxRemainingMs;
+			}
+			previousChunkEnd = chunkEnd;
+			progress.Set((double)(i + 1) / coords.Count);
 		}
-
-		// Frame tiles so the spawn point search can detect solid ground.
-		List<List<ChunkCoord>> frameRows = coords
-			.GroupBy(coord => coord.Y)
-			.OrderBy(group => group.Key)
-			.Select(group => group.ToList())
-			.ToList();
-		for (int i = 0; i < frameRows.Count; i++)
+		long chunksMs = clock.ElapsedMilliseconds;
+		waveQueue.Apply();
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion)
+			ProjectInitialIslands(_window!, initialIslands, housesComplete: true);
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalMushroomVersion)
 		{
-			FrameChunkRange(frameRows[i]);
-			progress.Set(0.7 + (double)(i + 1) / frameRows.Count * 0.3);
+			GenVars.numMushroomBiomes = 0;
+			foreach (var center in generator.InitialMushrooms)
+			{
+				if (!_window!.ContainsGlobal(center.X, center.Y)) continue;
+				GenVars.mushroomBiomesPosition[GenVars.numMushroomBiomes++] = new Point(_window.ToLocalX(center.X), center.Y);
+			}
+		}
+		if (settings.Regions != null)
+		{
+			foreach (StoneRectangle area in generator.InitialRegion.DuneStructures)
+			{
+				if (_window!.ContainsGlobal(area.Left, 0) && _window.ContainsGlobal((long)area.Right - 1, 0))
+					GenVars.structures.AddStructure(new Rectangle(_window.ToLocalX(area.Left), area.Y, area.Width, area.Height), 20);
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion) GenVars.JungleX = generator.InitialJungleExit;
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalFullDesertVersion)
+		{
+			var (underground, hive, bounds, structure, skip) = generator.InitialDesert;
+			GenVars.UndergroundDesertLocation = new Rectangle(underground.X, underground.Y, underground.Width, underground.Height);
+			GenVars.UndergroundDesertHiveLocation = new Rectangle(hive.X, hive.Y, hive.Width, hive.Height);
+			GenVars.desertHiveLeft = bounds.Left;
+			GenVars.desertHiveHigh = bounds.Top;
+			GenVars.desertHiveRight = bounds.Right - 1;
+			GenVars.desertHiveLow = bounds.Bottom - 1;
+			GenVars.skipDesertTileCheck = skip;
+			GenVars.structures.AddStructure(new Rectangle(structure.X, structure.Y, structure.Width, structure.Height), 10);
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalMarbleVersion)
+		{
+			foreach (StoneRectangle area in generator.InitialStoneStructures)
+				GenVars.structures.AddStructure(new Rectangle(area.X, area.Y, area.Width, area.Height), 8);
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalDungeonVersion && generator.InitialRegion.DungeonState is { } dungeon && _window!.ContainsGlobal(dungeon.Entrance.X, dungeon.Entrance.Y))
+		{
+			Main.dungeonX = _window.ToLocalX(dungeon.Entrance.X);
+			Main.dungeonY = dungeon.Entrance.Y;
+			GenVars.crackedType = dungeon.CrackedType;
+			if (!NPC.AnyNPCs(NPCID.OldMan))
+			{
+				int slot = NPC.NewNPC(new EntitySource_WorldGen(), Main.dungeonX * 16 + 8, Main.dungeonY * 16, NPCID.OldMan);
+				if (slot < Main.maxNPCs)
+				{
+					NPC oldMan = Main.npc[slot];
+					oldMan.homeless = false;
+					oldMan.homeTileX = Main.dungeonX;
+					oldMan.homeTileY = Main.dungeonY;
+				}
+				else Mod.Logger.Warn("The dungeon entrance was generated while all NPC slots were occupied.");
+			}
+			if (_window.ContainsGlobal(dungeon.Routing.X, dungeon.Routing.Y))
+			{
+				GenVars.dungeonX = _window.ToLocalX(dungeon.Routing.X);
+				GenVars.dungeonY = dungeon.Routing.Y;
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalShimmerVersion && generator.InitialRegion.ShimmerPosition is { } shimmer && _window!.ContainsGlobal(shimmer.X, shimmer.Y))
+		{
+			int x = _window.ToLocalX(shimmer.X);
+			GenVars.shimmerPosition = new(x, shimmer.Y);
+			const int shimmerSpan = 200;
+			GenVars.structures.AddProtectedStructure(new Rectangle(x - shimmerSpan / 2, shimmer.Y - shimmerSpan / 2, shimmerSpan, shimmerSpan));
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleTempleVersion && generator.InitialRegion.TempleState is { } temple
+			&& _window!.ContainsGlobal(temple.TopLeft.X, temple.TopLeft.Y) && _window.ContainsGlobal(temple.BottomRight.X - 1, temple.BottomRight.Y - 1))
+		{
+			GenVars.tLeft = _window.ToLocalX(temple.TopLeft.X);
+			GenVars.tRight = _window.ToLocalX(temple.BottomRight.X - 1) + 1;
+			GenVars.tTop = temple.TopLeft.Y;
+			GenVars.tBottom = temple.BottomRight.Y;
+			GenVars.tRooms = temple.Rooms;
+			GenVars.lAltarX = _window.ToLocalX(temple.Altar.X);
+			GenVars.lAltarY = temple.Altar.Y;
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalHivesVersion)
+		{
+			GenVars.numLarva = 0;
+			foreach (GlobalTilePosition larva in generator.InitialRegion.HiveLarvae)
+			{
+				if (!_window!.ContainsGlobal(larva.X, larva.Y)) continue;
+				GenVars.larvaX[GenVars.numLarva] = _window.ToLocalX(larva.X);
+				GenVars.larvaY[GenVars.numLarva++] = larva.Y;
+			}
+			foreach ((GlobalTilePosition start, int width, int height) in generator.InitialRegion.HiveProtectedAreas)
+			{
+				if (_window!.ContainsGlobal(start.X, start.Y) && _window.ContainsGlobal(start.X + width - 1, start.Y + height - 1))
+					GenVars.structures.AddProtectedStructure(new Rectangle(_window.ToLocalX(start.X), start.Y, width, height));
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleChestsVersion)
+		{
+			GenVars.numJChests = 0;
+			foreach ((GlobalTilePosition center, GlobalTilePosition start, int width, int height) in generator.InitialRegion.JungleHuts)
+			{
+				if (_window!.ContainsGlobal(center.X, center.Y))
+				{
+					int index = GenVars.numJChests++;
+					GenVars.JChestX[index] = _window.ToLocalX(center.X);
+					GenVars.JChestY[index] = center.Y;
+				}
+				if (_window.ContainsGlobal(start.X, start.Y) && _window.ContainsGlobal(start.X + width - 1, start.Y + height - 1))
+					GenVars.structures.AddProtectedStructure(new Rectangle(_window.ToLocalX(start.X), start.Y, width, height));
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalOasisVersion)
+		{
+			GenVars.numOasis = 0;
+			foreach ((GlobalTilePosition center, int width) in generator.InitialRegion.OasisPositions)
+			{
+				if (!_window!.ContainsGlobal(center.X, center.Y)) continue;
+				int index = GenVars.numOasis++;
+				GenVars.oasisPosition[index] = new Point(_window.ToLocalX(center.X), center.Y);
+				GenVars.oasisWidth[index] = width;
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalShellPilesVersion && generator.InitialRegion.ShellStarts is { } shells)
+		{
+			if (_window!.ContainsGlobal(shells.Left.X, shells.Left.Y))
+			{
+				GenVars.shellStartXLeft = _window.ToLocalX(shells.Left.X);
+				GenVars.shellStartYLeft = shells.Left.Y;
+			}
+			if (_window.ContainsGlobal(shells.Right.X, shells.Right.Y))
+			{
+				GenVars.shellStartXRight = _window.ToLocalX(shells.Right.X);
+				GenVars.shellStartYRight = shells.Right.Y;
+			}
+		}
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalSmoothWorldVersion)
+			PublishInitialCrackedBricks(generator.InitialRegion, _window!);
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalBuriedChestsVersion)
+			ProjectInitialDecorationState(generator, _window!);
+		if (settings.GeneratorVersion >= ChunkGenerator.RegionalSettleLiquidsVersion && generator.InitialRegion.SettleQuickFall)
+			Liquid.quickFall = true;
+		for (int version = ChunkGenerator.RegionalJungleChestsVersion; version <= Math.Min(settings.GeneratorVersion, ChunkGenerator.RegionalJunglePlantsVersion); version++)
+			foreach ((ushort type, bool solid) in generator.InitialRegion.SolidityChanges(version)) Main.tileSolid[type] = solid;
+		Mod.Logger.Info($"Initial terrain v{generator.ActiveVersion}, {coords.Count} chunks: first={firstChunkMs}ms, remaining={chunksMs - firstChunkMs}ms, publish={clock.ElapsedMilliseconds - chunksMs}ms, setup={setupMs}ms, firstReady={setupMs + firstChunkMs}ms, second={secondChunkMs}ms, maxRemaining={maxRemainingMs}ms, owner={slowestOwner}");
+	}
+
+	internal static void PublishInitialCrackedBricks(RegionalTerrain region, ActiveWindow window)
+	{
+		while (Main.netMode != NetmodeID.MultiplayerClient && region.PublishedCrackedBrickEffects < region.CrackedBrickEffects.Count)
+		{
+			RegionalTerrain.CrackedBrickEffect effect = region.CrackedBrickEffects[region.PublishedCrackedBrickEffects++];
+			if (!window.ContainsGlobal(effect.Tile.X, effect.Tile.Y)) continue;
+			int x = window.ToLocalX(effect.Tile.X), y = effect.Tile.Y;
+			if (effect.BrickType == 0)
+			{
+				if (Main.netMode == NetmodeID.Server) NetMessage.TrySendData(MessageID.TileManipulation, number: 20, number2: x, number3: y);
+			}
+			else
+			{
+				int type = ProjectileID.BlueDungeonDebris + effect.BrickType - TileID.CrackedBlueDungeonBrick;
+				int slot = Projectile.NewProjectile(new EntitySource_TileBreak(x, y), x * 16 + 8, y * 16 + 8, 0f, 0.41f, type, 20, 0f, Main.myPlayer);
+				Projectile projectile = Main.projectile[slot];
+				if (Main.netMode == NetmodeID.Server) projectile.netUpdate = true;
+				projectile.wet = effect.Wet && !projectile.ignoreWater;
+				projectile.honeyWet = Collision.honey = effect.Wet && effect.Liquid == LiquidKind.Honey;
+				projectile.shimmerWet = Collision.shimmer = effect.Wet && effect.Liquid == LiquidKind.Shimmer;
+			}
+		}
+	}
+
+	internal static void ProjectInitialDecorationState(ChunkGenerator generator, ActiveWindow window)
+	{
+		RegionalTerrain region = generator.InitialRegion;
+		GenVars.extraBastStatueCount = region.InitialBastCount;
+		GenVars.hellChest = region.StructureHellChestIndex;
+		GenVars.generatedShadowKey = region.StructureShadowKeyGenerated;
+		foreach (StoneRectangle room in region.InitialCaveRooms)
+			GenVars.structures.AddProtectedStructure(new Rectangle(window.ToLocalX(room.X), room.Y, room.Width, room.Height));
+		if (generator.ActiveVersion >= ChunkGenerator.RegionalJungleChestsPlacementVersion)
+			GenVars.JungleItemCount = region.InitialJungleLootIndex;
+		if (generator.ActiveVersion >= ChunkGenerator.RegionalSpiderCavesVersion)
+			(WorldGen.numTileCount, WorldGen.maxTileCount, WorldGen.rockCount, WorldGen.iceCount, WorldGen.sandCount, WorldGen.lavaCount, WorldGen.shroomCount) = region.CaveCounts;
+		if (region.MossState is { } moss)
+		{
+			FieldInfo palette = typeof(WorldGen).GetField("mossType", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+			moss.Colors.CopyTo((int[])palette.GetValue(null)!, 0);
+			typeof(WorldGen).GetField("neonMossType", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(null, moss.Neon);
+			if (moss.Tile != 0) (GenVars.mossTile, GenVars.mossWall) = (moss.Tile, moss.Wall);
+		}
+		if (region.InitialMerge is { } merge)
+		{
+			const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+			typeof(WorldGen).GetField("mergeUp", flags)!.SetValue(null, merge.Up);
+			typeof(WorldGen).GetField("mergeDown", flags)!.SetValue(null, merge.Down);
+			typeof(WorldGen).GetField("mergeLeft", flags)!.SetValue(null, merge.Left);
+			typeof(WorldGen).GetField("mergeRight", flags)!.SetValue(null, merge.Right);
+		}
+		if (generator.ActiveVersion >= ChunkGenerator.RegionalFloatingIslandHousesVersion)
+			GenVars.skyIslandHouseCount = region.InitialFurnishedIslandCount;
+		if (generator.ActiveVersion >= ChunkGenerator.RegionalSurfaceOreAndStoneVersion)
+		{
+			GenVars.numOrePatch = 0;
+			foreach (int globalX in region.InitialOrePatches)
+				GenVars.orePatchX[GenVars.numOrePatch++] = window.ToLocalX(globalX);
+		}
+		if (generator.ActiveVersion >= ChunkGenerator.RegionalPlaceFallenLogVersion)
+		{
+			(int x, int y) = region.InitialFallenLog;
+			GenVars.logX = x < 0 ? x : window.ToLocalX(x);
+			GenVars.logY = y;
+		}
+	}
+
+	internal static void ProjectInitialIslands(ActiveWindow window, IEnumerable<StructureOrigin> origins, bool housesComplete)
+	{
+		GenVars.numIslandHouses = 0;
+		GenVars.skyIslandHouseCount = 0;
+		foreach (StructureOrigin origin in origins.OrderBy(island => island.IslandOrder))
+		{
+			int slot = GenVars.numIslandHouses++;
+			GenVars.floatingIslandHouseX[slot] = window.ToLocalX(origin.OriginX);
+			GenVars.floatingIslandHouseY[slot] = origin.OriginY;
+			GenVars.floatingIslandStyle[slot] = origin.IslandStyle;
+			GenVars.skyLake[slot] = origin.IsSkyLake;
+			if (housesComplete && !origin.IsSkyLake) GenVars.skyIslandHouseCount++;
 		}
 	}
 
@@ -427,7 +733,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_window = null;
 			_store = null;
 			_generator = null;
-			_lastSyncedOriginX = 0L;
+			_lastSyncedLayout = null;
 			_hasWorldSpawn = false;
 			_worldSpawnGlobalX = 0L;
 			_worldSpawnTileY = 0;
@@ -438,9 +744,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		bool hasLegacyData = HasLegacyInfiniteWorldData(tag);
 		if (!hasInfiniteWorldMarker && !hasLegacyData)
 		{
+			_terrainVersion = ChunkGenerator.DirectSamplingVersion;
+			_regionSettings = null;
 			_initialized = false;
 			_window = CreateActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
-			_lastSyncedOriginX = 0L;
+			_lastSyncedLayout = null;
 			_store = new TwldChunkStore();
 			EnsureRuntime();
 			TryCaptureWorldSpawnTruthFromMain();
@@ -452,27 +760,46 @@ public sealed class InfiniteWorldSystem : ModSystem
 			throw new InvalidDataException($"Unsupported TerrariaInfiniteWorld save format version {tag.GetInt("saveFormatVersion")}.");
 		}
 
-		_initialized = tag.GetBool("initialized");
-		long originX = tag.ContainsKey("originX") ? AlignWindowOriginToChunk(tag.GetLong("originX")) : 0L;
-		_window = CreateActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
-		_lastSyncedOriginX = originX;
-		_store = new TwldChunkStore();
-		TwldChunkStore twldStore = (TwldChunkStore)_store;
-		int skippedChunkCount = twldStore.LoadWorldData(tag, out bool chunksContainerCorrupted);
+		int savedTerrainVersion = tag.ContainsKey(TerrainVersionKey) ? tag.GetInt(TerrainVersionKey) : ChunkGenerator.LegacyVersion;
+		if (savedTerrainVersion < ChunkGenerator.LegacyVersion || savedTerrainVersion > ChunkGenerator.GeneratorVersion)
+			throw new InvalidDataException($"Unsupported infinite-world terrain generator version {savedTerrainVersion}.");
+
+		TwldChunkStore loadedStore = new();
+		int skippedChunkCount = loadedStore.LoadWorldData(tag, out bool chunksContainerCorrupted);
 		if (chunksContainerCorrupted)
 		{
-			string twldPath = Path.ChangeExtension(Main.worldPathName, ".twld");
-			bool hasTwldBackup = FileUtilities.Exists(twldPath + ".bak", Main.ActiveWorldFileData?.IsCloudSave == true);
-			if (hasTwldBackup)
-			{
-				throw new InvalidDataException("Infinite world chunk container is corrupted. Falling back to tModLoader backup recovery.");
-			}
-
-			Mod.Logger.Warn("Infinite world chunk container is corrupted and no .twld.bak backup was found. Loading with an empty chunk store.");
+			throw new InvalidDataException("Infinite world chunk container is unreadable. Restore a backup before loading this world.");
 		}
 		else if (skippedChunkCount > 0)
 		{
-			Mod.Logger.Warn($"Skipped {skippedChunkCount} corrupted infinite-world chunks while loading world data.");
+			throw new InvalidDataException($"Failed to read {skippedChunkCount} saved infinite-world chunks. Restore a backup before loading this world.");
+		}
+
+		_initialized = tag.GetBool("initialized");
+		long originX = tag.ContainsKey("originX") ? AlignWindowOriginToChunk(tag.GetLong("originX")) : 0L;
+		_window = CreateActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		_lastSyncedLayout = _window;
+		_store = loadedStore;
+		// 版本8已落盘的完整区块继续读取快照，缺失区块使用统一算法。
+		if (savedTerrainVersion == ChunkGenerator.VanillaTileWritesVersion)
+			savedTerrainVersion = ChunkGenerator.DirectSamplingVersion;
+		TerrainRegionSettings? regions = null;
+		if (savedTerrainVersion >= ChunkGenerator.RegionalTerrainVersion)
+		{
+			if (!tag.ContainsKey(RegionSettingsKey)) throw new InvalidDataException("Missing infinite terrain region settings.");
+			regions = JsonSerializer.Deserialize<TerrainRegionSettings>(tag.GetString(RegionSettingsKey));
+			if (regions == null || regions.Width != Main.maxTilesX || regions.Height != Main.maxTilesY)
+				throw new InvalidDataException("Invalid infinite terrain region dimensions.");
+			regions = regions with { StructureAdapter = StructureAdapter };
+		}
+		if (_terrainVersion != savedTerrainVersion || _regionSettings != regions)
+		{
+			// OnWorldLoad 可先于模组数据加载创建生成器，此时还未开始区块更新。
+			_chunkPump?.Dispose();
+			_chunkPump = null;
+			_generator = null;
+			_terrainVersion = savedTerrainVersion;
+			_regionSettings = regions;
 		}
 
 		EnsureRuntime();
@@ -505,6 +832,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		tag["saveFormatVersion"] = SaveFormatVersion;
+		tag[TerrainVersionKey] = _terrainVersion;
+		if (_regionSettings != null) tag[RegionSettingsKey] = JsonSerializer.Serialize(_regionSettings);
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = AlignWindowOriginToChunk(_window?.OriginX ?? 0L);
@@ -516,8 +845,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		if (_store is TwldChunkStore twldStore)
 		{
-			// The active window is already persisted by vanilla .wld/.twld save data.
-			// Keep runtime chunk state intact and filter active chunks only at export time.
+			// 活动窗口已由原版 .wld/.twld 存档持久化。
+			// 保持运行时 chunk 状态不变，仅在导出时筛选活动 chunk。
 			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 			twldStore.SaveWorldData(tag, activeChunks);
 		}
@@ -553,45 +882,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	public override void NetSend(BinaryWriter writer)
 	{
-		if (!IsInfiniteWorld)
-		{
-			writer.Write(false);
-			writer.Write(false);
-			writer.Write(0L);
-			writer.Write(Main.maxTilesX);
-			writer.Write(Main.maxTilesY);
-			writer.Write(false);
-			writer.Write(false);
-			writer.Write(false);
-			writer.Write(0L);
-			writer.Write(0);
-			return;
-		}
-
-		EnsureRuntime();
-		if (!UsesRemoteWindowState)
-		{
-			RefreshDynamicBoundaryCoverage();
-		}
-
-		writer.Write(IsInfiniteWorld);
-		writer.Write(_initialized);
-		writer.Write(AlignWindowOriginToChunk(_window?.OriginX ?? 0L));
-		writer.Write(_window?.Width ?? Main.maxTilesX);
-		writer.Write(_window?.Height ?? Main.maxTilesY);
-		writer.Write(_leftEdgeGenerated);
-		writer.Write(_rightEdgeGenerated);
-		writer.Write(_hasWorldSpawn);
-		writer.Write(_worldSpawnGlobalX);
-		writer.Write(_worldSpawnTileY);
+		TryGetWindowState(out InfiniteWorldWindowSyncState state);
+		state.Write(writer);
+		writer.Write(state.IsInfiniteWorld && _hasWorldSpawn);
+		writer.Write(state.IsInfiniteWorld ? _worldSpawnGlobalX : 0L);
+		writer.Write(state.IsInfiniteWorld ? _worldSpawnTileY : 0);
 	}
 
 	public override void NetReceive(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
+		InfiniteWorldWindowSyncState state = InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
 		bool hasWorldSpawn = reader.ReadBoolean();
 		long worldSpawnGlobalX = reader.ReadInt64();
 		int worldSpawnTileY = reader.ReadInt32();
+		if (state.IsInfiniteWorld && state.Revision < _receivedLayoutRevision)
+			return;
 		ReceiveWindowState(state);
 		if (!IsInfiniteWorld)
 		{
@@ -681,6 +986,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
+			if (_preloadCountdown == 0)
+			{
+				PreparePlayerChunkColumns();
+				_preloadCountdown = PreloadRefreshTicks;
+			}
+			_preloadCountdown--;
 			TryRecenterAroundPlayers();
 			MarkActivePlayerAreasDirty();
 			SyncWindowStateIfNeeded(force: false);
@@ -701,6 +1012,88 @@ public sealed class InfiniteWorldSystem : ModSystem
 			_autosaveTimer = 0;
 			FlushActiveWindow();
 		}
+
+		// 把后台已完成的 chunk 按帧预算写进世界，并补充在途任务。
+		_chunkPump?.Pump(ApplyPumpedChunk);
+		LogChunkPumpStats();
+	}
+
+	/// <summary>
+	/// 每 10 秒打印一次生成泵统计，用来判断 recenter 卡顿到底来自生成耗时还是调度。
+	/// </summary>
+	private void LogChunkPumpStats()
+	{
+		if (_chunkPump == null)
+		{
+			return;
+		}
+
+		if (++_pumpStatsLogTimer < 600)
+		{
+			return;
+		}
+
+		_pumpStatsLogTimer = 0;
+		ChunkPumpStats stats = _chunkPump.GetStats();
+		if (stats.Queued == 0 && stats.InFlight == 0 && stats.Completed == 0 && stats.AppliedTotal == 0)
+		{
+			return;
+		}
+
+		Mod.Logger.Info(
+			$"[InfiniteWorld] chunk pump: queued={stats.Queued} inFlight={stats.InFlight} " +
+			$"avgGen={stats.AverageGenerationMs:0.0}ms applied={stats.AppliedTotal} " +
+			$"stale={stats.DroppedStale} overflow={stats.DroppedOverflow}");
+	}
+
+	private static ChunkPumpSettings ResolveChunkPumpSettings()
+	{
+		if (Main.netMode == NetmodeID.Server)
+		{
+			return ChunkPumpSettings.Default;
+		}
+
+		if (Main.netMode == NetmodeID.MultiplayerClient)
+		{
+			return ChunkPumpSettings.LowLatency;
+		}
+
+		return ChunkPumpSettings.HighThroughput;
+	}
+
+	/// <summary>
+	/// 泵的应用回调（主线程）。
+	/// 落盘与窗口位置无关：recenter 预生成的 chunk 在窗口移动前也必须先存进 store，
+	/// 否则移动后重新生成会丢掉结构注册表已经产生的跨区块一致性。
+	/// 只有确实落在当前窗口内的 chunk 才写 Main.tile 并做 section framing。
+	/// </summary>
+	private bool ApplyPumpedChunk(ChunkData chunk)
+	{
+		// 请求排队后可能已捕获到更新的快照，迟到的生成结果不能覆盖它。
+		if (_window == null || _store == null || _store.Exists(chunk.Coord))
+		{
+			return false;
+		}
+
+		SaveChunk(chunk);
+
+		long chunkStartX = _geometry.GetChunkStartX(chunk.Coord);
+		int chunkStartY = _geometry.GetChunkStartY(chunk.Coord);
+		int chunkEndY = chunkStartY + chunk.Height - 1;
+
+		if (!_window.ContainsGlobal(chunkStartX, 0))
+		{
+			return true;
+		}
+
+		if (chunkEndY < 0 || chunkStartY >= _window.Height)
+		{
+			return true;
+		}
+
+		ApplyChunk(chunk);
+		FrameChunkRange(new[] { chunk.Coord });
+		return true;
 	}
 
 	private void MarkActivePlayerAreasDirty()
@@ -766,7 +1159,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		globalPixelX = (double)_window.OriginX * 16d + player.position.X;
+		int localX = (int)Math.Floor(player.position.X / 16d);
+		if (!_window.ContainsLocal(localX, 0))
+			return false;
+		globalPixelX = _window.ToGlobalX(localX) * 16d + (player.position.X - localX * 16d);
 		pixelY = player.position.Y;
 		return true;
 	}
@@ -794,19 +1190,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		long previousOriginX = _window.OriginX;
 		long globalTileX = (long)Math.Floor(globalPixelX / 16d);
-		if (!MoveWindowToContain(globalTileX))
+		if (!MoveWindowToContain(globalTileX, player))
 		{
 			return false;
 		}
 
-		if (Main.netMode == NetmodeID.Server && previousOriginX != _window.OriginX)
-		{
-			SyncWindowStateIfNeeded(force: true);
-		}
-
-		float localPixelX = (float)(globalPixelX - (double)_window.OriginX * 16d);
+		float localPixelX = (float)(_window.ToLocalX(globalTileX) * 16d + (globalPixelX - globalTileX * 16d));
 		if (localPixelX < 0f || localPixelX > _window.Width * 16f - player.width)
 		{
 			return false;
@@ -864,7 +1254,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return true;
 	}
 
-	private bool TryProjectWorldSpawnIntoWindow(ref int floorX, ref int floorY, out bool foundSafeSpawnArea)
+	private bool TryProjectWorldSpawnIntoWindow(Player player, ref int floorX, ref int floorY, out bool foundSafeSpawnArea)
 	{
 		foundSafeSpawnArea = false;
 		if (!IsInfiniteWorld || !_initialized || _window == null || Main.gameMenu)
@@ -878,7 +1268,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		long globalSpawnX = _worldSpawnGlobalX;
-		if (!MoveWindowToLoadedTeleportView(globalSpawnX))
+		if (!MoveWindowToContain(globalSpawnX, player))
 		{
 			return false;
 		}
@@ -917,11 +1307,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		// Match the inverse of vanilla Spawn_SetPosition as closely as possible:
-		// X = floorX * 16 + 8 - width / 2, Y = floorY * 16 - height.
+		// 尽量与原版 Spawn_SetPosition 的逆运算保持一致：
+		// X = floorX * 16 + 8 - width / 2，Y = floorY * 16 - height。
 		long spawnGlobalTileX = (long)Math.Round((globalPixelX + player.width / 2d - 8d) / 16d, MidpointRounding.AwayFromZero);
 		int spawnTileY = Math.Clamp((int)Math.Round((pixelY + player.height) / 16f, MidpointRounding.AwayFromZero), 0, Main.maxTilesY - 1);
-		if (!MoveWindowToContain(spawnGlobalTileX))
+		if (!MoveWindowToContain(spawnGlobalTileX, player))
 		{
 			return false;
 		}
@@ -942,14 +1332,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		if (Main.spawnTileY < 0)
+		if (Main.spawnTileY < 0 || (_window != null && !_window.ContainsLocal(Main.spawnTileX, Main.spawnTileY)))
 		{
 			return false;
 		}
 
 		_worldSpawnGlobalX = _window == null
 			? Main.spawnTileX
-			: _window.OriginX + Main.spawnTileX;
+			: _window.ToGlobalX(Main.spawnTileX);
 		_worldSpawnTileY = Main.spawnTileY;
 		_hasWorldSpawn = true;
 		return true;
@@ -968,7 +1358,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return WorldGen.InWorld(localTileX, localTileY, 0);
 	}
 
-	internal bool TryProjectGlobalTileIntoWindow(long globalTileX, int tileY, out int localTileX, out int localTileY)
+	private bool TryProjectGlobalTileIntoWindow(Player player, long globalTileX, int tileY, out int localTileX, out int localTileY)
 	{
 		localTileX = 0;
 		localTileY = tileY;
@@ -978,7 +1368,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureRuntime();
-		if (_window == null || !MoveWindowToContain(globalTileX))
+		if (_window == null || !MoveWindowToContain(globalTileX, player))
 		{
 			return false;
 		}
@@ -990,12 +1380,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	internal bool TrySetInfiniteBedSpawn(Player player, int localTileX, int tileY)
 	{
-		if (!IsInfiniteWorld || _window == null)
+		if (!IsInfiniteWorld || _window == null || !_window.ContainsLocal(localTileX, tileY))
 		{
 			return false;
 		}
 
-		long globalTileX = _window.OriginX + localTileX;
+		long globalTileX = _window.ToGlobalX(localTileX);
 		player.GetModPlayer<InfiniteWorldPlayer>().SetInfiniteBedSpawn(globalTileX, tileY);
 		return true;
 	}
@@ -1010,7 +1400,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		return TryProjectGlobalTileIntoWindow(globalTileX, tileY, out localTileX, out localTileY);
+		return TryProjectGlobalTileIntoWindow(player, globalTileX, tileY, out localTileX, out localTileY);
 	}
 
 	internal void MigrateLegacyBedSpawn(Player player)
@@ -1043,30 +1433,6 @@ public sealed class InfiniteWorldSystem : ModSystem
 			RemoteClient.CheckSection(player.whoAmI, player.position);
 			NetMessage.SendData(MessageID.TeleportEntity, -1, -1, null, 0, player.whoAmI, position.X, position.Y, style, failed ? 1 : 0);
 		}
-	}
-
-	private bool MoveWindowToLoadedTeleportView(long globalTileX)
-	{
-		if (Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			return _window?.ContainsGlobal(globalTileX, 0) == true;
-		}
-
-		if (_window == null)
-		{
-			return false;
-		}
-
-		if (_window.ContainsGlobal(globalTileX, 0))
-		{
-			return true;
-		}
-
-		long oldOriginX = _window.OriginX;
-		long desiredOriginX = globalTileX - _window.Width / 2L;
-		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
-		MoveWindowChunkAligned(newOriginX, syncWindowState: true);
-		return _window.ContainsGlobal(globalTileX, 0);
 	}
 
 	private static int FindWorldSpawnFloorY(int floorX, int floorY)
@@ -1218,7 +1584,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return orig(self, ref floorX, ref floorY);
 		}
 
-		if (!system.TryProjectWorldSpawnIntoWindow(ref floorX, ref floorY, out bool foundSafeSpawnArea))
+		if (!system.TryProjectWorldSpawnIntoWindow(self, ref floorX, ref floorY, out bool foundSafeSpawnArea))
 		{
 			return orig(self, ref floorX, ref floorY);
 		}
@@ -1408,7 +1774,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// Biome spread is allowed everywhere in deterministic generation mode.
+		// 确定性生成模式下，群系蔓延伸用原版的全局范围判定。
 		orig(i, j);
 	}
 
@@ -1724,8 +2090,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		originX = _window?.OriginX ?? 0L;
-		return _window != null;
+		bool contiguous = _window?.IsContiguous == true;
+		originX = contiguous ? _window!.OriginX : 0L;
+		return contiguous;
 	}
 
 	internal bool TryGetDebugViewSnapshot(out ActiveWindow window, out ChunkCoord[] activeChunks, out int chunkWidth, out int chunkHeight, out int recenterThresholdTiles)
@@ -1734,13 +2101,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 		chunkHeight = _geometry.Height;
 		recenterThresholdTiles = _config.RecenterThresholdTiles;
 		activeChunks = Array.Empty<ChunkCoord>();
-		window = CreateActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
+		window = _window ?? CreateActiveWindow(0L, Main.maxTilesX, Main.maxTilesY);
 		if (!IsInfiniteWorld || _window == null)
 		{
 			return false;
 		}
 
-		window = CreateActiveWindow(_window.OriginX, _window.Width, _window.Height);
 		activeChunks = EnumerateActiveChunks().ToArray();
 		return true;
 	}
@@ -1783,7 +2149,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private void UpdateDynamicWorldBounds()
 	{
 		bool generated = _initialized && (Main.netMode == NetmodeID.MultiplayerClient || _store != null);
-		_boundaries.Apply(_window, generated, _leftEdgeGenerated, _rightEdgeGenerated);
+		bool leftOpen = generated && _leftEdgeGenerated && GetSafeRecenterShift(-1) != 0;
+		bool rightOpen = generated && _rightEdgeGenerated && GetSafeRecenterShift(1) != 0;
+		_boundaries.Apply(_window, generated, leftOpen, rightOpen);
 	}
 
 	private void RefreshDynamicBoundaryCoverage()
@@ -1863,6 +2231,39 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	private void PreparePlayerChunkColumns()
+	{
+		if (_window == null || _store == null || _chunkPump == null)
+			return;
+
+		_requestedColumns.Clear();
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			int tileX = (int)Math.Floor(player.Center.X / 16d);
+			if (!player.active || player.dead || !_window.ContainsLocal(tileX, 0))
+				continue;
+
+			GlobalRange columns = _geometry.GetPreloadColumns(_window.ToGlobalX(tileX), _window.Width);
+			for (long column = columns.LeftInclusive; column <= columns.RightInclusive; column++)
+				_requestedColumns.Add(column);
+		}
+
+		int lastRow = ChunkGeometry.FloorDiv(_window.Height - 1, _geometry.Height);
+		foreach (long column in _requestedColumns)
+		{
+			if (_window.ContainsGlobal(_geometry.GetChunkStartX(new ChunkCoord(column, 0)), 0))
+				continue;
+
+			for (int row = 0; row <= lastRow; row++)
+			{
+				ChunkCoord coord = new(column, row);
+				if (!_store.Exists(coord))
+					_chunkPump.Request(coord, ChunkGenPriority.Background);
+			}
+		}
+	}
+
 	private bool IsNearLeftRecenterBoundary(int tileX)
 	{
 		return tileX < GetRecenterPreloadThresholdTiles();
@@ -1873,12 +2274,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return tileX > _window!.Width - GetRecenterPreloadThresholdTiles();
 	}
 
+	/// <summary>
+	/// recenter 的预生成起点（距窗口边缘的格数）。
+	/// 必须显著大于 recenter 触发点（<see cref="InfiniteWorldConfig.RecenterThresholdTiles"/>）：
+	/// 否则 entering chunk 会全压在触发之后才生成，玩家先撞软墙、再看到地形补上来。
+	/// </summary>
 	private int GetRecenterPreloadThresholdTiles()
 	{
-		int maxPreloadTiles = Math.Max(0, _config.RecenterThresholdTiles);
-		int minPreloadTiles = Math.Min(64, maxPreloadTiles);
-		int preloadTiles = Math.Clamp(_config.DynamicBoundaryPaddingTiles / 2, minPreloadTiles, maxPreloadTiles);
-		return Math.Min(_window!.Width / 2, _config.RecenterThresholdTiles + preloadTiles);
+		int width = _window!.Width;
+		int padded = _config.RecenterThresholdTiles + _config.DynamicBoundaryPaddingTiles / 2;
+		int byWidth = width / 3;
+		return Math.Clamp(Math.Max(padded, byWidth), 64, Math.Max(64, width / 2));
 	}
 
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
@@ -1893,39 +2299,28 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return false;
 		}
 
-		long oldOriginX = _window.OriginX;
-		long newOriginX = GetRecenterTargetOriginX(direction);
-		(_, _, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
-		bool prepared = false;
-		foreach (ChunkCoord coord in enteringChunks)
+		int shiftTiles = GetRecenterShiftTiles();
+		long firstColumn = _geometry.GetChunkCoord(_window.ToGlobalX(0), 0).X;
+		long pastLastColumn = firstColumn + _window.Width / _geometry.Width;
+		int count = shiftTiles / _geometry.Width;
+		long start = direction < 0 ? firstColumn - count : pastLastColumn;
+		int lastRow = ChunkGeometry.FloorDiv(_window.Height - 1, _geometry.Height);
+		bool ready = true;
+		for (long column = start; column < start + count; column++)
 		{
-			if (IsChunkGenerated(coord))
+			for (int row = 0; row <= lastRow; row++)
 			{
-				continue;
-			}
+				ChunkCoord coord = new(column, row);
+				if (IsChunkGenerated(coord))
+					continue;
 
-			if (!generateMissing || _generator == null)
-			{
-				return false;
+				ready = false;
+				if (generateMissing && !_store.Exists(coord))
+					_chunkPump?.Request(coord, ChunkGenPriority.Predictive);
 			}
-
-			if (!prepared && _generator is IChunkGeneratorPreloader preloader)
-			{
-				// Overlap chunks stay in the active window and are captured during the move.
-				// Only the entering strip must already exist before recentering.
-				preloader.Prepare(enteringChunks, _geometry);
-				prepared = true;
-			}
-
-			ChunkData chunk = _generator.Generate(coord, _geometry);
-			if (!chunk.Generated)
-			{
-				return false;
-			}
-
-			SaveChunk(chunk);
 		}
-		return true;
+
+		return ready;
 	}
 
 	internal bool IsChunkGenerated(ChunkCoord coord)
@@ -1939,15 +2334,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return chunk?.Generated == true;
 	}
 
-	private long GetRecenterTargetOriginX(int direction)
-	{
-		int normalizedDirection = direction < 0 ? -1 : 1;
-		return _window!.OriginX + normalizedDirection * (long)GetRecenterShiftTiles();
-	}
-
 	private int GetRecenterShiftTiles()
 	{
-		return Math.Min(_config.RecenterShiftTiles, _window!.Width / 3);
+		int limit = Math.Min(_config.RecenterShiftTiles, _window!.Width / 3);
+		return limit / _geometry.Width * _geometry.Width;
 	}
 
 	internal bool TryGetWindowState(out InfiniteWorldWindowSyncState state, bool refreshBoundaryCoverage = true)
@@ -1970,8 +2360,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			RefreshDynamicBoundaryCoverage();
 		}
 
-		long originX = AlignWindowOriginToChunk(_window.OriginX);
-		state = new InfiniteWorldWindowSyncState(IsInfiniteWorld, _initialized, originX, _window.Width, _window.Height, _leftEdgeGenerated, _rightEdgeGenerated);
+		bool leftOpen = _leftEdgeGenerated && GetSafeRecenterShift(-1) != 0;
+		bool rightOpen = _rightEdgeGenerated && GetSafeRecenterShift(1) != 0;
+		state = new InfiniteWorldWindowSyncState(_window, UsesRemoteWindowState ? _receivedLayoutRevision : _layoutRevision, _initialized, leftOpen, rightOpen);
 		return true;
 	}
 
@@ -1987,25 +2378,25 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		long alignedOriginX = AlignWindowOriginToChunk(state.OriginX);
-		long previousOriginX = _window?.OriginX ?? alignedOriginX;
-		int previousWidth = _window?.Width ?? state.Width;
-		int previousHeight = _window?.Height ?? state.Height;
+		ActiveWindow next = state.Layout!;
+		if (state.Revision < _receivedLayoutRevision)
+			return;
+		bool layoutChanged = _window == null || !_window.Columns.SequenceEqual(next.Columns);
+		if (state.Revision == _receivedLayoutRevision && layoutChanged)
+			throw new InvalidDataException("Conflicting window layouts for the same revision.");
 		bool wasInitialized = _initialized;
-		bool shouldShiftClientEntities = UsesRemoteWindowState
-			&& _initialized
-			&& _window != null
-			&& previousOriginX != alignedOriginX;
-		bool shouldRefreshClientMap = UsesRemoteWindowState
-			&& (wasInitialized != state.Initialized || previousOriginX != alignedOriginX || previousWidth != state.Width || previousHeight != state.Height);
+		ActiveWindow? previous = _window;
+		bool shouldMove = UsesRemoteWindowState && wasInitialized && previous != null && layoutChanged;
+		WindowColumnTransition? transition = shouldMove ? new WindowColumnTransition(previous!, next) : null;
+		bool shouldRefreshClientMap = UsesRemoteWindowState && (wasInitialized != state.Initialized || layoutChanged);
 		if (UsesRemoteWindowState && wasInitialized && _window != null && shouldRefreshClientMap)
 		{
 			ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
 		}
 
 		_initialized = state.Initialized;
-		_window = CreateActiveWindow(alignedOriginX, state.Width, state.Height);
-		_lastSyncedOriginX = alignedOriginX;
+		_window = layoutChanged ? next : previous!;
+		_receivedLayoutRevision = state.Revision;
 		EnsureRuntime();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
@@ -2020,9 +2411,11 @@ public sealed class InfiniteWorldSystem : ModSystem
 		UpdateDynamicWorldBounds();
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
-			if (shouldShiftClientEntities)
+			if (transition != null)
 			{
-				ShiftEntities((previousOriginX - alignedOriginX) * 16f);
+				ShiftEntities(previous!, next);
+				RemapLocalTiles(transition);
+				RemapClientSectionState(transition);
 			}
 
 			if (shouldRefreshClientMap)
@@ -2051,7 +2444,34 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private void SyncWindowStateIfNeeded(bool force)
+	private static void RemapClientSectionState(WindowColumnTransition transition)
+	{
+		WorldSections previous = Main.sectionManager;
+		WorldSections moved = new(Main.maxSectionsX, Main.maxSectionsY);
+		for (int x = 0; x < Main.maxSectionsX; x++)
+		{
+			int source = transition.SourceSlots[x];
+			if (source < 0)
+				continue;
+			for (int y = 0; y < Main.maxSectionsY; y++)
+			{
+				if (!previous.SectionLoaded(source, y))
+				{
+					continue;
+				}
+
+				moved.SetSectionLoaded(x, y);
+				if (previous.SectionFramed(source, y) && !previous.SectionNeedsRefresh(source, y))
+				{
+					moved.SetSectionFramed(x, y);
+				}
+			}
+		}
+
+		Main.sectionManager = moved;
+	}
+
+	private void SyncWindowStateIfNeeded(bool force, WindowColumnTransition? transition = null)
 	{
 		if (Main.netMode != NetmodeID.Server || !TryGetWindowState(out InfiniteWorldWindowSyncState state))
 		{
@@ -2060,24 +2480,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		_windowSyncTimer++;
 		bool boundaryChanged = state.LeftEdgeGenerated != _lastSyncedLeftEdgeGenerated || state.RightEdgeGenerated != _lastSyncedRightEdgeGenerated;
-		if (!force && state.OriginX == _lastSyncedOriginX && !boundaryChanged && _windowSyncTimer < WindowSyncIntervalTicks)
+		if (!force && state.Layout == _lastSyncedLayout && !boundaryChanged && _windowSyncTimer < WindowSyncIntervalTicks)
 		{
 			return;
 		}
 
-		bool resyncSections = force || state.OriginX != _lastSyncedOriginX;
+		if (transition == null && _lastSyncedLayout != null && state.Layout != _lastSyncedLayout)
+			transition = new WindowColumnTransition(_lastSyncedLayout, state.Layout!);
 		_windowSyncTimer = 0;
-		_lastSyncedOriginX = state.OriginX;
+		_lastSyncedLayout = state.Layout;
 		_lastSyncedLeftEdgeGenerated = state.LeftEdgeGenerated;
 		_lastSyncedRightEdgeGenerated = state.RightEdgeGenerated;
-		if (resyncSections)
-		{
-			SyncPlayerSectionsAfterWindowChange();
-		}
 
+		// 先让客户端拿到新 origin 并完成本地平移，再补发 section 数据；
+		// 反过来的话客户端会用旧窗口解释新坐标。
 		InfiniteWorldNet.SendWindowState(state);
-		if (resyncSections)
+		if (transition != null)
 		{
+			SyncPlayerSectionsAfterWindowChange(transition);
 			for (int i = 0; i < Main.maxPlayers; i++)
 			{
 				Player player = Main.player[i];
@@ -2123,7 +2543,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 			AssignUntrackedNpcSpawnLimitViews();
 			FlushActiveWindow();
 			RefreshDynamicBoundaryCoverage();
-			_lastSyncedOriginX = _window?.OriginX ?? 0L;
+			_lastSyncedLayout = _window;
 			return;
 		}
 
@@ -2139,10 +2559,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		_store ??= new TwldChunkStore();
-		_generator ??= new ChunkGenerator(
-			Main.ActiveWorldFileData?.Seed ?? Main.worldID,
-			(int)Main.worldSurface,
-			(int)Main.rockLayer);
+		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		// OnWorldLoad 可能在持久化的世界创建设置可读之前执行。
+		if (_terrainVersion >= ChunkGenerator.RegionalTerrainVersion && _regionSettings == null) return;
+		_generator ??= _terrainVersion >= ChunkGenerator.DirectSamplingVersion
+			? new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, _terrainVersion) { Regions = _regionSettings })
+			: new ChunkGenerator(seed, (int)Main.worldSurface, (int)Main.rockLayer, _terrainVersion);
+
+		_chunkPump ??= new AsyncChunkGenerationPump(_generator, _geometry, ResolveChunkPumpSettings());
 	}
 
 	public bool TryChooseSurfaceBackgroundStyle(int currentStyle, out int style)
@@ -2202,8 +2626,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private int GetScreenCenterBackgroundSourceX()
 	{
-		// In deterministic generation mode, use the local X coordinate directly
-		// since there is no segment mapping.
+		// 确定性生成模式下不存在 segment 映射，直接使用局部 X 坐标。
 		int localX = (int)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f);
 		return Math.Clamp(localX, 0, Main.maxTilesX - 1);
 	}
@@ -2269,6 +2692,42 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return sourceX > Main.caveBackX[2] ? Main.caveBackStyle[3] + 3 : Main.caveBackStyle[2] + 3;
 	}
 
+	private bool CanMoveSharedWindow(long newOriginX, Player? relocatingPlayer = null)
+	{
+		bool allowed = true;
+		if (Main.netMode == NetmodeID.Server && _window != null)
+		{
+			long shift = newOriginX - _window.OriginX;
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				RemoteClient client = Netplay.Clients[i];
+				// 入场时原版已发送旧布局的 section，但玩家还不能接收常规窗口广播。
+				if (client != null && client.IsActive && client.State >= 3 && client.State < 10)
+				{
+					allowed = false;
+					break;
+				}
+
+				Player player = Main.player[i];
+				if (!player.active || player.dead || player == relocatingPlayer)
+				{
+					continue;
+				}
+
+				double projectedLeft = player.position.X / 16d - shift;
+				double projectedRight = projectedLeft + player.width / 16d;
+				if ((shift > 0 && projectedLeft < _config.RecenterThresholdTiles) ||
+					(shift < 0 && projectedRight > _window.Width - _config.RecenterThresholdTiles))
+				{
+					allowed = false;
+					break;
+				}
+			}
+		}
+
+		return allowed;
+	}
+
 	private void TryRecenterAroundPlayers()
 	{
 		if (_window == null || Main.gameMenu)
@@ -2276,13 +2735,21 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		bool needsLeft = false;
+		bool needsRight = false;
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
-			if (TryRecenterAroundPlayer(Main.player[i]))
-			{
-				return;
-			}
+			Player player = Main.player[i];
+			if (!player.active || player.dead)
+				continue;
+
+			int x = (int)(player.Center.X / 16f);
+			int direction = GetRecenterDirection(x, x);
+			needsLeft |= direction < 0;
+			needsRight |= direction > 0;
 		}
+		if (needsLeft != needsRight)
+			TryRecenterInDirection(needsLeft ? -1 : 1);
 	}
 
 	private bool TryRecenterAroundPlayer(Player player)
@@ -2323,40 +2790,46 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return rightTile > _window!.Width - _config.RecenterThresholdTiles ? 1 : 0;
 	}
 
+	private int GetSafeRecenterShift(int direction)
+	{
+		int limit = GetRecenterShiftTiles();
+		if (Main.netMode == NetmodeID.Server)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				RemoteClient client = Netplay.Clients[i];
+				if (client != null && client.IsActive && client.State >= 3 && client.State < 10)
+				{
+					limit = 0;
+					break;
+				}
+
+				Player player = Main.player[i];
+				if (!player.active || player.dead)
+					continue;
+
+				double clearance = direction > 0 ? player.position.X / 16d
+					: _window!.Width - ((double)player.position.X + player.width) / 16d;
+				limit = (int)Math.Clamp(clearance - _config.RecenterThresholdTiles, 0d, limit);
+			}
+		}
+
+		return direction * (limit / _geometry.Width * _geometry.Width);
+	}
+
 	private bool TryRecenterInDirection(int direction)
 	{
-		if (direction == 0 || !TryEnsureRecenterTargetWindowReady(direction, generateMissing: true))
+		int shift = direction == 0 ? 0 : GetSafeRecenterShift(direction);
+		bool ready = shift != 0 && TryEnsureRecenterTargetWindowReady(direction, generateMissing: true);
+		if (ready)
 		{
-			return false;
+			long origin = checked(_window!.OriginX + shift);
+			ready = ExecuteChunkAlignedWindowMove(CreateActiveWindow(origin, _window.Width, _window.Height));
 		}
-
-		Recenter(direction);
-		return true;
+		return ready;
 	}
 
-	private void Recenter(int direction)
-	{
-		if (_window == null || UsesRemoteWindowState)
-		{
-			return;
-		}
-
-		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		int shiftTiles = GetRecenterShiftTiles();
-		long oldOriginX = _window.OriginX;
-		long newOriginX = oldOriginX + direction * (long)shiftTiles;
-		(List<ChunkCoord> overlapChunks, List<ChunkCoord> leavingChunks, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
-		ExecuteChunkAlignedWindowMove(
-			oldOriginX,
-			newOriginX,
-			overlapChunks,
-			leavingChunks,
-			enteringChunks,
-			syncWindowState: true,
-			playerAnchors);
-	}
-
-	private bool MoveWindowToContain(long globalTileX)
+	private bool MoveWindowToContain(long globalTileX, Player relocatingPlayer)
 	{
 		if (UsesRemoteWindowState)
 		{
@@ -2373,72 +2846,52 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return true;
 		}
 
-		long oldOriginX = _window.OriginX;
 		long desiredOriginX = globalTileX - _window.Width / 2L;
 		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
-		MoveWindowChunkAligned(newOriginX, syncWindowState: false);
+		if (CanMoveSharedWindow(newOriginX, relocatingPlayer))
+		{
+			ExecuteChunkAlignedWindowMove(CreateActiveWindow(newOriginX, _window.Width, _window.Height));
+		}
 		return _window.ContainsGlobal(globalTileX, 0);
 	}
 
-	private void MoveWindowChunkAligned(long newOriginX, bool syncWindowState)
+	private bool ExecuteChunkAlignedWindowMove(ActiveWindow next)
 	{
-		if (_window == null || UsesRemoteWindowState)
+		ActiveWindow previous = _window!;
+		WindowColumnTransition transition = new(previous, next);
+		List<ChunkCoord> leavingChunks = new();
+		List<ChunkCoord> overlapChunks = new();
+		List<ChunkCoord> enteringChunks = new();
+		int rows = ChunkGeometry.FloorDiv(next.Height - 1, _geometry.Height) + 1;
+		for (int slot = 0; slot < transition.SourceSlots.Length; slot++)
 		{
-			return;
-		}
+			long? oldColumn = previous.Columns[slot];
+			long? newColumn = next.Columns[slot];
+			if (oldColumn == newColumn)
+				continue;
 
-		long oldOriginX = _window.OriginX;
-		if (oldOriginX == newOriginX)
-		{
-			return;
+			if (oldColumn.HasValue && !next.ContainsGlobal(previous.ToGlobalX(slot * _geometry.Width), 0))
+			{
+				for (int row = 0; row < rows; row++)
+					leavingChunks.Add(new ChunkCoord(oldColumn.Value, row));
+			}
+			if (newColumn.HasValue)
+			{
+				List<ChunkCoord> targets = transition.SourceSlots[slot] < 0 ? enteringChunks : overlapChunks;
+				for (int row = 0; row < rows; row++)
+					targets.Add(new ChunkCoord(newColumn.Value, row));
+			}
 		}
 
 		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
-		(List<ChunkCoord> overlapChunks, List<ChunkCoord> leavingChunks, List<ChunkCoord> enteringChunks) = BuildChunkAlignedWindowMovePlan(oldOriginX, newOriginX);
-		ExecuteChunkAlignedWindowMove(oldOriginX, newOriginX, overlapChunks, leavingChunks, enteringChunks, syncWindowState, playerAnchors);
-	}
-
-	private (List<ChunkCoord> OverlapChunks, List<ChunkCoord> LeavingChunks, List<ChunkCoord> EnteringChunks) BuildChunkAlignedWindowMovePlan(long oldOriginX, long newOriginX)
-	{
-		List<ChunkCoord> oldChunks = new(EnumerateWindowChunks(oldOriginX, _window!.Width, _window.Height));
-		List<ChunkCoord> newChunks = new(EnumerateWindowChunks(newOriginX, _window.Width, _window.Height));
-		HashSet<ChunkCoord> newChunkSet = new(newChunks);
-		List<ChunkCoord> overlapChunks = new();
-		List<ChunkCoord> leavingChunks = new();
-		foreach (ChunkCoord coord in oldChunks)
+		long revision = checked(_layoutRevision + 1);
+		_chunkPump?.Invalidate();
+		if (_chunkPump?.WaitForIdle() == false)
 		{
-			if (newChunkSet.Contains(coord))
-			{
-				overlapChunks.Add(coord);
-			}
-			else
-			{
-				leavingChunks.Add(coord);
-			}
+			Mod.Logger.Warn("Postponed window change while chunk generation is still running.");
+			return false;
 		}
 
-		HashSet<ChunkCoord> oldChunkSet = new(oldChunks);
-		List<ChunkCoord> enteringChunks = new();
-		foreach (ChunkCoord coord in newChunks)
-		{
-			if (!oldChunkSet.Contains(coord))
-			{
-				enteringChunks.Add(coord);
-			}
-		}
-
-		return (overlapChunks, leavingChunks, enteringChunks);
-	}
-
-	private int ExecuteChunkAlignedWindowMove(
-		long oldOriginX,
-		long newOriginX,
-		IReadOnlyCollection<ChunkCoord> overlapChunks,
-		IReadOnlyCollection<ChunkCoord> leavingChunks,
-		IReadOnlyCollection<ChunkCoord> enteringChunks,
-		bool syncWindowState,
-		PlayerAnchor[] playerAnchors)
-	{
 		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window!);
 		MarkActiveNpcAreasDirty();
 
@@ -2461,7 +2914,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			if (_generator == null)
 			{
-				return 0;
+				return false;
 			}
 
 			if (_generator is IChunkGeneratorPreloader preloader)
@@ -2474,7 +2927,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 				ChunkData chunk = _generator.Generate(coord, _geometry);
 				if (!chunk.Generated)
 				{
-					return 0;
+					return false;
 				}
 
 				enteringChunkData[coord] = (chunk, LoadedFromStore: false);
@@ -2482,28 +2935,22 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
-		FlushWindowChunks(leavingChunks, oldOriginX);
+		FlushWindowChunks(leavingChunks);
 
-		Dictionary<ChunkCoord, ChunkData> overlapChunkData = CaptureOrLoadOverlapChunks(overlapChunks, oldOriginX);
+		Dictionary<ChunkCoord, ChunkData> overlapChunkData = CaptureOrLoadOverlapChunks(overlapChunks);
 
-		_window!.MoveOrigin(newOriginX);
-
-		int localShiftX = checked((int)(oldOriginX - newOriginX));
-		ShiftEntities(localShiftX * 16f);
-
-		ShiftLocalTiles(localShiftX);
+		_window = next;
+		_layoutRevision = revision;
+		ShiftEntities(previous, _window);
+		RemapLocalTiles(transition);
 
 		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors);
-		if (syncWindowState)
-		{
-			SyncWindowStateIfNeeded(force: true);
-		}
-
-		return overlapChunkData.Count;
+		SyncWindowStateIfNeeded(force: true, transition);
+		return true;
 	}
 
 	private long AlignWindowOriginToChunk(long originX)
@@ -2516,24 +2963,30 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return new ActiveWindow(originX, width, height, _geometry.Width);
 	}
 
-	private static void SyncPlayerSectionsAfterWindowChange()
+	private void SyncPlayerSectionsAfterWindowChange(WindowColumnTransition transition)
 	{
-		if (Main.netMode != NetmodeID.Server)
-		{
-			return;
-		}
-
-		Netplay.ResetSections();
+		int rows = Main.maxSectionsY;
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
-			Player player = Main.player[i];
 			RemoteClient client = Netplay.Clients[i];
-			if (player == null || !player.active || client == null || !client.IsConnected())
-			{
+			if (!Main.player[i].active || client == null || !client.IsConnected())
 				continue;
-			}
 
-			RemoteClient.CheckSection(i, player.position, fluff: 2);
+			bool[,] sent = client.TileSections;
+			foreach ((int source, int dest) in transition.Copies)
+			{
+				for (int row = 0; row < rows; row++)
+					sent[dest, row] = sent[source, row];
+			}
+			foreach (int dest in transition.ClearSlots)
+			{
+				for (int row = 0; row < rows; row++)
+				{
+					sent[dest, row] = false;
+					if (_window!.Columns[dest].HasValue)
+						NetMessage.SendSection(i, dest, row);
+				}
+			}
 		}
 	}
 
@@ -2544,7 +2997,10 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
+		// 地图投影不在这里捕获。Main.Map 只在两个时机可靠：窗口平移前
+		// （ExecuteChunkAlignedWindowMove）和 WorldMap.Save 钩子里。世界保存路径调用本方法时
+		// Main.Map 可能已卸载/重建，在这里捕获会让 NRE 冒进 SaveWorldData，
+		// 并连带丢掉整个 mod 的世界数据。
 		MarkActiveNpcAreasDirty();
 		List<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 		if (_generator is IChunkGeneratorPreloader preloader)
@@ -2569,8 +3025,13 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
+		// 世界正在重建：作废在途结果并独占生成器。
+		_chunkPump?.Invalidate();
+		_chunkPump?.WaitForIdle();
+
 		int loadedChunkCount = 0;
 		int generatedChunkCount = 0;
+		int regeneratedChunkCount = 0;
 
 		if (_window == null || _store == null || _generator == null)
 		{
@@ -2589,7 +3050,25 @@ public sealed class InfiniteWorldSystem : ModSystem
 		{
 			ChunkData? storedChunk = LoadStoredChunk(coord);
 			bool loadedFromStore = storedChunk != null;
-			ChunkData chunk = storedChunk ?? _generator.Generate(coord, _geometry);
+			ChunkData chunk;
+			if (storedChunk != null)
+			{
+				if (_generator is ChunkGenerator gen
+					&& !storedChunk.Generated && ChunkGenerationStages.IsBefore(storedChunk.GenerationStage, ChunkGenerationStage.Complete))
+				{
+					chunk = gen.GenerateUpToStage(coord, _geometry,
+						ChunkGenerationStage.Complete, storedChunk);
+					regeneratedChunkCount++;
+				}
+				else
+				{
+					chunk = storedChunk;
+				}
+			}
+			else
+			{
+				chunk = _generator.Generate(coord, _geometry);
+			}
 			ApplyChunk(chunk, carriedNpcs);
 			if (loadedFromStore)
 			{
@@ -2619,8 +3098,8 @@ public sealed class InfiniteWorldSystem : ModSystem
 
 		if (activeChunks.Count > 0)
 		{
-			// Mirror the vanilla section pipeline: after tiles are loaded into the local map,
-			// mark the local sections as loaded and frame them as sections rather than ad hoc chunks.
+			// 对齐原版 section 管线：图格载入局部地图后，将局部 section 标记为已加载，
+			// 并按 section 而非零散 chunk 加帧。
 			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
 			bool skippedFullSectionFrame = generatedChunkCount == 0;
 			if (!skippedFullSectionFrame)
@@ -2647,14 +3126,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 		RequestMapRedraw();
 	}
 
-	private Dictionary<ChunkCoord, ChunkData> CaptureOrLoadOverlapChunks(IReadOnlyCollection<ChunkCoord> overlapChunks, long windowOriginX)
+	private Dictionary<ChunkCoord, ChunkData> CaptureOrLoadOverlapChunks(IReadOnlyCollection<ChunkCoord> overlapChunks)
 	{
 		Dictionary<ChunkCoord, ChunkData> overlapChunkData = new(overlapChunks.Count);
 		foreach (ChunkCoord coord in overlapChunks)
 		{
 			bool captureLiveChunk = _dirtyChunks.IsDirty(coord) || _store?.Exists(coord) != true;
 			ChunkData? chunk = captureLiveChunk
-				? CaptureChunk(coord, windowOriginX, captureRange: null)
+				? CaptureChunk(coord)
 				: LoadStoredChunk(coord);
 			if (chunk != null)
 			{
@@ -2665,7 +3144,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		return overlapChunkData;
 	}
 
-	private void FlushWindowChunks(IReadOnlyCollection<ChunkCoord> coords, long windowOriginX)
+	private void FlushWindowChunks(IReadOnlyCollection<ChunkCoord> coords)
 	{
 		if (_store == null || coords.Count == 0)
 		{
@@ -2681,7 +3160,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			SaveChunk(CaptureChunk(coord, windowOriginX, captureRange: null));
+			SaveChunk(CaptureChunk(coord));
 		}
 	}
 
@@ -2757,63 +3236,24 @@ public sealed class InfiniteWorldSystem : ModSystem
 		RequestMapRedraw();
 	}
 
-	private void ShiftLocalTiles(int localShiftX)
+	private void RemapLocalTiles(WindowColumnTransition transition)
 	{
-		if (_window == null || localShiftX == 0)
+		int width = _geometry.Width;
+		int height = _window!.Height;
+		foreach ((int source, int dest) in transition.Copies)
 		{
-			return;
-		}
-
-		int width = _window.Width;
-		int height = _window.Height;
-		if (Math.Abs(localShiftX) >= width)
-		{
-			for (int x = 0; x < width; x++)
+			for (int offset = 0; offset < width; offset++)
 			{
 				for (int y = 0; y < height; y++)
-				{
-					Main.tile[x, y].ClearEverything();
-				}
+					Main.tile[dest * width + offset, y].CopyFrom(Main.tile[source * width + offset, y]);
 			}
-
-			return;
 		}
-
-		if (localShiftX < 0)
+		foreach (int dest in transition.ClearSlots)
 		{
-			int offset = -localShiftX;
-			for (int x = 0; x < width - offset; x++)
+			for (int offset = 0; offset < width; offset++)
 			{
 				for (int y = 0; y < height; y++)
-				{
-					Main.tile[x, y].CopyFrom(Main.tile[x + offset, y]);
-				}
-			}
-
-			for (int x = width - offset; x < width; x++)
-			{
-				for (int y = 0; y < height; y++)
-				{
-					Main.tile[x, y].ClearEverything();
-				}
-			}
-
-			return;
-		}
-
-		for (int x = width - 1; x >= localShiftX; x--)
-		{
-			for (int y = 0; y < height; y++)
-			{
-				Main.tile[x, y].CopyFrom(Main.tile[x - localShiftX, y]);
-			}
-		}
-
-		for (int x = 0; x < localShiftX; x++)
-		{
-			for (int y = 0; y < height; y++)
-			{
-				Main.tile[x, y].ClearEverything();
+					Main.tile[dest * width + offset, y].ClearEverything();
 			}
 		}
 	}
@@ -2825,9 +3265,9 @@ public sealed class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// Main.DrawToMap() consumes MapHelper's incremental update queue without bounds checks.
-		// When the active window recenters, queued local coordinates from the old window can
-		// survive into the next draw unless we flush them before forcing a full redraw.
+		// Main.DrawToMap() 消费 MapHelper 的增量更新队列时不做边界检查。
+		// 活动窗口重定位后，旧窗口遗留的局部坐标会残留到下一次绘制，
+		// 因此强制全量重绘前必须先清空队列。
 		MapHelper.numUpdateTile = 0;
 		Main.clearMap = true;
 		Main.refreshMap = Main.sectionManager != null;
@@ -2841,57 +3281,35 @@ public sealed class InfiniteWorldSystem : ModSystem
 			yield break;
 		}
 
-		foreach (ChunkCoord coord in EnumerateWindowChunks(_window.OriginX, _window.Width, _window.Height))
+		int rows = ChunkGeometry.FloorDiv(_window.Height - 1, _geometry.Height) + 1;
+		for (int localX = 0; localX < _window.Width; localX += _geometry.Width)
 		{
-			yield return coord;
-		}
-	}
+			if (!_window.ContainsLocal(localX, 0))
+				continue;
 
-	private IEnumerable<ChunkCoord> EnumerateWindowChunks(long originX, int width, int height)
-	{
-		ChunkCoord topLeft = _geometry.GetChunkCoord(originX, 0);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(originX + width - 1L, height - 1);
-		for (long x = topLeft.X; x <= bottomRight.X; x++)
-		{
-			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
-			{
-				yield return new ChunkCoord(x, y);
-			}
+			long column = _geometry.GetChunkCoord(_window.ToGlobalX(localX), 0).X;
+			for (int row = 0; row < rows; row++)
+				yield return new ChunkCoord(column, row);
 		}
 	}
 
 	private ChunkData CaptureChunk(ChunkCoord coord)
 	{
-		return CaptureChunk(coord, _window!.OriginX, null);
-	}
-
-	private ChunkData CaptureChunk(ChunkCoord coord, long windowOriginX, GlobalRange? captureRange)
-	{
-		ChunkData chunk = LoadStoredChunk(coord)?.CloneClean() ?? new ChunkData(coord, _geometry.Width, _geometry.Height)
-		{
-			Generated = true
-		};
+		ActiveWindow window = _window!;
+		ChunkData chunk = LoadStoredChunk(coord) ?? new ChunkData(coord, _geometry.Width, _geometry.Height);
 		chunk.Generated = true;
 
 		for (int x = 0; x < _geometry.Width; x++)
 		{
 			long globalX = _geometry.GetChunkStartX(coord) + x;
-			if (captureRange.HasValue && !captureRange.Value.Contains(globalX))
-			{
+			if (!window.ContainsGlobal(globalX, 0))
 				continue;
-			}
 
-			long localXLong = globalX - windowOriginX;
-			if (localXLong < 0 || localXLong >= _window!.Width)
-			{
-				continue;
-			}
-
-			int localX = checked((int)localXLong);
+			int localX = window.ToLocalX(globalX);
 			for (int y = 0; y < _geometry.Height; y++)
 			{
 				int localY = _geometry.GetChunkStartY(coord) + y;
-				if (localY < 0 || localY >= _window.Height)
+				if (localY < 0 || localY >= window.Height)
 				{
 					continue;
 				}
@@ -2901,8 +3319,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 		}
 
 		chunk.Dirty = true;
-		ActiveWindow captureWindow = captureRange.HasValue ? CreateActiveWindow(windowOriginX, _window!.Width, _window.Height) : _window!;
-		VanillaPersistenceAdapter.Capture(chunk, _geometry, captureWindow);
+		VanillaPersistenceAdapter.Capture(chunk, _geometry, window);
 		return chunk;
 	}
 
@@ -2927,14 +3344,17 @@ public sealed class InfiniteWorldSystem : ModSystem
 			(topTile, bottomTile) = (bottomTile, topTile);
 		}
 
-		ChunkCoord topLeft = _geometry.GetChunkCoord(_window.ToGlobalX(leftTile), topTile);
-		ChunkCoord bottomRight = _geometry.GetChunkCoord(_window.ToGlobalX(rightTile), bottomTile);
-		for (long x = topLeft.X; x <= bottomRight.X; x++)
+		int firstLocalX = leftTile - leftTile % _geometry.Width;
+		int firstRow = topTile / _geometry.Height;
+		int lastRow = bottomTile / _geometry.Height;
+		for (int x = firstLocalX; x <= rightTile; x += _geometry.Width)
 		{
-			for (int y = topLeft.Y; y <= bottomRight.Y; y++)
-			{
-				_dirtyChunks.MarkDirty(new ChunkCoord(x, y));
-			}
+			if (!_window.ContainsLocal(x, 0))
+				continue;
+
+			long column = _geometry.GetChunkCoord(_window.ToGlobalX(x), 0).X;
+			for (int row = firstRow; row <= lastRow; row++)
+				_dirtyChunks.MarkDirty(new ChunkCoord(column, row));
 		}
 	}
 
@@ -2968,48 +3388,189 @@ public sealed class InfiniteWorldSystem : ModSystem
 	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null, bool applyTiles = true)
 	{
 		VanillaPersistenceAdapter.ClearLocalRange(chunk, _geometry, _window!, carriedNpcs);
-		if (applyTiles)
+		if (applyTiles) ProjectChunkTiles(chunk);
+		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
+	}
+
+	private void ProjectChunkTiles(ChunkData chunk)
+	{
+		int localStartX = _window.ToLocalX(_geometry.GetChunkStartX(chunk.Coord));
+		int localStartY = _geometry.GetChunkStartY(chunk.Coord);
+		bool fullyInsideWindow =
+			localStartX >= 0 &&
+			localStartY >= 0 &&
+			localStartX + chunk.Width <= _window.Width &&
+			localStartY + chunk.Height <= _window.Height;
+
+		if (fullyInsideWindow)
 		{
-			int localStartX = _window.ToLocalX(_geometry.GetChunkStartX(chunk.Coord));
-			int localStartY = _geometry.GetChunkStartY(chunk.Coord);
-			bool fullyInsideWindow =
-				localStartX >= 0 &&
-				localStartY >= 0 &&
-				localStartX + chunk.Width <= _window.Width &&
-				localStartY + chunk.Height <= _window.Height;
-
-			if (fullyInsideWindow)
+			for (int x = 0; x < chunk.Width; x++)
 			{
-				for (int x = 0; x < chunk.Width; x++)
+				int localX = localStartX + x;
+				for (int y = 0; y < chunk.Height; y++)
 				{
-					int localX = localStartX + x;
-					for (int y = 0; y < chunk.Height; y++)
-					{
-						TileSnapshotAdapter.Apply(Main.tile[localX, localStartY + y], chunk[x, y]);
-					}
-				}
-			}
-			else
-			{
-				for (int x = 0; x < chunk.Width; x++)
-				{
-					long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
-					int localX = _window!.ToLocalX(globalX);
-					for (int y = 0; y < chunk.Height; y++)
-					{
-						int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
-						if (!_window.ContainsLocal(localX, localY))
-						{
-							continue;
-						}
-
-						TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
-					}
+					TileSnapshotAdapter.Apply(Main.tile[localX, localStartY + y], chunk[x, y]);
 				}
 			}
 		}
+		else
+		{
+			for (int x = 0; x < chunk.Width; x++)
+			{
+				long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
+				int localX = _window!.ToLocalX(globalX);
+				for (int y = 0; y < chunk.Height; y++)
+				{
+					int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
+					if (!_window.ContainsLocal(localX, localY))
+					{
+						continue;
+					}
 
-		VanillaPersistenceAdapter.Restore(chunk, _window!, carriedNpcs);
+					TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
+				}
+			}
+		}
+	}
+
+	private void AdvanceInitialWindow(ChunkGenerationStage target, GenerationProgress progress)
+	{
+		long stageStart = Stopwatch.GetTimestamp();
+		if (target == ChunkGenerationStage.ResourceAndObject)
+		{
+			// Grass Wall 与出生点共用外层任务，仍沿用 WorldGenerator 在原步骤入口重建的两条随机流。
+			WorldGen._genRand = new UnifiedRandom(WorldGen._lastSeed);
+			Main.rand = new UnifiedRandom(WorldGen._lastSeed);
+		}
+		ChunkGenerator generator = (ChunkGenerator)_generator!;
+		bool complete = target == ChunkGenerationStage.Complete;
+		if (complete && _initialDecorationPublished) return;
+		bool replaceLiquids = complete && generator.ActiveVersion >= ChunkGenerator.RegionalSettleLiquidsAgainVersion;
+		Dictionary<(long, int), StoredChest>? chests = complete && generator.ActiveVersion >= ChunkGenerator.RegionalMicroBiomesVersion ? new() : null;
+		List<ChunkCoord> coords = new(EnumerateActiveChunks());
+		string phase = Language.GetTextValue(complete ? "Mods.TerrariaInfiniteWorld.UI.InitialDecoration" : "Mods.TerrariaInfiniteWorld.UI.InitialGrassWalls");
+		progress.Message = $"{phase} · 0/{coords.Count}";
+		Stopwatch clock = Stopwatch.StartNew();
+		long setupMs = (long)Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+		long firstChunkMs = 0, secondChunkMs = 0, previousChunkEnd = 0, maxRemainingMs = 0;
+		ChunkCoord slowestOwner = default;
+		VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue = new(_window!, Main.maxTilesX);
+		for (int index = 0; index < coords.Count; index++)
+		{
+			ChunkCoord coord = coords[index];
+			ChunkData previous = _store!.Load(coord) ?? throw new InvalidOperationException($"Missing initial chunk {coord}.");
+			int activeBefore = replaceLiquids ? 0 : previous.Liquids.Count;
+			int bufferedBefore = replaceLiquids ? 0 : previous.LiquidBuffers.Count;
+			ChunkData chunk;
+			if (index == 0)
+			{
+				generator.InitialPassStarting = name => progress.Message = $"{phase} · {name}";
+				try { chunk = generator.GenerateUpToStage(coord, _geometry, target, previous); }
+				finally { generator.InitialPassStarting = null; }
+			}
+			else chunk = generator.GenerateUpToStage(coord, _geometry, target, previous);
+			if (target == ChunkGenerationStage.ResourceAndObject)
+			{
+				long ownerX = _geometry.GetChunkStartX(coord);
+				int ownerY = _geometry.GetChunkStartY(coord);
+				foreach ((int offset, TileSnapshot tile) in generator.InitialRegion.InitialGrassWallChanges(coord))
+				{
+					int x = _window!.ToLocalX(checked(ownerX + offset / _geometry.Height));
+					TileSnapshotAdapter.Apply(Main.tile[x, ownerY + offset % _geometry.Height], tile);
+				}
+			}
+			else ProjectChunkTiles(chunk);
+			if (replaceLiquids && index == 0) Liquid.numLiquid = LiquidBuffer.numLiquidBuffer = 0;
+			if (chests != null)
+				foreach (StoredChest chest in chunk.Chests) chests.Add((chest.GlobalX, chest.Y), chest);
+			VanillaPersistenceAdapter.RestoreLiquids(chunk, _window!, activeBefore);
+			VanillaPersistenceAdapter.RestoreLiquidBuffers(chunk, _window!, bufferedBefore);
+			waveQueue.Include(chunk);
+			SaveChunk(chunk);
+			long chunkEnd = clock.ElapsedMilliseconds;
+			if (index == 0) firstChunkMs = chunkEnd;
+			else if (index == 1 || chunkEnd - previousChunkEnd > maxRemainingMs)
+			{
+				maxRemainingMs = chunkEnd - previousChunkEnd;
+				slowestOwner = coords[index];
+				if (index == 1) secondChunkMs = maxRemainingMs;
+			}
+			previousChunkEnd = chunkEnd;
+			progress.Message = $"{phase} · {index + 1}/{coords.Count}";
+			progress.Set((double)(index + 1) / coords.Count);
+		}
+		long chunksMs = clock.ElapsedMilliseconds;
+		waveQueue.Apply();
+		if (target == ChunkGenerationStage.ResourceAndObject && generator.InitialRegion.GrassWallCount is { } count)
+		{
+			WorldGen.numTileCount = count.Count;
+			WorldGen.maxTileCount = count.Limit;
+		}
+		if (target == ChunkGenerationStage.Complete && generator.ActiveVersion >= ChunkGenerator.RegionalFlowersVersion)
+		{
+			(int x, int y) = generator.InitialRegion.InitialFallenLog;
+			GenVars.logX = x < 0 ? x : _window!.ToLocalX(x);
+			GenVars.logY = y;
+			if (generator.ActiveVersion >= ChunkGenerator.RegionalJungleMudWallsVersion && generator.InitialRegion.InitialLateJungleBounds is { } jungle)
+			{
+				GenVars.jungleMinX = _window!.ToLocalX(jungle.Min);
+				GenVars.jungleMaxX = _window.ToLocalX(jungle.Max);
+			}
+		}
+		if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalVinesVersion && generator.InitialRegion.InitialMerge is { } merge)
+		{
+			const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+			typeof(WorldGen).GetField("mergeUp", flags)!.SetValue(null, merge.Up);
+			typeof(WorldGen).GetField("mergeDown", flags)!.SetValue(null, merge.Down);
+			typeof(WorldGen).GetField("mergeLeft", flags)!.SetValue(null, merge.Left);
+			typeof(WorldGen).GetField("mergeRight", flags)!.SetValue(null, merge.Right);
+		}
+		if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalLarvaVersion)
+		{
+			for (int version = ChunkGenerator.RegionalLarvaVersion; version <= generator.ActiveVersion; version++)
+				foreach ((ushort type, bool solid) in generator.InitialRegion.SolidityChanges(version)) Main.tileSolid[type] = solid;
+		}
+		if (replaceLiquids)
+		{
+			(int cycle, int stuckCount, int stuckAmount) = generator.InitialRegion.SettleUpdateState;
+			Liquid.stuckCount = stuckCount;
+			Liquid.stuckAmount = stuckAmount;
+			typeof(Liquid).GetField("wetCounter", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, cycle);
+			Liquid.quickFall = generator.InitialRegion.SettleQuickFall;
+			Liquid.quickSettle = false;
+		}
+		if (chests != null)
+		{
+			GenVars.JungleItemCount = generator.InitialRegion.InitialJungleLootIndex;
+			if (generator.InitialRegion.MicroCaveCountChanged)
+				(WorldGen.numTileCount, WorldGen.maxTileCount, WorldGen.rockCount, WorldGen.iceCount, WorldGen.sandCount, WorldGen.lavaCount, WorldGen.shroomCount) = generator.InitialRegion.CaveCounts;
+			VanillaPersistenceAdapter.RestoreInitialChests(chests, generator.InitialRegion, _window!);
+			foreach ((StoneRectangle bounds, bool protect) in generator.InitialRegion.InitialMicroStructures)
+			{
+				int anchor = Math.Clamp(bounds.X, 0, generator.InitialRegion.Settings.Width - 1);
+				Rectangle area = new(_window!.ToLocalX(anchor) + (bounds.X - anchor), bounds.Y, bounds.Width, bounds.Height);
+				if (protect) GenVars.structures.AddProtectedStructure(area);
+				else GenVars.structures.AddStructure(area);
+			}
+			RegionalStructureAdapter.PublishMicroEffects(generator.InitialRegion, _window!);
+		}
+		if (target == ChunkGenerationStage.Complete && generator.ActiveVersion >= ChunkGenerator.RegionalFinalCleanupVersion)
+		{
+			WorldGen.notTheBees = false;
+			WorldGen.getGoodWorldGen = false;
+			WorldGen.noTileActions = false;
+			Main.tileSolid[659] = true;
+			Main.tileSolid[GenVars.crackedType] = true;
+			Main.tileSolid[484] = true;
+			WorldGen.gen = false;
+			RegionalStructureAdapter.PublishFinalRandom(generator.InitialRegion);
+			Main.AnglerQuestSwap();
+			typeof(WorldGen).GetField("skipFramingDuringGen", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, false);
+		}
+		else if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalVinesVersion)
+			RegionalStructureAdapter.PublishFinalRandom(generator.InitialRegion);
+		if (complete) _initialDecorationPublished = true;
+		Mod.Logger.Info($"Initial {target} v{generator.ActiveVersion}, {coords.Count} chunks: first={firstChunkMs}ms, remaining={chunksMs - firstChunkMs}ms, publish={clock.ElapsedMilliseconds - chunksMs}ms, setup={setupMs}ms, firstReady={setupMs + firstChunkMs}ms, second={secondChunkMs}ms, maxRemaining={maxRemainingMs}ms, owner={slowestOwner}");
 	}
 
 	private void FrameChunkRange(IReadOnlyCollection<ChunkCoord> coords)
@@ -3038,9 +3599,25 @@ public sealed class InfiniteWorldSystem : ModSystem
 		WorldGen.SectionTileFrame(minSectionX, minSectionY, maxSectionX, maxSectionY);
 	}
 
-	private static void ShiftEntities(float shiftPixels)
+	private static void ShiftEntities(ActiveWindow previous, ActiveWindow next)
 	{
-		Vector2 offset = new(shiftPixels, 0f);
+		bool contiguous = previous.IsContiguous && next.IsContiguous;
+		double uniformShift = contiguous ? (double)((decimal)previous.OriginX - next.OriginX) : 0d;
+		Vector2 OffsetAt(float pixelX)
+		{
+			int localX = (int)Math.Floor(pixelX / 16d);
+			double shift = 0;
+			if (contiguous)
+				shift = uniformShift;
+			else if (previous.ContainsLocal(localX, 0))
+			{
+				long globalX = previous.ToGlobalX(localX);
+				if (next.ContainsGlobal(globalX, 0))
+					shift = next.ToLocalX(globalX) - localX;
+			}
+			return new Vector2((float)(shift * 16d), 0f);
+		}
+
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
@@ -3049,6 +3626,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
+			Vector2 offset = OffsetAt(player.position.X);
 			player.position += offset;
 			player.oldPosition += offset;
 		}
@@ -3060,13 +3638,14 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			// Saved NPCs belong to chunk persistence and should be restored for the new window,
-			// not dragged into a different global position by the window recenter shift.
+			// 已保存的 NPC 属于 chunk 持久化，应随新窗口恢复，
+			// 不应被窗口重定位的位移带到另一个全局位置。
 			if (NPCLoader.SavesAndLoads(npc))
 			{
 				continue;
 			}
 
+			Vector2 offset = OffsetAt(npc.position.X);
 			npc.position += offset;
 			npc.oldPosition += offset;
 		}
@@ -3078,7 +3657,7 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			item.position += offset;
+			item.position += OffsetAt(item.position.X);
 		}
 
 		foreach (Projectile projectile in Main.projectile)
@@ -3088,11 +3667,12 @@ public sealed class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
+			Vector2 offset = OffsetAt(projectile.position.X);
 			projectile.position += offset;
 			projectile.oldPosition += offset;
 		}
 
-		Main.screenPosition += offset;
+		Main.screenPosition += OffsetAt(Main.screenPosition.X);
 	}
 
 	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);

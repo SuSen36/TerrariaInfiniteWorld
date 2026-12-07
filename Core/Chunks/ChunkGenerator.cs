@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System;
+using System.Drawing;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
@@ -13,28 +16,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 区块生成器。使用管线架构，按原版 Terraria WorldGen.AddGenPasses 顺序执行各生成 Pass。
-///
-/// 管线顺序完全对齐原版 AddGenPasses（1.4.4.9），共 98 个 Pass。
-/// 已实现的 Pass 有具体逻辑，占位 Pass 的 Apply() 为空（逐步填充）。
-///
-/// 原版顺序概览：
-///   1-2:   Reset + Terrain（初始化 + 地表/岩层计算 + FillColumn）
-///   3-4:   Dunes + OceanSand（沙漠沙丘 + 海洋沙滩）
-///   5-6:   SurfaceCaves + WavyCaves（洞穴系统）
-///   8-16:  IceBiome ~ Granite（群系生成）
-///   17-18: DirtToMud + Silt（材质替换）
-///   19:    Shinies（矿石）
-///   20-22: Webs + Underworld + Corruption（蛛网/地狱/邪恶）
-///   23-31: Lakes ~ Shimmer（湖泊/地牢/沙滩/宝石/微光等）
-///   32-41: CleanUpDirt ~ JungleChests（清理/结构/祭坛/神庙/蜂巢等）
-///   42-47: SettleLiquids ~ Waterfalls（液体结算/绿洲/平滑/瀑布）
-///   48-57: Ice ~ Moss（冰/墙/水晶/雕像/宝箱/蜘蛛洞/宝石洞/苔藓）
-///   58-63: Temple ~ QuickCleanup（神庙/洞穴墙/丛林树/浮空岛/快速清理）
-///   64-70: Pots ~ Piles（罐子/熔炉/草/矿石/倒木/陷阱/堆）
-///   71-74: SpawnPoint ~ Sunflowers（出生点/草墙/向导/向日葵）
-///   75-89: PlantingTrees ~ Larva（植被：树/草药/染料/蛛网/杂草/蘑菇/藤蔓/花/宝石/苔藓/幼虫）
-///   90-98: SettleLiquidsAgain ~ FinalCleanup（最终修饰）
+/// 初始世界和远区使用同一条区块管线。默认版本按母本顺序注册从 Reset 到 Final Cleanup 的107项。
 /// </summary>
 public sealed class ChunkGenerator : IChunkGenerator
 {
@@ -42,50 +24,229 @@ public sealed class ChunkGenerator : IChunkGenerator
 	private readonly int _maxTilesY;
 	private readonly double _worldSurfaceBase;
 	private readonly double _rockLayerBase;
+	private readonly int _waterLine;
+	private readonly int _lavaLine;
 	private readonly ChunkGenPipeline _pipeline;
-	private readonly BiomeRegionMap _biomeRegionMap;
+	internal Action<string>? InitialPassStarting { set => _pipeline.InitialPassStarting = value; }
+	private readonly BiomeStream _biomeStream;
+	private readonly TerrainProfile _terrainProfile;
+	private readonly BiomeBlender _biomeBlender;
+	private readonly StructureOriginRegistry _originRegistry;
 
-	public ChunkGenerator(int seed, int surfaceY, int rockY)
+	/// <summary>生成器版本号。算法变更时递增，用于校验部分生成的区块能否继续推进。</summary>
+	public const int LegacyVersion = 6;
+	public const int NoiseTerrainVersion = 7;
+	public const int VanillaTileWritesVersion = 8;
+	public const int DirectSamplingVersion = 9;
+	public const int RegionalTerrainVersion = 10;
+	public const int RegionalSandPatchesVersion = 11;
+	public const int RegionalTunnelsVersion = 12;
+	public const int RegionalMountCavesVersion = 13;
+	public const int RegionalDirtWallBackgroundsVersion = 14;
+	public const int RegionalRocksInDirtVersion = 15;
+	public const int RegionalDirtInRocksVersion = 16;
+	public const int RegionalClayVersion = 17;
+	public const int RegionalSmallHolesVersion = 18;
+	public const int RegionalDirtLayerCavesVersion = 19;
+	public const int RegionalRockLayerCavesVersion = 20;
+	public const int RegionalSurfaceCavesVersion = 21;
+	public const int RegionalWavyCavesVersion = 22;
+	public const int FramedWavyCavesVersion = 23;
+	public const int RegionalSnowVersion = 24;
+	public const int RegionalGrassVersion = 25;
+	public const int RegionalJungleVersion = 26;
+	public const int RegionalMudGrassVersion = 27;
+	public const int RegionalBeeMudGrassVersion = 28;
+	public const int RegionalFullDesertVersion = 29;
+	public const int RegionalFloatingIslandsVersion = 30;
+	public const int RegionalMushroomVersion = 31;
+	public const int RegionalMarbleVersion = 32;
+	public const int RegionalGraniteVersion = 33;
+	public const int RegionalDirtToMudVersion = 34;
+	public const int RegionalSiltVersion = 35;
+	public const int RegionalShiniesVersion = 36;
+	public const int RegionalWebsVersion = 37;
+	public const int RegionalUnderworldVersion = 38;
+	public const int RegionalCorruptionVersion = 39;
+	public const int RegionalLakesVersion = 40;
+	public const int RegionalDungeonVersion = 41;
+	public const int RegionalSlushVersion = 42;
+	public const int RegionalMountainCavesVersion = 43;
+	public const int RegionalBeachesVersion = 44;
+	public const int RegionalGemsVersion = 45;
+	public const int RegionalGravitatingSandVersion = 46;
+	public const int RegionalOceanCavesVersion = 47;
+	public const int RegionalShimmerVersion = 48;
+	public const int RegionalCleanUpDirtVersion = 49;
+	public const int RegionalPyramidsVersion = 50;
+	public const int RegionalDirtRockWallRunnerVersion = 51;
+	public const int RegionalLivingTreesVersion = 52;
+	public const int RegionalWoodTreeWallsVersion = 53;
+	public const int RegionalAltarsVersion = 54;
+	public const int RegionalWetJungleVersion = 55;
+	public const int RegionalJungleTempleVersion = 56;
+	public const int RegionalHivesVersion = 57;
+	public const int RegionalJungleChestsVersion = 58;
+	public const int RegionalSettleLiquidsVersion = 59;
+	public const int RegionalRemoveWaterFromSandVersion = 60;
+	public const int RegionalOasisVersion = 61;
+	public const int RegionalShellPilesVersion = 62;
+	public const int RegionalSmoothWorldVersion = 63;
+	public const int RegionalWaterfallsVersion = 64;
+	public const int RegionalIceVersion = 65;
+	public const int RegionalWallVarietyVersion = 66;
+	public const int RegionalLifeCrystalsVersion = 67;
+	public const int RegionalStatuesVersion = 68;
+	public const int RegionalBuriedChestsVersion = 69;
+	public const int RegionalSurfaceChestsVersion = 70;
+	public const int RegionalJungleChestsPlacementVersion = 71;
+	public const int RegionalWaterChestsVersion = 72;
+	public const int RegionalSpiderCavesVersion = 73;
+	public const int RegionalGemCavesVersion = 74;
+	public const int RegionalMossVersion = 75;
+	public const int RegionalTempleVersion = 76;
+	public const int RegionalCaveWallsVersion = 77;
+	public const int RegionalJungleTreesVersion = 78;
+	public const int RegionalFloatingIslandHousesVersion = 79;
+	public const int RegionalQuickCleanupVersion = 80;
+	public const int RegionalPotsVersion = 81;
+	public const int RegionalHellforgeVersion = 82;
+	public const int RegionalSpreadingGrassVersion = 83;
+	public const int RegionalSurfaceOreAndStoneVersion = 84;
+	public const int RegionalPlaceFallenLogVersion = 85;
+	public const int RegionalTrapsVersion = 86;
+	public const int RegionalPilesVersion = 87;
+	public const int RegionalSpawnPointVersion = 88;
+	public const int RegionalGrassWallVersion = 89;
+	public const int RegionalGuideVersion = 90;
+	public const int RegionalSunflowersVersion = 91;
+	public const int RegionalPlantingTreesVersion = 92;
+	public const int RegionalHerbsVersion = 93;
+	public const int RegionalDyePlantsVersion = 94;
+	public const int RegionalWebsAndHoneyVersion = 95;
+	public const int RegionalWeedsVersion = 96;
+	public const int RegionalGlowingMushroomsVersion = 97;
+	public const int RegionalJunglePlantsVersion = 98;
+	public const int RegionalVinesVersion = 99;
+	public const int RegionalFlowersVersion = 100;
+	public const int RegionalMushroomsVersion = 101;
+	public const int RegionalGemsInIceBiomeVersion = 102;
+	public const int RegionalRandomGemsVersion = 103;
+	public const int RegionalMossGrassVersion = 104;
+	public const int RegionalJungleMudWallsVersion = 105;
+	public const int RegionalLarvaVersion = 106;
+	public const int RegionalSettleLiquidsAgainVersion = 107;
+	public const int RegionalCactusPalmCoralVersion = 108;
+	public const int RegionalTileCleanupVersion = 109;
+	public const int RegionalLihzahrdAltarsVersion = 110;
+	public const int RegionalMicroBiomesVersion = 111;
+	public const int RegionalWaterPlantsVersion = 112;
+	public const int RegionalStalacVersion = 113;
+	public const int RegionalRemoveBrokenTrapsVersion = 114;
+	public const int RegionalFinalCleanupVersion = 115;
+	public const int GeneratorVersion = RegionalFinalCleanupVersion;
+	// 开发版新世界的默认边界单独固定，历史存档沿用已保存的生成版本。
+	public const int DefaultWorldVersion = RegionalFinalCleanupVersion;
+	internal IEnumerable<Rectangle> InitialStoneStructures => _terrainProfile.RegionAt(0L).StoneStructures;
+	internal Point[] InitialMushrooms => _terrainProfile.RegionAt(0L).MushroomCenters;
+	public int ActiveVersion { get; }
+	internal (Rectangle Underground, Rectangle Hive, Rectangle Bounds, Rectangle Structure, bool Skip) InitialDesert => _terrainProfile.RegionAt(0L).DesertState;
+	internal RegionalTerrain InitialRegion => _terrainProfile.RegionAt(0L);
+	internal int InitialJungleExit => _terrainProfile.RegionAt(0L).JungleExit;
+
+	public ChunkGenerator(int seed, int surfaceY, int rockY, int generatorVersion = DirectSamplingVersion)
+		: this(new WorldGenSettings(seed, surfaceY, rockY, surfaceY * 3 + 100, generatorVersion: generatorVersion))
 	{
-		_seed = seed;
-		_maxTilesY = surfaceY * 3 + 100; // 近似值，用于比例计算
-		_worldSurfaceBase = surfaceY;
-		_rockLayerBase = rockY;
+	}
 
-		// 注册所有群系数据（必须在 BuildPipeline 之前，因为 Pass 会查询 BiomeRegistry）
+	/// <summary>
+	/// 使用 WorldGenSettings 构造（对应 MC NoiseGeneratorSettings 模式）。
+	/// </summary>
+	public ChunkGenerator(WorldGenSettings settings)
+	{
+		if (settings.GeneratorVersion < LegacyVersion || settings.GeneratorVersion > GeneratorVersion)
+			throw new ArgumentOutOfRangeException(nameof(settings), "Unsupported terrain generator version.");
+		if ((settings.GeneratorVersion >= RegionalTerrainVersion) != (settings.Regions != null))
+			throw new ArgumentException("Regional generators require world creation region settings.", nameof(settings));
+		ActiveVersion = settings.GeneratorVersion;
+		_seed = settings.Seed;
+		_maxTilesY = settings.MaxTilesY;
+		_worldSurfaceBase = settings.WorldSurface;
+		_rockLayerBase = settings.RockLayer;
+		_waterLine = settings.WaterLine;
+		_lavaLine = settings.LavaLine;
+
 		BiomeRegistry.RegisterVanillaBiomes();
 
-		// 创建 Markov 链群系区域映射
-		_biomeRegionMap = new BiomeRegionMap(seed);
+		_biomeStream = new BiomeStream(settings.Seed, settings.Crimson, ActiveVersion >= NoiseTerrainVersion);
 
-		// 构建管线：按原版 AddGenPasses 顺序注册所有 Pass
+		_terrainProfile = new TerrainProfile(settings.Seed, _maxTilesY, _biomeStream) { Regions = settings.Regions };
+
+		if (ActiveVersion >= RegionalSnowVersion) _biomeStream.SnowTerrain = _terrainProfile;
+		_biomeBlender = new BiomeBlender(_biomeStream);
+
+		_originRegistry = new StructureOriginRegistry();
+
 		_pipeline = BuildPipeline();
 	}
 
 	public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)
 	{
-		ChunkData chunk = new(coord, geometry.Width, geometry.Height)
+		return GenerateUpToStage(coord, geometry, ChunkGenerationStage.Complete);
+	}
+
+	/// <summary>
+	/// 生成 Chunk 到指定阶段。如果 Chunk 已达到或超过该阶段，直接返回。
+	/// 支持从已有 ChunkData 继续生成（断点恢复）。
+	/// </summary>
+	public ChunkData GenerateUpToStage(ChunkCoord coord, ChunkGeometry geometry,
+		ChunkGenerationStage targetStage, ChunkData? existingChunk = null)
+	{
+		ChunkData chunk = existingChunk ?? new ChunkData(coord, geometry.Width, geometry.Height);
+
+		// 版本不匹配时强制重生成
+		if (chunk.Generated) return chunk;
+
+		if (existingChunk != null && chunk.GeneratorVersion != ActiveVersion && chunk.GenerationStage != ChunkGenerationStage.Uninitialized)
+			throw new InvalidOperationException("Cannot resume a partial chunk from a different generator version.");
+
+		if (chunk.GeneratorVersion != ActiveVersion)
 		{
-			Generated = true
-		};
+			chunk.GenerationStage = ChunkGenerationStage.Uninitialized;
+			chunk.GeneratorVersion = ActiveVersion;
+		}
 
-		// 创建生成上下文，传递群系区域映射
-		int waterLine = (int)((_rockLayerBase + _maxTilesY) / 2.0);
-		int lavaLine = waterLine + 65;
+		if (ChunkGenerationStages.IsOrAfter(chunk.GenerationStage, targetStage))
+		{
+			return chunk;
+		}
 
-		ChunkGenContext ctx = new(coord, geometry, chunk, _seed, _biomeRegionMap,
-			_maxTilesY, _worldSurfaceBase, _rockLayerBase, waterLine, lavaLine);
+		ChunkGenContext ctx = new(coord, geometry, chunk, _seed, _biomeStream,
+			_maxTilesY, _worldSurfaceBase, _rockLayerBase, _waterLine, _lavaLine,
+			_terrainProfile, _biomeBlender, _originRegistry);
 
-		// 执行管线
-		_pipeline.Execute(ctx);
+		// 设置默认地表后处理修正器（对应 MC DensityFunction 后处理管线）
+		// 默认为空，其他 Mod 可通过 ctx.SurfaceModifier 注入自定义修正
+		ctx.SurfaceModifier = null;
+
+		// 执行从当前阶段到目标阶段之间的所有 Pass
+		_pipeline.ExecuteUpToCategory(ctx, chunk.GenerationStage, targetStage);
+
+		// 更新阶段标记
+		chunk.GenerationStage = targetStage;
+		chunk.GeneratorVersion = ActiveVersion;
+
+		if (targetStage == ChunkGenerationStage.Complete)
+		{
+			chunk.Generated = true;
+		}
 
 		chunk.Dirty = true;
 		return chunk;
 	}
 
 	/// <summary>
-	/// 构建原版顺序的生成管线。共 98 个 Pass，对齐 WorldGen.AddGenPasses。
-	/// 已实现的 Pass 传入构造参数，占位 Pass 使用无参构造。
+	/// 按世界生成版本构建管线，完整版本只注册母本的 107 个步骤。
 	/// </summary>
 	private ChunkGenPipeline BuildPipeline()
 	{
@@ -93,143 +254,239 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 		// === 阶段1: 初始化 + 地形 ===
 		pipeline.AddPass(new ResetPass());
-		pipeline.AddPass(new TerrainPass(_seed, _maxTilesY));
+		pipeline.AddPass(new TerrainPass());
+		if (ActiveVersion < RegionalFinalCleanupVersion) pipeline.AddPass(new BiomeSurfacePass());
 
 		// === 阶段2: 沙漠/沙滩 ===
 		pipeline.AddPass(new DunesPass());
 		pipeline.AddPass(new OceanSandPass());
+		pipeline.AddPass(new SandPatchesPass());
+		pipeline.AddPass(new TunnelsPass());
+		pipeline.AddPass(new MountCavesPass());
 
 		// === 阶段3: 洞穴 ===
-		pipeline.AddPass(new SurfaceCavesPass());
-		// pipeline.AddPass(new WavyCavesPass());
+		pipeline.AddPass(new DirtWallBackgroundsPass());
+		pipeline.AddPass(new RocksInDirtPass());
+		pipeline.AddPass(new DirtInRocksPass());
+		pipeline.AddPass(new ClayPass());
+		pipeline.AddPass(new SmallHolesPass(ActiveVersion >= RegionalSmallHolesVersion));
+		pipeline.AddPass(new DirtLayerCavesPass(ActiveVersion >= RegionalDirtLayerCavesVersion));
+		pipeline.AddPass(new RockLayerCavesPass(ActiveVersion >= RegionalRockLayerCavesVersion));
+		pipeline.AddPass(new SurfaceCavesPass(ActiveVersion >= RegionalSurfaceCavesVersion));
+		if (ActiveVersion >= RegionalWavyCavesVersion) pipeline.AddPass(new WavyCavesPass());
+		if (ActiveVersion < RegionalFinalCleanupVersion) pipeline.AddPass(new NoiseCavesPass());
 
 		// === 阶段4: 群系 ===
-		pipeline.AddPass(new IceBiomePass());
-		pipeline.AddPass(new GrassPass());
-		pipeline.AddPass(new JunglePass());
-		pipeline.AddPass(new MudCavesToGrassPass());
-		pipeline.AddPass(new FullDesertPass());
-		pipeline.AddPass(new FloatingIslandsPass());
-		pipeline.AddPass(new MushroomPatchesPass());
-		pipeline.AddPass(new MarblePass());
-		pipeline.AddPass(new GranitePass());
+		pipeline.AddPass(new IceBiomePass(ActiveVersion >= RegionalSnowVersion));
+		pipeline.AddPass(new GrassPass(ActiveVersion >= RegionalGrassVersion));
+		pipeline.AddPass(new JunglePass(ActiveVersion >= RegionalJungleVersion));
+		pipeline.AddPass(new MudCavesToGrassPass(ActiveVersion >= RegionalMudGrassVersion));
+		pipeline.AddPass(new FullDesertPass(ActiveVersion >= RegionalFullDesertVersion));
+		pipeline.AddPass(new FloatingIslandsPass(ActiveVersion >= RegionalFloatingIslandsVersion));
+		pipeline.AddPass(new MushroomPatchesPass(ActiveVersion >= RegionalMushroomVersion));
+		pipeline.AddPass(new MarblePass(ActiveVersion >= RegionalMarbleVersion));
+		pipeline.AddPass(new GranitePass(ActiveVersion >= RegionalGraniteVersion));
 
 		// === 阶段5: 材质替换 ===
-		pipeline.AddPass(new DirtToMudPass());
-		pipeline.AddPass(new SiltPass());
+		pipeline.AddPass(new DirtToMudPass(ActiveVersion >= RegionalDirtToMudVersion));
+		pipeline.AddPass(new SiltPass(ActiveVersion >= RegionalSiltVersion));
 
 		// === 阶段6: 矿石 ===
-		pipeline.AddPass(new ShiniesPass());
+		pipeline.AddPass(new ShiniesPass(ActiveVersion >= RegionalShiniesVersion));
 
 		// === 阶段7: 蛛网/地狱 ===
-		pipeline.AddPass(new WebsPass());
-		pipeline.AddPass(new UnderworldPass());
+		pipeline.AddPass(new WebsPass(ActiveVersion >= RegionalWebsVersion));
+		pipeline.AddPass(new UnderworldPass(ActiveVersion >= RegionalUnderworldVersion));
 
 		// === 阶段8: 邪恶群系 ===
-		pipeline.AddPass(new CorruptionPass());
+		pipeline.AddPass(new CorruptionPass(ActiveVersion >= RegionalCorruptionVersion));
 
 		// === 阶段9: 湖泊/地牢 ===
-		pipeline.AddPass(new LakesPass());
-		pipeline.AddPass(new DungeonPass());
+		pipeline.AddPass(new LakesPass(ActiveVersion >= RegionalLakesVersion));
+		pipeline.AddPass(new DungeonPass(ActiveVersion >= RegionalDungeonVersion));
 
 		// === 阶段10: 后续群系修饰 ===
-		pipeline.AddPass(new SlushPass());
-		pipeline.AddPass(new MountainCavesPass());
-		pipeline.AddPass(new BeachesPass());
-		pipeline.AddPass(new GemsPass());
-		pipeline.AddPass(new GravitatingSandPass());
-		pipeline.AddPass(new OceanCavesPass());
-		pipeline.AddPass(new ShimmerPass());
-		pipeline.AddPass(new CleanUpDirtPass());
+		pipeline.AddPass(new SlushPass(ActiveVersion >= RegionalSlushVersion));
+		pipeline.AddPass(new MountainCavesPass(ActiveVersion >= RegionalMountainCavesVersion));
+		pipeline.AddPass(new BeachesPass(ActiveVersion >= RegionalBeachesVersion));
+		pipeline.AddPass(new GemsPass(ActiveVersion >= RegionalGemsVersion));
+		pipeline.AddPass(new GravitatingSandPass(ActiveVersion >= RegionalGravitatingSandVersion));
+		pipeline.AddPass(new OceanCavesPass(ActiveVersion >= RegionalOceanCavesVersion));
+		pipeline.AddPass(new ShimmerPass(ActiveVersion >= RegionalShimmerVersion ? RegionalShimmerVersion : 0));
+		pipeline.AddPass(new CleanUpDirtPass(ActiveVersion >= RegionalCleanUpDirtVersion ? RegionalCleanUpDirtVersion : 0));
 
 		// === 阶段11: 特殊结构 ===
-		pipeline.AddPass(new PyramidsPass());
-		pipeline.AddPass(new DirtRockWallRunnerPass());
-		pipeline.AddPass(new LivingTreesPass());
-		pipeline.AddPass(new WoodTreeWallsPass());
-		pipeline.AddPass(new AltarsPass());
-		pipeline.AddPass(new WetJunglePass());
-		pipeline.AddPass(new JungleTemplePass());
-		pipeline.AddPass(new HivesPass());
-		pipeline.AddPass(new JungleChestsPass());
+		pipeline.AddPass(new PyramidsPass(ActiveVersion >= RegionalPyramidsVersion ? RegionalPyramidsVersion : 0));
+		pipeline.AddPass(new DirtRockWallRunnerPass(ActiveVersion >= RegionalDirtRockWallRunnerVersion ? RegionalDirtRockWallRunnerVersion : 0));
+		pipeline.AddPass(new LivingTreesPass(ActiveVersion >= RegionalLivingTreesVersion ? RegionalLivingTreesVersion : 0));
+		pipeline.AddPass(ActiveVersion >= RegionalWoodTreeWallsVersion
+			? new LivingTreesPass(RegionalWoodTreeWallsVersion, woodTreeWalls: true) : new WoodTreeWallsPass());
+		pipeline.AddPass(new AltarsPass(ActiveVersion >= RegionalAltarsVersion ? RegionalAltarsVersion : 0));
+		pipeline.AddPass(new WetJunglePass(ActiveVersion >= RegionalWetJungleVersion ? RegionalWetJungleVersion : 0));
+		pipeline.AddPass(new JungleTemplePass(ActiveVersion >= RegionalJungleTempleVersion ? RegionalJungleTempleVersion : 0));
+		pipeline.AddPass(new HivesPass(ActiveVersion >= RegionalHivesVersion ? RegionalHivesVersion : 0));
+		pipeline.AddPass(new JungleChestsPass(ActiveVersion >= RegionalJungleChestsVersion ? RegionalJungleChestsVersion : 0));
 
 		// === 阶段12: 液体结算 ===
-		pipeline.AddPass(new SettleLiquidsPass());
-		pipeline.AddPass(new RemoveWaterFromSandPass());
-		pipeline.AddPass(new OasisPass());
-		pipeline.AddPass(new ShellPilesPass());
-		pipeline.AddPass(new SmoothWorldPass());
-		pipeline.AddPass(new WaterfallsPass());
+		pipeline.AddPass(new SettleLiquidsPass(ActiveVersion >= RegionalSettleLiquidsVersion ? RegionalSettleLiquidsVersion : 0));
+		pipeline.AddPass(new RemoveWaterFromSandPass(ActiveVersion >= RegionalRemoveWaterFromSandVersion ? RegionalRemoveWaterFromSandVersion : 0));
+		pipeline.AddPass(new OasisPass(ActiveVersion >= RegionalOasisVersion ? RegionalOasisVersion : null));
+		pipeline.AddPass(new ShellPilesPass(ActiveVersion >= RegionalShellPilesVersion ? RegionalShellPilesVersion : null));
+		pipeline.AddPass(new SmoothWorldPass(ActiveVersion >= RegionalSmoothWorldVersion ? RegionalSmoothWorldVersion : 0));
+		pipeline.AddPass(new WaterfallsPass(ActiveVersion >= RegionalWaterfallsVersion ? RegionalWaterfallsVersion : 0));
 
 		// === 阶段13: 冰/墙/水晶 ===
-		pipeline.AddPass(new IcePass());
-		pipeline.AddPass(new WallVarietyPass());
-		pipeline.AddPass(new LifeCrystalsPass());
-		pipeline.AddPass(new StatuesPass());
+		pipeline.AddPass(new IcePass(ActiveVersion >= RegionalIceVersion ? RegionalIceVersion : 0));
+		pipeline.AddPass(new WallVarietyPass(ActiveVersion >= RegionalWallVarietyVersion ? RegionalWallVarietyVersion : 0));
+		pipeline.AddPass(new LifeCrystalsPass(ActiveVersion >= RegionalLifeCrystalsVersion ? RegionalLifeCrystalsVersion : 0));
+		pipeline.AddPass(new StatuesPass(ActiveVersion >= RegionalStatuesVersion ? RegionalStatuesVersion : 0));
 
 		// === 阶段14: 宝箱 ===
-		pipeline.AddPass(new BuriedChestsPass());
-		pipeline.AddPass(new SurfaceChestsPass());
-		pipeline.AddPass(new JungleChestsPlacementPass());
-		pipeline.AddPass(new WaterChestsPass());
+		pipeline.AddPass(new BuriedChestsPass(ActiveVersion >= RegionalBuriedChestsVersion ? RegionalBuriedChestsVersion : 0));
+		pipeline.AddPass(new SurfaceChestsPass(ActiveVersion >= RegionalSurfaceChestsVersion ? RegionalSurfaceChestsVersion : 0));
+		pipeline.AddPass(ActiveVersion >= RegionalJungleChestsPlacementVersion ? new JungleChestsPass(RegionalJungleChestsPlacementVersion) : new JungleChestsPlacementPass());
+		pipeline.AddPass(new WaterChestsPass(ActiveVersion >= RegionalWaterChestsVersion ? RegionalWaterChestsVersion : 0));
 
 		// === 阶段15: 特殊洞穴 ===
-		pipeline.AddPass(new SpiderCavesPass());
-		pipeline.AddPass(new GemCavesPass());
-		pipeline.AddPass(new MossPass());
+		pipeline.AddPass(new SpiderCavesPass(ActiveVersion >= RegionalSpiderCavesVersion ? RegionalSpiderCavesVersion : 0));
+		pipeline.AddPass(new GemCavesPass(ActiveVersion >= RegionalGemCavesVersion ? RegionalGemCavesVersion : 0));
+		pipeline.AddPass(new MossPass(ActiveVersion >= RegionalMossVersion ? RegionalMossVersion : 0));
 
 		// === 阶段16: 墙壁/树 ===
-		pipeline.AddPass(new TemplePass());
-		pipeline.AddPass(new CaveWallsPass());
-		pipeline.AddPass(new JungleTreesPass());
-		pipeline.AddPass(new FloatingIslandHousesPass());
-		pipeline.AddPass(new QuickCleanupPass());
+		pipeline.AddPass(ActiveVersion >= RegionalTempleVersion ? new JungleTemplePass(RegionalTempleVersion) : new TemplePass());
+		pipeline.AddPass(new CaveWallsPass(ActiveVersion >= RegionalCaveWallsVersion ? RegionalCaveWallsVersion : 0));
+		pipeline.AddPass(new JungleTreesPass(ActiveVersion >= RegionalJungleTreesVersion ? RegionalJungleTreesVersion : 0));
+		if (ActiveVersion >= RegionalFloatingIslandHousesVersion)
+			pipeline.AddPass(new FloatingIslandsPass(regional: true, houseBoundary: true));
+		pipeline.AddPass(new QuickCleanupPass(ActiveVersion >= RegionalQuickCleanupVersion ? RegionalQuickCleanupVersion : 0));
 
 		// === 阶段17: 罐子/熔炉/草 ===
-		pipeline.AddPass(new PotsPass());
-		pipeline.AddPass(new HellforgePass());
-		pipeline.AddPass(new SpreadingGrassPass());
-		pipeline.AddPass(new SurfaceOreAndStonePass());
-		pipeline.AddPass(new PlaceFallenLogPass());
+		pipeline.AddPass(new PotsPass(ActiveVersion >= RegionalPotsVersion ? RegionalPotsVersion : 0));
+		pipeline.AddPass(ActiveVersion >= RegionalHellforgeVersion ? new UnderworldPass(RegionalHellforgeVersion) : new HellforgePass());
+		pipeline.AddPass(new SpreadingGrassPass(ActiveVersion >= RegionalSpreadingGrassVersion ? RegionalSpreadingGrassVersion : 0));
+		pipeline.AddPass(new SurfaceOreAndStonePass(ActiveVersion >= RegionalSurfaceOreAndStoneVersion ? RegionalSurfaceOreAndStoneVersion : 0));
+		pipeline.AddPass(new PlaceFallenLogPass(ActiveVersion >= RegionalPlaceFallenLogVersion ? RegionalPlaceFallenLogVersion : 0));
 
 		// === 阶段18: 陷阱/堆 ===
-		pipeline.AddPass(new TrapsPass());
-		pipeline.AddPass(new PilesPass());
+		pipeline.AddPass(new TrapsPass(ActiveVersion >= RegionalTrapsVersion ? RegionalTrapsVersion : 0));
+		pipeline.AddPass(new PilesPass(ActiveVersion >= RegionalPilesVersion ? RegionalPilesVersion : 0));
 
 		// === 阶段19: 出生点/墙/向导 ===
 		pipeline.AddPass(new SpawnPointPass());
-		pipeline.AddPass(new GrassWallPass());
-		pipeline.AddPass(new GuidePass());
-		pipeline.AddPass(new SunflowersPass());
+		pipeline.AddPass(new GrassWallPass(ActiveVersion >= RegionalGrassWallVersion ? RegionalGrassWallVersion : 0));
+		pipeline.AddPass(new SunflowersPass(ActiveVersion >= RegionalSunflowersVersion ? RegionalSunflowersVersion : 0));
 
 		// === 阶段20: 植被 ===
-		pipeline.AddPass(new PlantingTreesPass());
-		pipeline.AddPass(new HerbsPass());
-		pipeline.AddPass(new DyePlantsPass());
-		pipeline.AddPass(new WebsAndHoneyPass());
-		pipeline.AddPass(new WeedsPass());
-		pipeline.AddPass(new GlowingMushroomsPass());
-		pipeline.AddPass(new JunglePlantsPass());
-		pipeline.AddPass(new VinesPass());
-		pipeline.AddPass(new FlowersPass());
-		pipeline.AddPass(new MushroomsPass());
-		pipeline.AddPass(new GemsInIceBiomePass());
-		pipeline.AddPass(new RandomGemsPass());
-		pipeline.AddPass(new MossGrassPass());
-		pipeline.AddPass(new MudWallsInJunglePass());
-		pipeline.AddPass(new LarvaPass());
+		pipeline.AddPass(new PlantingTreesPass(ActiveVersion >= RegionalPlantingTreesVersion ? RegionalPlantingTreesVersion : 0));
+		pipeline.AddPass(new HerbsPass(ActiveVersion >= RegionalHerbsVersion ? RegionalHerbsVersion : 0));
+		pipeline.AddPass(new DyePlantsPass(ActiveVersion >= RegionalDyePlantsVersion ? RegionalDyePlantsVersion : 0));
+		pipeline.AddPass(new WebsAndHoneyPass(ActiveVersion >= RegionalWebsAndHoneyVersion ? RegionalWebsAndHoneyVersion : 0));
+		pipeline.AddPass(new WeedsPass(ActiveVersion >= RegionalWeedsVersion ? RegionalWeedsVersion : 0));
+		pipeline.AddPass(new GlowingMushroomsPass(ActiveVersion >= RegionalGlowingMushroomsVersion ? RegionalGlowingMushroomsVersion : 0));
+		pipeline.AddPass(new JunglePlantsPass(ActiveVersion >= RegionalJunglePlantsVersion ? RegionalJunglePlantsVersion : 0));
+		pipeline.AddPass(new VinesPass(ActiveVersion >= RegionalVinesVersion ? RegionalVinesVersion : 0));
+		pipeline.AddPass(new FlowersPass(ActiveVersion >= RegionalFlowersVersion ? RegionalFlowersVersion : 0));
+		pipeline.AddPass(new MushroomsPass(ActiveVersion >= RegionalMushroomsVersion ? RegionalMushroomsVersion : 0));
+		pipeline.AddPass(new GemsInIceBiomePass(ActiveVersion >= RegionalGemsInIceBiomeVersion ? RegionalGemsInIceBiomeVersion : 0));
+		pipeline.AddPass(new RandomGemsPass(ActiveVersion >= RegionalRandomGemsVersion ? RegionalRandomGemsVersion : 0));
+		pipeline.AddPass(new MossGrassPass(ActiveVersion >= RegionalMossGrassVersion ? RegionalMossGrassVersion : 0));
+		pipeline.AddPass(new MudWallsInJunglePass(ActiveVersion >= RegionalJungleMudWallsVersion ? RegionalJungleMudWallsVersion : 0));
+		pipeline.AddPass(new LarvaPass(ActiveVersion >= RegionalLarvaVersion ? RegionalLarvaVersion : 0));
 
 		// === 阶段21: 最终修饰 ===
-		pipeline.AddPass(new SettleLiquidsAgainPass());
-		pipeline.AddPass(new CactusPalmCoralPass());
-		pipeline.AddPass(new TileCleanupPass());
-		pipeline.AddPass(new LihzahrdAltarsPass());
-		pipeline.AddPass(new MicroBiomesPass());
-		pipeline.AddPass(new WaterPlantsPass());
-		pipeline.AddPass(new StalacPass());
-		pipeline.AddPass(new RemoveBrokenTrapsPass());
-		pipeline.AddPass(new FinalCleanupPass());
+		pipeline.AddPass(new SettleLiquidsAgainPass(ActiveVersion >= RegionalSettleLiquidsAgainVersion ? RegionalSettleLiquidsAgainVersion : 0));
+		pipeline.AddPass(new CactusPalmCoralPass(ActiveVersion >= RegionalCactusPalmCoralVersion ? RegionalCactusPalmCoralVersion : 0));
+		pipeline.AddPass(new TileCleanupPass(ActiveVersion >= RegionalTileCleanupVersion ? RegionalTileCleanupVersion : 0));
+		pipeline.AddPass(new LihzahrdAltarsPass(ActiveVersion >= RegionalLihzahrdAltarsVersion ? RegionalLihzahrdAltarsVersion : 0));
+		pipeline.AddPass(new MicroBiomesPass(ActiveVersion >= RegionalMicroBiomesVersion ? RegionalMicroBiomesVersion : 0));
+		pipeline.AddPass(new WaterPlantsPass(ActiveVersion >= RegionalWaterPlantsVersion ? RegionalWaterPlantsVersion : 0));
+		pipeline.AddPass(new StalacPass(ActiveVersion >= RegionalStalacVersion ? RegionalStalacVersion : 0));
+		pipeline.AddPass(new RemoveBrokenTrapsPass(ActiveVersion >= RegionalRemoveBrokenTrapsVersion ? RegionalRemoveBrokenTrapsVersion : 0));
+		pipeline.AddPass(new FinalCleanupPass(ActiveVersion >= RegionalFinalCleanupVersion ? RegionalFinalCleanupVersion : 0));
 
+		if (ActiveVersion >= RegionalDungeonVersion)
+		{
+			string last = ActiveVersion switch
+			{
+				RegionalDungeonVersion => "Dungeon",
+				RegionalSlushVersion => "Slush",
+				RegionalMountainCavesVersion => "Mountain Caves",
+				RegionalBeachesVersion => "Beaches",
+				RegionalGemsVersion => "Gems",
+				RegionalGravitatingSandVersion => "Gravitating Sand",
+				RegionalOceanCavesVersion => "Create Ocean Caves",
+				RegionalShimmerVersion => "Shimmer",
+				RegionalCleanUpDirtVersion => "Clean Up Dirt",
+				RegionalPyramidsVersion => "Pyramids",
+				RegionalDirtRockWallRunnerVersion => "Dirt Rock Wall Runner",
+				RegionalLivingTreesVersion => "LivingTrees",
+				RegionalWoodTreeWallsVersion => "Wood Tree Walls",
+				RegionalAltarsVersion => "Altars",
+				RegionalWetJungleVersion => "Wet Jungle",
+				RegionalJungleTempleVersion => "Jungle Temple",
+				RegionalHivesVersion => "Hives",
+				RegionalJungleChestsVersion => "Jungle Chests",
+				RegionalSettleLiquidsVersion => "Settle Liquids",
+				RegionalRemoveWaterFromSandVersion => "Remove Water From Sand",
+				RegionalOasisVersion => "Oasis",
+				RegionalShellPilesVersion => "Shell Piles",
+				RegionalSmoothWorldVersion => "Smooth World",
+				RegionalWaterfallsVersion => "Waterfalls",
+				RegionalIceVersion => "Ice",
+				RegionalWallVarietyVersion => "Wall Variety",
+				RegionalLifeCrystalsVersion => "Life Crystals",
+				RegionalStatuesVersion => "Statues",
+				RegionalBuriedChestsVersion => "Buried Chests",
+				RegionalSurfaceChestsVersion => "Surface Chests",
+				RegionalJungleChestsPlacementVersion => "Jungle Chests Placement",
+				RegionalWaterChestsVersion => "Water Chests",
+				RegionalSpiderCavesVersion => "Spider Caves",
+				RegionalGemCavesVersion => "Gem Caves",
+				RegionalMossVersion => "Moss",
+				RegionalTempleVersion => "Temple",
+				RegionalCaveWallsVersion => "Cave Walls",
+				RegionalJungleTreesVersion => "Jungle Trees",
+				RegionalFloatingIslandHousesVersion => "Floating Island Houses",
+				RegionalQuickCleanupVersion => "Quick Cleanup",
+				RegionalPotsVersion => "Pots",
+				RegionalHellforgeVersion => "Hellforge",
+				RegionalSpreadingGrassVersion => "Spreading Grass",
+				RegionalSurfaceOreAndStoneVersion => "Surface Ore and Stone",
+				RegionalPlaceFallenLogVersion => "Place Fallen Log",
+				RegionalTrapsVersion => "Traps",
+				RegionalPilesVersion => "Piles",
+				RegionalSpawnPointVersion => "Spawn Point",
+				RegionalGrassWallVersion => "Grass Wall",
+				RegionalGuideVersion => "Guide",
+				RegionalSunflowersVersion => "Sunflowers",
+				RegionalPlantingTreesVersion => "Planting Trees",
+				RegionalHerbsVersion => "Herbs",
+				RegionalDyePlantsVersion => "Dye Plants",
+				RegionalWebsAndHoneyVersion => "Webs And Honey",
+				RegionalWeedsVersion => "Weeds",
+				RegionalGlowingMushroomsVersion => "Glowing Mushrooms and Jungle Plants",
+				RegionalJunglePlantsVersion => "Jungle Plants",
+				RegionalVinesVersion => "Vines",
+				RegionalFlowersVersion => "Flowers",
+				RegionalMushroomsVersion => "Mushrooms",
+				RegionalGemsInIceBiomeVersion => "Gems In Ice Biome",
+				RegionalRandomGemsVersion => "Random Gems",
+				RegionalMossGrassVersion => "Moss Grass",
+				RegionalJungleMudWallsVersion => "Muds Walls In Jungle",
+				RegionalLarvaVersion => "Larva",
+				RegionalSettleLiquidsAgainVersion => "Settle Liquids Again",
+				RegionalCactusPalmCoralVersion => "Cactus, Palm Trees, & Coral",
+				RegionalTileCleanupVersion => "Tile Cleanup",
+				RegionalLihzahrdAltarsVersion => "Lihzahrd Altars",
+				RegionalMicroBiomesVersion => "Micro Biomes",
+				RegionalWaterPlantsVersion => "Water Plants",
+				RegionalStalacVersion => "Stalac",
+				RegionalRemoveBrokenTrapsVersion => "Remove Broken Traps",
+				RegionalFinalCleanupVersion => "Final Cleanup",
+				_ => throw new InvalidOperationException("Missing regional generation boundary.")
+			};
+			pipeline.ScheduleRegionalStructures(last);
+		}
 		return pipeline;
 	}
 }

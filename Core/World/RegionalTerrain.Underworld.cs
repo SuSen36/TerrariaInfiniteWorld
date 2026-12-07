@@ -1,0 +1,1265 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Numerics;
+using Terraria.ID;
+using TerrariaInfiniteWorld.Core.Chunks;
+
+namespace TerrariaInfiniteWorld.Core.World;
+
+internal sealed partial class RegionalTerrain
+{
+    private sealed partial class BatchField
+    {
+        private ulong[][] _underworldWetRows = [];
+
+        private void GenerateUnderworld()
+            {
+
+                IndexUnderworldLiquidSources();
+                int num = _settings.Height - _random.Next(150, 190);
+                for (int i = 0; i < _settings.Width; i++)
+                {
+                    num += _random.Next(-3, 4);
+                    if (num < _settings.Height - 190)
+                    {
+                        num = _settings.Height - 190;
+                    }
+                    if (num > _settings.Height - 160)
+                    {
+                        num = _settings.Height - 160;
+                    }
+                    for (int j = num - 20 - _random.Next(3); j < _settings.Height; j++)
+                    {
+                        if (j >= num)
+                        {
+                            Cell(i, j, true).HasTile = false;
+                            Cell(i, j, true).LiquidAmount = 0;
+                            SetRegionalLava((i, j), false);
+                        }
+                        else
+                        {
+                            Cell(i, j, true).TileType = 57;
+                        }
+                    }
+                }
+                int num2 = _settings.Height - _random.Next(40, 70);
+                for (int k = 10; k < _settings.Width - 10; k++)
+                {
+                    num2 += _random.Next(-10, 11);
+                    if (num2 > _settings.Height - 60)
+                    {
+                        num2 = _settings.Height - 60;
+                    }
+                    if (num2 < _settings.Height - 100)
+                    {
+                        num2 = _settings.Height - 120;
+                    }
+                    for (int l = num2; l < _settings.Height - 10; l++)
+                    {
+                        if (!Cell(k, l).HasTile)
+                        {
+                            SetRegionalLava((k, l), true);
+                            Cell(k, l, true).LiquidAmount = byte.MaxValue;
+                            MarkUnderworldLiquid(k, l);
+                        }
+                    }
+                }
+                for (int m = 0; m < _settings.Width; m++)
+                {
+                    if (_random.Next(50) == 0)
+                    {
+                        int num3 = _settings.Height - 65;
+                        while (!Cell(m, num3).HasTile && num3 > _settings.Height - 135)
+                        {
+                            num3--;
+                        }
+                        RunUnderworldRunner(_random.Next(0, _settings.Width), num3 + _random.Next(20, 50), _random.Next(15, 20), 1000, 57, addTile: true, 0.0, _random.Next(1, 3), noYChange: true);
+                    }
+                }
+                SettleUnderworldLiquid();
+                for (int n = 0; n < _settings.Width; n++)
+                {
+
+
+                    if (_random.Next(13) == 0)
+                    {
+                        int num5 = _settings.Height - 65;
+                        while ((Cell(n, num5).LiquidAmount > 0 || Cell(n, num5).HasTile) && num5 > _settings.Height - 140)
+                        {
+                            num5--;
+                        }
+                        if ((!_settings.Drunk && !_settings.Remix) || _random.Next(3) == 0 || !((double)n > (double)_settings.Width * 0.4) || !((double)n < (double)_settings.Width * 0.6))
+                        {
+                            RunUnderworldRunner(n, num5 - _random.Next(2, 5), _random.Next(5, 30), 1000, 57, addTile: true, 0.0, _random.Next(1, 3), noYChange: true);
+                        }
+                        double num6 = _random.Next(1, 3);
+                        if (_random.Next(3) == 0)
+                        {
+                            num6 *= 0.5;
+                        }
+                        if ((!_settings.Drunk && !_settings.Remix) || _random.Next(3) == 0 || !((double)n > (double)_settings.Width * 0.4) || !((double)n < (double)_settings.Width * 0.6))
+                        {
+                            if (_random.Next(2) == 0)
+                            {
+                                RunUnderworldRunner(n, num5 - _random.Next(2, 5), (int)((double)_random.Next(5, 15) * num6), (int)((double)_random.Next(10, 15) * num6), 57, addTile: true, 1.0, 0.3);
+                            }
+                            if (_random.Next(2) == 0)
+                            {
+                                num6 = _random.Next(1, 3);
+                                RunUnderworldRunner(n, num5 - _random.Next(2, 5), (int)((double)_random.Next(5, 15) * num6), (int)((double)_random.Next(10, 15) * num6), 57, addTile: true, -1.0, 0.3);
+                            }
+                        }
+                        RunUnderworldRunner(n + _random.Next(-10, 10), num5 + _random.Next(-10, 10), _random.Next(5, 15), _random.Next(5, 10), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
+                        if (_random.Next(3) == 0)
+                        {
+                            RunUnderworldRunner(n + _random.Next(-10, 10), num5 + _random.Next(-10, 10), _random.Next(10, 30), _random.Next(10, 20), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
+                        }
+                        if (_random.Next(5) == 0)
+                        {
+                            RunUnderworldRunner(n + _random.Next(-15, 15), num5 + _random.Next(-15, 10), _random.Next(15, 30), _random.Next(5, 20), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
+                        }
+                    }
+                }
+                for (int num7 = 0; num7 < _settings.Width; num7++)
+                {
+                    RunUnderworldRunner(_random.Next(20, _settings.Width - 20), _random.Next(_settings.Height - 180, _settings.Height - 10), _random.Next(2, 7), _random.Next(2, 7), -2);
+                }
+                if (_settings.Drunk || _settings.Remix)
+                {
+                    for (int num8 = 0; num8 < _settings.Width * 2; num8++)
+                    {
+                        RunUnderworldRunner(_random.Next((int)((double)_settings.Width * 0.35), (int)((double)_settings.Width * 0.65)), _random.Next(_settings.Height - 180, _settings.Height - 10), _random.Next(5, 20), _random.Next(5, 10), -2);
+                    }
+                }
+                for (int num9 = 0; num9 < _settings.Width; num9++)
+                {
+                    if (!Cell(num9, _settings.Height - 145).HasTile)
+                    {
+                        Cell(num9, _settings.Height - 145, true).LiquidAmount = byte.MaxValue;
+                        SetRegionalLava((num9, _settings.Height - 145), true);
+                        MarkUnderworldLiquid(num9, _settings.Height - 145);
+                    }
+                    if (!Cell(num9, _settings.Height - 144).HasTile)
+                    {
+                        Cell(num9, _settings.Height - 144, true).LiquidAmount = byte.MaxValue;
+                        SetRegionalLava((num9, _settings.Height - 144), true);
+                        MarkUnderworldLiquid(num9, _settings.Height - 144);
+                    }
+                }
+                for (int num10 = 0; num10 < (int)((double)(_settings.Width * _settings.Height) * 0.0008); num10++)
+                {
+                    RunUnderworldRunner(_random.Next(0, _settings.Width), _random.Next(_settings.Height - 140, _settings.Height), _random.Next(2, 7), _random.Next(3, 7), 58);
+                }
+                if (_settings.Remix)
+                {
+                    int num11 = (int)((double)_settings.Width * 0.38);
+                    int num12 = (int)((double)_settings.Width * 0.62);
+                    int num13 = num11;
+                    int num14 = _settings.Height - 1;
+                    int num15 = _settings.Height - 135;
+                    int num16 = _settings.Height - 160;
+                    bool flag = false;
+                    SettleUnderworldLiquid();
+                    for (; num14 < _settings.Height - 1 || num13 < num12; num13++)
+                    {
+                        if (!flag)
+                        {
+                            num14 -= _random.Next(1, 4);
+                            if (num14 < num15)
+                            {
+                                flag = true;
+                            }
+                        }
+                        else if (num13 >= num12)
+                        {
+                            num14 += _random.Next(1, 4);
+                            if (num14 > _settings.Height - 1)
+                            {
+                                num14 = _settings.Height - 1;
+                            }
+                        }
+                        else
+                        {
+                            if ((num13 <= _settings.Width / 2 - 5 || num13 >= _settings.Width / 2 + 5) && _random.Next(4) == 0)
+                            {
+                                if (_random.Next(3) == 0)
+                                {
+                                    num14 += _random.Next(-1, 2);
+                                }
+                                else if (_random.Next(6) == 0)
+                                {
+                                    num14 += _random.Next(-2, 3);
+                                }
+                                else if (_random.Next(8) == 0)
+                                {
+                                    num14 += _random.Next(-4, 5);
+                                }
+                            }
+                            if (num14 < num16)
+                            {
+                                num14 = num16;
+                            }
+                            if (num14 > num15)
+                            {
+                                num14 = num15;
+                            }
+                        }
+                        for (int num17 = num14; num17 > num14 - 20; num17--)
+                        {
+                            ref TileSnapshot drained = ref Cell(num13, num17, true);
+                            drained.LiquidAmount = 0;
+                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
+                        }
+                        for (int num18 = num14; num18 < _settings.Height; num18++)
+                        {
+                            ref TileSnapshot fill = ref Cell(num13, num18, true);
+                            // Clear(TileDataType.All) 保留帧变体和 skipLiquid 位。
+                            fill = new TileSnapshot { HasTile = true, TileType = TileID.Ash,
+                                TileFrameNumber = fill.TileFrameNumber, WallFrameBits = (ushort)(fill.WallFrameBits & 3),
+                                SkipLiquid = fill.SkipLiquid };
+                        }
+                    }
+                    SettleUnderworldLiquid();
+                    for (int num19 = num11; num19 < num12 + 15; num19++)
+                    {
+                        for (int num20 = _settings.Height - 300; num20 < num15 + 20; num20++)
+                        {
+                            ref TileSnapshot drained = ref Cell(num19, num20, true);
+                            drained.LiquidAmount = 0;
+                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
+                            if (Cell(num19, num20).TileType == 57 && Cell(num19, num20).HasTile && (!Cell(num19 - 1, num20 - 1).HasTile || !Cell(num19, num20 - 1).HasTile || !Cell(num19 + 1, num20 - 1).HasTile || !Cell(num19 - 1, num20).HasTile || !Cell(num19 + 1, num20).HasTile || !Cell(num19 - 1, num20 + 1).HasTile || !Cell(num19, num20 + 1).HasTile || !Cell(num19 + 1, num20 + 1).HasTile))
+                            {
+                                Cell(num19, num20, true).TileType = 633;
+                            }
+                        }
+                    }
+                    for (int num21 = num11; num21 < num12 + 15; num21++)
+                    {
+                        for (int num22 = _settings.Height - 200; num22 < num15 + 20; num22++)
+                        {
+                            if (Cell(num21, num22).TileType == 633 && Cell(num21, num22).HasTile && !Cell(num21, num22 - 1).HasTile && _random.Next(3) == 0)
+                            {
+                                GrowAshTree(num21, num22);
+                            }
+                        }
+                    }
+                }
+                else if (!_settings.Drunk)
+                {
+                    for (int num23 = 25; num23 < _settings.Width - 25; num23++)
+                    {
+                        if ((double)num23 < (double)_settings.Width * 0.17 || (double)num23 > (double)_settings.Width * 0.83)
+                        {
+                            for (int num24 = _settings.Height - 300; num24 < _settings.Height - 100 + _random.Next(-1, 2); num24++)
+                            {
+                                if (Cell(num23, num24).TileType == 57 && Cell(num23, num24).HasTile && (!Cell(num23 - 1, num24 - 1).HasTile || !Cell(num23, num24 - 1).HasTile || !Cell(num23 + 1, num24 - 1).HasTile || !Cell(num23 - 1, num24).HasTile || !Cell(num23 + 1, num24).HasTile || !Cell(num23 - 1, num24 + 1).HasTile || !Cell(num23, num24 + 1).HasTile || !Cell(num23 + 1, num24 + 1).HasTile))
+                                {
+                                    Cell(num23, num24, true).TileType = 633;
+                                }
+                            }
+                        }
+                    }
+                    for (int num25 = 25; num25 < _settings.Width - 25; num25++)
+                    {
+                        if ((double)num25 < (double)_settings.Width * 0.17 || (double)num25 > (double)_settings.Width * 0.83)
+                        {
+                            for (int num26 = _settings.Height - 200; num26 < _settings.Height - 50; num26++)
+                            {
+                                if (Cell(num25, num26).TileType == 633 && Cell(num25, num26).HasTile && !Cell(num25, num26 - 1).HasTile && _random.Next(3) == 0)
+                                {
+                                    GrowAshTree(num25, num26);
+                                }
+                            }
+                        }
+                    }
+                }
+                AddHellHouses();
+                if (_settings.Drunk)
+                {
+                    for (int num27 = 25; num27 < _settings.Width - 25; num27++)
+                    {
+                        for (int num28 = _settings.Height - 300; num28 < _settings.Height - 100 + _random.Next(-1, 2); num28++)
+                        {
+                            if (Cell(num27, num28).TileType == 57 && Cell(num27, num28).HasTile && (!Cell(num27 - 1, num28 - 1).HasTile || !Cell(num27, num28 - 1).HasTile || !Cell(num27 + 1, num28 - 1).HasTile || !Cell(num27 - 1, num28).HasTile || !Cell(num27 + 1, num28).HasTile || !Cell(num27 - 1, num28 + 1).HasTile || !Cell(num27, num28 + 1).HasTile || !Cell(num27 + 1, num28 + 1).HasTile))
+                            {
+                                Cell(num27, num28, true).TileType = 633;
+                            }
+                        }
+                    }
+                    for (int num29 = 25; num29 < _settings.Width - 25; num29++)
+                    {
+                        for (int num30 = _settings.Height - 200; num30 < _settings.Height - 50; num30++)
+                        {
+                            if (Cell(num29, num30).TileType == 633 && Cell(num29, num30).HasTile && !Cell(num29, num30 - 1).HasTile && _random.Next(3) == 0)
+                            {
+                                GrowAshTree(num29, num30);
+                            }
+                        }
+                    }
+                }
+                _underworldWetRows = [];
+            }
+
+        private void AddHellHouses()
+        {
+            int num = (int)((double)_settings.Width * 0.25);
+            TileSnapshot tile;
+            for (int i = 100; i < _settings.Width - 100; i++)
+            {
+                if (((_settings.Drunk || _settings.Remix) && i > num && i < _settings.Width - num) || (!_settings.Drunk && !_settings.Remix && (i < num || i > _settings.Width - num)))
+                {
+                    continue;
+                }
+                int num2 = _settings.Height - 40;
+                while (true)
+                {
+                    tile = Cell(i, num2);
+                    if (!tile.HasTile)
+                    {
+                        tile = Cell(i, num2);
+                        if (tile.LiquidAmount <= 0)
+                        {
+                            break;
+                        }
+                    }
+                    num2--;
+                }
+                tile = Cell(i, num2 + 1);
+                if (tile.HasTile)
+                {
+                    ushort num3 = (ushort)_random.Next(75, 77);
+                    byte wallType = 13;
+                    if (_random.Next(5) > 0)
+                    {
+                        num3 = 75;
+                    }
+                    if (num3 == 75)
+                    {
+                        wallType = 14;
+                    }
+                    if (_settings.Good)
+                    {
+                        num3 = 76;
+                    }
+                    HellFort(i, num2, num3, wallType);
+                    i += _random.Next(30, 130);
+                    if (_random.Next(10) == 0)
+                    {
+                        i += _random.Next(0, 200);
+                    }
+                }
+            }
+
+            DecorateHellForts();
+
+        }
+        private void HellFort(int i, int j, ushort tileType = 75, byte wallType = 14)
+        {
+            int[] array = new int[5];
+            int[] array2 = new int[5];
+            int[] array3 = new int[10];
+            int[] array4 = new int[10];
+            int num = 8;
+            int num2 = 20;
+            if (_settings.Drunk)
+            {
+                num /= 2;
+                num2 *= 2;
+            }
+            array[2] = i - _random.Next(num / 2, num2 / 2);
+            array2[2] = i + _random.Next(num / 2, num2 / 2);
+            array[3] = array2[2];
+            array2[3] = array[3] + _random.Next(num, num2);
+            array[4] = array2[3];
+            array2[4] = array[4] + _random.Next(num, num2);
+            array2[1] = array[2];
+            array[1] = array2[1] - _random.Next(num, num2);
+            array2[0] = array[1];
+            array[0] = array2[0] - _random.Next(num, num2);
+            num = 6;
+            num2 = 12;
+            array3[3] = j - _random.Next(num, num2);
+            array4[3] = j;
+            for (int k = 4; k < 10; k++)
+            {
+                array3[k] = array4[k - 1];
+                array4[k] = array3[k] + _random.Next(num, num2);
+            }
+            for (int num3 = 2; num3 >= 0; num3--)
+            {
+                array4[num3] = array3[num3 + 1];
+                array3[num3] = array4[num3] - _random.Next(num, num2);
+            }
+            bool flag = false;
+            bool flag2 = false;
+            bool[,] array5 = new bool[5, 10];
+            int num4 = 3;
+            int num5 = 3;
+            for (int l = 0; l < 2; l++)
+            {
+                if (_random.Next(3) == 0 || _settings.Drunk)
+                {
+                    flag = true;
+                    int num6 = _random.Next(10);
+                    if (num6 < num4)
+                    {
+                        num4 = num6;
+                    }
+                    if (num6 > num5)
+                    {
+                        num5 = num6;
+                    }
+                    int num7 = 1;
+                    if (_random.Next(2) == 0 || _settings.Drunk)
+                    {
+                        array5[0, num6] = true;
+                        array5[1, num6] = true;
+                        num7 = 0;
+                    }
+                    else
+                    {
+                        array5[1, num6] = true;
+                    }
+                    int num8 = _random.Next(2);
+                    if (num8 == 0)
+                    {
+                        num8 = -1;
+                    }
+                    int num9 = _random.Next(10);
+                    while (num9 > 0 && num6 >= 0 && num6 < 10)
+                    {
+                        array5[num7, num6] = true;
+                        num6 += num8;
+                    }
+                }
+                if (_random.Next(3) == 0 || _settings.Drunk)
+                {
+                    flag2 = true;
+                    int num10 = _random.Next(10);
+                    if (num10 < num4)
+                    {
+                        num4 = num10;
+                    }
+                    if (num10 > num5)
+                    {
+                        num5 = num10;
+                    }
+                    int num11 = 3;
+                    if (_random.Next(2) == 0 || _settings.Drunk)
+                    {
+                        array5[3, num10] = true;
+                        array5[4, num10] = true;
+                        num11 = 4;
+                    }
+                    else
+                    {
+                        array5[3, num10] = true;
+                    }
+                    int num12 = _random.Next(2);
+                    if (num12 == 0)
+                    {
+                        num12 = -1;
+                    }
+                    int num13 = _random.Next(10);
+                    while (num13 > 0 && num10 >= 0 && num10 < 10)
+                    {
+                        array5[num11, num10] = true;
+                        num10 += num12;
+                    }
+                }
+            }
+            for (int m = 0; m < 5; m++)
+            {
+                int num14 = array[m];
+                bool flag3 = false;
+                if (num14 < 10 || num14 > _settings.Width - 10)
+                {
+                    flag3 = true;
+                }
+                else
+                {
+                    for (int n = (_settings.Height - 200); n < _settings.Height; n++)
+                    {
+                        if (Cell(num14, n).WallType > 0)
+                        {
+                            flag3 = true;
+                        }
+                    }
+                }
+                if (flag3)
+                {
+                    for (int num15 = 0; num15 < 10; num15++)
+                    {
+                        array5[m, num15] = false;
+                    }
+                }
+            }
+            int num16 = _random.Next(10);
+            if (num16 < num4)
+            {
+                num4 = num16;
+            }
+            num16 = _random.Next(10);
+            if (num16 > num5)
+            {
+                num5 = num16;
+            }
+            if (!flag && !flag2)
+            {
+                while (num5 - num4 < 5)
+                {
+                    num16 = _random.Next(10);
+                    if (num16 < num4)
+                    {
+                        num4 = num16;
+                    }
+                    num16 = _random.Next(10);
+                    if (num16 > num5)
+                    {
+                        num5 = num16;
+                    }
+                }
+            }
+            for (int num17 = num4; num17 <= num5; num17++)
+            {
+                array5[2, num17] = true;
+            }
+            for (int num18 = 0; num18 < 5; num18++)
+            {
+                for (int num19 = 0; num19 < 10; num19++)
+                {
+                    if (array5[num18, num19] && (array3[num19] < (_settings.Height - 200) || array4[num19] > _settings.Height - 20))
+                    {
+                        array5[num18, num19] = false;
+                    }
+                }
+            }
+            for (int num20 = 0; num20 < 5; num20++)
+            {
+                for (int num21 = 0; num21 < 10; num21++)
+                {
+                    if (!array5[num20, num21])
+                    {
+                        continue;
+                    }
+                    RegisterHellFortRoom(Rectangle.FromLTRB(array[num20], array3[num21], array2[num20] + 1, array4[num21] + 1));
+                    for (int num22 = array[num20]; num22 <= array2[num20]; num22++)
+                    {
+                        for (int num23 = array3[num21]; num23 <= array4[num21]; num23++)
+                        {
+                            if (num22 < 10)
+                            {
+                                break;
+                            }
+                            if (num22 > _settings.Width - 10)
+                            {
+                                break;
+                            }
+                            ref TileSnapshot drained = ref Cell(num22, num23, true);
+                            drained.LiquidAmount = 0;
+                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
+                            if (num22 == array[num20] || num22 == array2[num20] || num23 == array3[num21] || num23 == array4[num21])
+                            {
+                                Cell(num22, num23, true).HasTile = true;
+                                Cell(num22, num23, true).TileType = tileType;
+                                Cell(num22, num23, true).HalfBlock = false;
+                                Cell(num22, num23, true).Slope = 0;
+                            }
+                            else
+                            {
+                                Cell(num22, num23, true).WallType = wallType;
+                                Cell(num22, num23, true).HasTile = false;
+                            }
+                        }
+                    }
+                }
+            }
+            int style = 19;
+            int style2 = 13;
+            for (int num24 = 0; num24 < 4; num24++)
+            {
+                bool[] array6 = new bool[10];
+                bool flag4 = false;
+                for (int num25 = 0; num25 < 10; num25++)
+                {
+                    if (array5[num24, num25] && array5[num24 + 1, num25])
+                    {
+                        array6[num25] = true;
+                        flag4 = true;
+                    }
+                }
+                while (flag4)
+                {
+                    int num26 = _random.Next(10);
+                    if (array6[num26])
+                    {
+                        flag4 = false;
+                        Cell(array2[num24], array4[num26] - 1, true).HasTile = false;
+                        Cell(array2[num24], array4[num26] - 2, true).HasTile = false;
+                        Cell(array2[num24], array4[num26] - 3, true).HasTile = false;
+                        Cell(array2[num24], array4[num26] - 1, true).WallType = wallType;
+                        Cell(array2[num24], array4[num26] - 2, true).WallType = wallType;
+                        Cell(array2[num24], array4[num26] - 3, true).WallType = wallType;
+                        PlaceFortObject(array2[num24], array4[num26] - 1, 10, style);
+                    }
+                }
+            }
+            for (int num27 = 0; num27 < 5; num27++)
+            {
+                for (int num28 = 0; num28 < 10; num28++)
+                {
+                    if (!array5[num27, num28])
+                    {
+                        continue;
+                    }
+                    if (num28 > 0 && array5[num27, num28 - 1])
+                    {
+                        int num29 = _random.Next(array[num27] + 2, array2[num27] - 1);
+                        int num30 = _random.Next(array[num27] + 2, array2[num27] - 1);
+                        int num31 = 0;
+                        while (num30 - num29 < 2 || num30 - num29 > 5)
+                        {
+                            num29 = _random.Next(array[num27] + 2, array2[num27] - 1);
+                            num30 = _random.Next(array[num27] + 2, array2[num27] - 1);
+                            num31++;
+                            if (num31 > 10000)
+                            {
+                                break;
+                            }
+                        }
+                        if (num31 > 10000)
+                        {
+                            break;
+                        }
+                        for (int num32 = num29; num32 <= num30 && num32 >= 20 && num32 <= _settings.Width - 20; num32++)
+                        {
+                            Cell(num32, array3[num28], true).HasTile = false;
+                            PlaceFortObject(num32, array3[num28], 19, style2);
+                            Cell(num32, array3[num28], true).WallType = wallType;
+                        }
+                    }
+                    if (num27 < 4 && array5[num27 + 1, num28] && _random.Next(3) == 0)
+                    {
+                        Cell(array2[num27], array4[num28] - 1, true).HasTile = false;
+                        Cell(array2[num27], array4[num28] - 2, true).HasTile = false;
+                        Cell(array2[num27], array4[num28] - 3, true).HasTile = false;
+                        Cell(array2[num27], array4[num28] - 1, true).WallType = wallType;
+                        Cell(array2[num27], array4[num28] - 2, true).WallType = wallType;
+                        Cell(array2[num27], array4[num28] - 3, true).WallType = wallType;
+                        PlaceFortObject(array2[num27], array4[num28] - 1, 10, style);
+                    }
+                }
+            }
+            bool flag5 = false;
+            for (int num33 = 0; num33 < 5; num33++)
+            {
+                bool[] array7 = new bool[10];
+                for (int num34 = 0; num34 < 10; num34++)
+                {
+                    if (array5[num33, num34])
+                    {
+                        flag5 = true;
+                        array7[num34] = true;
+                    }
+                }
+                if (!flag5)
+                {
+                    continue;
+                }
+                bool flag6 = false;
+                for (int num35 = 0; num35 < 10; num35++)
+                {
+                    if (array7[num35])
+                    {
+                        if (!Cell(array[num33] - 1, array4[num35] - 1).HasTile && !Cell(array[num33] - 1, array4[num35] - 2).HasTile && !Cell(array[num33] - 1, array4[num35] - 3).HasTile && Cell(array[num33] - 1, array4[num35] - 1).LiquidAmount == 0 && Cell(array[num33] - 1, array4[num35] - 2).LiquidAmount == 0 && Cell(array[num33] - 1, array4[num35] - 3).LiquidAmount == 0)
+                        {
+                            flag6 = true;
+                        }
+                        else
+                        {
+                            array7[num35] = false;
+                        }
+                    }
+                }
+                while (flag6)
+                {
+                    int num36 = _random.Next(10);
+                    if (array7[num36])
+                    {
+                        flag6 = false;
+                        Cell(array[num33], array4[num36] - 1, true).HasTile = false;
+                        Cell(array[num33], array4[num36] - 2, true).HasTile = false;
+                        Cell(array[num33], array4[num36] - 3, true).HasTile = false;
+                        PlaceFortObject(array[num33], array4[num36] - 1, 10, style);
+                    }
+                }
+                break;
+            }
+            bool flag7 = false;
+            for (int num37 = 4; num37 >= 0; num37--)
+            {
+                bool[] array8 = new bool[10];
+                for (int num38 = 0; num38 < 10; num38++)
+                {
+                    if (array5[num37, num38])
+                    {
+                        flag7 = true;
+                        array8[num38] = true;
+                    }
+                }
+                if (flag7)
+                {
+                    bool flag8 = false;
+                    for (int num39 = 0; num39 < 10; num39++)
+                    {
+                        if (array8[num39])
+                        {
+                            if (num37 < 20 || num37 > _settings.Width - 20)
+                            {
+                                break;
+                            }
+                            if (!Cell(array2[num37] + 1, array4[num39] - 1).HasTile && !Cell(array2[num37] + 1, array4[num39] - 2).HasTile && !Cell(array2[num37] + 1, array4[num39] - 3).HasTile && Cell(array2[num37] + 1, array4[num39] - 1).LiquidAmount == 0 && Cell(array2[num37] + 1, array4[num39] - 2).LiquidAmount == 0 && Cell(array2[num37] + 1, array4[num39] - 3).LiquidAmount == 0)
+                            {
+                                flag8 = true;
+                            }
+                            else
+                            {
+                                array8[num39] = false;
+                            }
+                        }
+                    }
+                    while (flag8)
+                    {
+                        int num40 = _random.Next(10);
+                        if (array8[num40])
+                        {
+                            flag8 = false;
+                            Cell(array2[num37], array4[num40] - 1, true).HasTile = false;
+                            Cell(array2[num37], array4[num40] - 2, true).HasTile = false;
+                            Cell(array2[num37], array4[num40] - 3, true).HasTile = false;
+                            PlaceFortObject(array2[num37], array4[num40] - 1, 10, style);
+                        }
+                    }
+                    break;
+                }
+            }
+            bool flag9 = false;
+            for (int num41 = 0; num41 < 10; num41++)
+            {
+                bool[] array9 = new bool[10];
+                for (int num42 = 0; num42 < 5; num42++)
+                {
+                    if (array5[num42, num41])
+                    {
+                        flag9 = true;
+                        array9[num42] = true;
+                    }
+                }
+                if (!flag9)
+                {
+                    continue;
+                }
+                bool flag10 = true;
+                while (flag10)
+                {
+                    int num43 = _random.Next(5);
+                    if (!array9[num43])
+                    {
+                        continue;
+                    }
+                    int num44 = _random.Next(array[num43] + 2, array2[num43] - 1);
+                    int num45 = _random.Next(array[num43] + 2, array2[num43] - 1);
+                    int num46 = 0;
+                    while (num45 - num44 < 2 || num45 - num44 > 5)
+                    {
+                        num44 = _random.Next(array[num43] + 2, array2[num43] - 1);
+                        num45 = _random.Next(array[num43] + 2, array2[num43] - 1);
+                        num46++;
+                        if (num46 > 10000)
+                        {
+                            break;
+                        }
+                    }
+                    if (num46 > 10000)
+                    {
+                        break;
+                    }
+                    for (int num47 = num44; num47 <= num45 && num47 >= 10 && num47 <= _settings.Width - 10; num47++)
+                    {
+                        if (Cell(num47, array3[num41] - 1).HasTile || Cell(num47, array3[num41] - 1).LiquidAmount > 0)
+                        {
+                            flag10 = false;
+                        }
+                    }
+                    if (flag10)
+                    {
+                        for (int num48 = num44; num48 <= num45 && num48 >= 10 && num48 <= _settings.Width - 10; num48++)
+                        {
+                            Cell(num48, array3[num41], true).HasTile = false;
+                            PlaceFortObject(num48, array3[num41], 19, style2);
+                        }
+                    }
+                    flag10 = false;
+                }
+                break;
+            }
+        }
+
+
+
+        private void SetRegionalLava((int X, int Y) position, bool lava)
+        {
+            ref TileSnapshot tile = ref Cell(position.X, position.Y, true);
+            if (lava) tile.LiquidKind = LiquidKind.Lava;
+            else if (tile.LiquidKind is LiquidKind.Lava or LiquidKind.None or LiquidKind.Water)
+                tile.LiquidKind = tile.LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+        }
+
+        private void RunUnderworldRunner(int x, int y, double strength, int steps, int type, bool addTile = false,
+            double speedX = 0, double speedY = 0, bool noYChange = false)
+        {
+            RegionalTileRunner runner = new(_settings, _random, (col, row, lava) =>
+            {
+                ref TileSnapshot tile = ref Cell(col, row);
+                if (type < 0 && tile.TileType != TileID.Sand)
+                {
+                    if (type == -2 && tile.HasTile && (row < _region._holeWaterLine || row > _region._holeLavaLine))
+                    {
+                        bool hot = row > _region._holeLavaLine && (!_settings.Remix ||
+                            ((row < _region._rockLayer - 80 || row > _settings.Height - 350) && !OceanDepths(col, row)));
+                        Cell(col, row, true).LiquidAmount = byte.MaxValue;
+                        SetRegionalLava((col, row), lava || hot);
+                        MarkUnderworldLiquid(col, row);
+                    }
+                    if (tile.HasTile) Cell(col, row, true).HasTile = false;
+                }
+                else if (type >= 0 && (!_settings.Drunk || type != 57 || row >= _settings.Height - 300))
+                {
+                    WriteOreOrWeb((col, row), (ushort)type);
+                    if (addTile)
+                    {
+                        ref TileSnapshot ash = ref Cell(col, row, true);
+                        ash.HasTile = true;
+                        ash.LiquidAmount = 0;
+                        SetRegionalLava((col, row), false);
+                    }
+                    if (noYChange && row < _region._worldSurface) Cell(col, row, true).WallType = 2;
+                }
+            });
+            runner.Run((x, y), (strength, steps, speedX, speedY), noYChange, ash: type == TileID.Ash);
+        }
+
+        private bool OceanDepths(int x, int y) => y <= (_region._worldSurface + _region._rockLayer) / 2.0 + 40.0 &&
+            (x < BeachDistance || x > _settings.Width - BeachDistance);
+
+        private void PlaceFortObject(int x, int y, int type, int style)
+        {
+            if (type == 19)
+            {
+                ref TileSnapshot platform = ref Cell(x, y, true);
+                // 两处 HellFort 调用在 forced PlaceTile 前都已清空该格。
+                if (TileID.Sets.ResetsHalfBrickPlacementAttempt[TileID.Platforms])
+                {
+                    platform.HalfBlock = false;
+                    platform.FrameX = 0;
+                }
+                platform.FrameY = (short)(18 * style);
+                platform.HasTile = true;
+                platform.TileType = TileID.Platforms;
+                if (_settings.StructureRules.BlocksWaterDrawing(platform.TileType)) SquareWallFrame(x, y);
+                FrameHellSquare(x, y);
+            }
+            else PlaceHellFortDoor((x, y), style);
+        }
+
+        private void SettleWaterAt(int originX, int originY)
+        {
+            TileSnapshot tile = Cell(originX, originY);
+
+            if (tile.LiquidAmount == 0)
+            {
+                return;
+            }
+            int num = originX;
+            int num2 = originY;
+
+            bool flag = tile.LiquidKind == LiquidKind.Honey;
+            bool flag2 = tile.LiquidKind == LiquidKind.Shimmer;
+            int num3 = tile.LiquidAmount;
+            LiquidKind b = tile.LiquidKind;
+            // 原版水的类型位为零。快照用 None 表示无水，非水类型位即使清空液量也要保留。
+            ref TileSnapshot origin = ref Cell(originX, originY, true);
+            origin.LiquidAmount = 0;
+            if (origin.LiquidKind == LiquidKind.Water) origin.LiquidKind = LiquidKind.None;
+            bool flag3 = true;
+            while (true)
+            {
+                int belowX = num, belowY = num2 + 1;
+                TileSnapshot tile2 = Cell(belowX, belowY);
+                bool flag4 = false;
+                while (num2 < _settings.Height - 5 && tile2.LiquidAmount == 0 && !BlocksMovingLiquid(tile2))
+                {
+                    num2++;
+                    flag4 = true;
+                    flag3 = false;
+                    belowX = num; belowY = num2 + 1;
+                    tile2 = Cell(belowX, belowY);
+                }
+                if (flag4 && !flag && !flag2)
+                {
+                    if (_settings.Remix)
+                    {
+                        b = ((num2 > _region._holeLavaLine && ((double)num2 < _region._rockLayer - 80.0 || num2 > _settings.Height - 350) && !OceanDepths(num, num2)) ? LiquidKind.Lava : LiquidKind.Water);
+                    }
+                    else if (num2 > _region._holeWaterLine)
+                    {
+                        b = LiquidKind.Lava;
+                    }
+                }
+                int num4 = -1;
+                int num5 = 0;
+                int num6 = -1;
+                int num7 = 0;
+                bool flag5 = false;
+                bool flag6 = false;
+                bool flag7 = false;
+                (int Slot, int Cell) scanRow = _rowIndex[num2], supportRow = _rowIndex[num2 + 1];
+                while (true)
+                {
+                    // 本轮只沿这两行探查。已加载 owner 直接读列主序数组，首次读取仍走 Cell。
+                    int probeX = num + num5 * num4;
+                    (int columnSlot, int columnCell) = _columnIndex[probeX];
+                    byte amount = _blocks[columnSlot + scanRow.Slot] is JungleBlock current
+                        ? current.Tiles[columnCell + scanRow.Cell].LiquidAmount : Cell(probeX, num2).LiquidAmount;
+                    if (amount == 0)
+                    {
+                        num6 = num4;
+                        num7 = num5;
+                    }
+                    if (num4 == -1 && probeX < 5)
+                    {
+                        flag6 = true;
+                    }
+                    else if (num4 == 1 && probeX > _settings.Width - 5)
+                    {
+                        flag5 = true;
+                    }
+                    belowX = probeX; belowY = num2 + 1;
+                    tile2 = _blocks[columnSlot + supportRow.Slot] is JungleBlock support
+                        ? support.Tiles[columnCell + supportRow.Cell] : Cell(belowX, belowY);
+                    if (tile2.LiquidAmount != 0 && tile2.LiquidAmount != byte.MaxValue && tile2.LiquidKind == b)
+                    {
+                        int num8 = 255 - tile2.LiquidAmount;
+                        if (num8 > num3)
+                        {
+                            num8 = num3;
+                        }
+                        Cell(belowX, belowY, true).LiquidAmount += (byte)num8;
+                        num3 -= num8;
+                        if (num3 == 0)
+                        {
+                            break;
+                        }
+                    }
+                    if (num2 < _settings.Height - 5 && tile2.LiquidAmount == 0 && !BlocksMovingLiquid(tile2))
+                    {
+                        flag7 = true;
+                        break;
+                    }
+                    int nextX = probeX + num4;
+                    (int nextSlot, int nextCell) = _columnIndex[nextX];
+                    ref readonly TileSnapshot tile3 = ref (_blocks[nextSlot + scanRow.Slot] is JungleBlock next
+                        ? ref next.Tiles[nextCell + scanRow.Cell] : ref Cell(nextX, num2));
+                    if ((tile3.LiquidAmount != 0 && (!flag3 || num4 != 1)) || BlocksMovingLiquid(tile3))
+                    {
+                        if (num4 == 1)
+                        {
+                            flag5 = true;
+                        }
+                        else
+                        {
+                            flag6 = true;
+                        }
+                    }
+                    if (flag6 && flag5)
+                    {
+                        break;
+                    }
+                    if (flag5)
+                    {
+                        num4 = -1;
+                        num5++;
+                    }
+                    else if (flag6)
+                    {
+                        if (num4 == 1)
+                        {
+                            num5++;
+                        }
+                        num4 = 1;
+                    }
+                    else
+                    {
+                        if (num4 == 1)
+                        {
+                            num5++;
+                        }
+                        num4 = -num4;
+                    }
+                }
+                num += num7 * num6;
+                if (num3 == 0 || !flag7)
+                {
+                    break;
+                }
+                num2++;
+            }
+            Cell(num, num2, true).LiquidAmount = (byte)num3;
+            Cell(num, num2, true).LiquidKind = num3 == 0 && b == LiquidKind.Water ? LiquidKind.None : b;
+            if (Cell(num, num2).LiquidAmount > 0)
+            {
+                MarkUnderworldLiquid(num, num2);
+                MergeUnderworldLiquids(num, num2, tile.LiquidKind);
+            }
+
+        }
+
+        internal static bool BlocksQuickWater(TileSnapshot tile) => tile.HasTile && !tile.Inactive &&
+            tile.TileType is not (138 or 484 or 546) && SolidGenerationMaterial(tile.TileType);
+
+        private void MarkUnderworldLiquid(int x, int y)
+        {
+            ulong[] row = _underworldWetRows[y] ??= new ulong[(_settings.Width + 63) / 64];
+            row[x / 64] |= 1UL << (x & 63);
+        }
+
+        private void IndexUnderworldLiquidSources()
+        {
+            _underworldWetRows = new ulong[_settings.Height][];
+            // 洞穴的两位命中记录中，只有高位为一的 Water/Lava 会注入液体。
+            foreach (byte[][] mask in new[] { _region._smallHoles.Value, _region._dirtLayerCaves.Value, _region._rockLayerCaves.Value })
+            {
+                for (int x = 0; x < mask.Length; x++)
+                {
+                    if (mask[x] is not byte[] column) continue;
+                    for (int i = 0; i < column.Length; i++)
+                    {
+                        for (uint wet = (uint)(column[i] & 0xaa); wet != 0; wet &= wet - 1)
+                            MarkUnderworldLiquid(x, i * 4 + BitOperations.TrailingZeroCount(wet) / 2);
+                    }
+                }
+            }
+            foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> owner in _region._surfaceCaves.Value)
+                foreach (((int x, int y), SurfaceCut cut) in owner)
+                    if (cut == SurfaceCut.WetTunnel) MarkUnderworldLiquid(x, y);
+
+            foreach (Dictionary<ChunkCoord, JungleBlock> edits in new[] { _region._jungle.Value.Edits,
+                _region._desert!.Edits, _region._islands!.Edits, _region._mushrooms!.Edits })
+                foreach ((ChunkCoord key, JungleBlock block) in edits)
+                    foreach (int index in block.Modified)
+                        if (block.Tiles[index].LiquidAmount != 0) MarkInput(key, index);
+            foreach (BatchField? prior in _region._batch)
+            {
+                if (prior == null || prior._version >= _version) break;
+                foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] layer) in prior.Changes)
+                    foreach ((int index, TileSnapshot tile) in layer)
+                        if (tile.LiquidAmount != 0) MarkInput(key, index);
+            }
+            void MarkInput(ChunkCoord key, int index) => MarkUnderworldLiquid(
+                checked((int)_geometry.GetChunkStartX(key)) + index / _geometry.Height,
+                _geometry.GetChunkStartY(key) + index % _geometry.Height);
+        }
+
+        private void SettleUnderworldLiquid()
+        {
+            // 初始前缀执行 Underworld 时 gen 为真、generatingWorld 为假；只执行 QuickWater 的沉降与接触反应。
+            for (int y = _settings.Height - 3; y >= 3; y--)
+            {
+                if (_underworldWetRows[y] is not ulong[] row) continue;
+                for (int word = 0; word < row.Length; word++)
+                {
+                    ulong remaining = ulong.MaxValue;
+                    while ((row[word] & remaining) != 0)
+                    {
+                        int bit = BitOperations.TrailingZeroCount(row[word] & remaining);
+                        int x = word * 64 + bit;
+                        remaining = (ulong.MaxValue - 1) << bit;
+                        if (x >= 4 && x < _settings.Width - 4 && Cell(x, y).LiquidAmount != 0) SettleWaterAt(x, y);
+                    }
+                }
+            }
+        }
+
+        private static readonly (int X, int Y)[] LiquidNeighbors = [(-1,0),(1,0),(0,-1),(0,1)];
+        private static readonly LiquidKind[] ReactiveLiquids = [LiquidKind.Lava,LiquidKind.Honey,LiquidKind.Shimmer];
+
+        private void MergeUnderworldLiquids(int x, int y, LiquidKind original)
+        {
+            foreach (LiquidKind kind in ReactiveLiquids)
+            {
+                foreach ((int dx, int dy) in LiquidNeighbors)
+                {
+                    TileSnapshot neighbor = Cell(x + dx, y + dy);
+                    if (neighbor.LiquidAmount == 0 || (neighbor.LiquidKind == kind) == (original == kind)) continue;
+                    MergeUnderworldAt(original == kind ? (x,y) : (x+dx,y+dy), kind);
+                    break;
+                }
+            }
+        }
+
+        private void MergeUnderworldAt((int X, int Y) center, LiquidKind kind)
+        {
+            (int x, int y) = center;
+            if (_settleCapacity != 0 && kind == LiquidKind.Lava && _settings.GeneratingWorld && !_settings.Remix)
+                ApplySettleDesertLava(x, y);
+            TileSnapshot source = Cell(x, y);
+            if (!source.HalfBlock && source.Slope == 0 && (_version is ChunkGenerator.RegionalSpreadingGrassVersion or ChunkGenerator.RegionalSettleLiquidsAgainVersion ? BlocksMovingLiquid(source) : BlocksQuickWater(source))) return;
+            int volume = 0;
+            LiquidKind other = LiquidKind.Water;
+            for (int i = 0; i < 3; i++)
+            {
+                (int dx, int dy) = LiquidNeighbors[i];
+                TileSnapshot next = Cell(x + dx, y + dy);
+                if (next.LiquidKind == kind) continue;
+                if ((int)next.LiquidKind > (int)other) other = next.LiquidKind;
+                volume += next.LiquidAmount;
+                if (next.LiquidAmount > 0)
+                {
+                    ref TileSnapshot drained = ref Cell(x + dx, y + dy, true);
+                    drained.LiquidAmount = 0;
+                    if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
+                }
+            }
+            bool below = volume == 0;
+            if (below)
+            {
+                TileSnapshot lower = Cell(x, y + 1);
+                if (lower.LiquidAmount == 0 || lower.LiquidKind == kind) return;
+                bool underContainer = source.HasTile && TileID.Sets.IsAContainer[source.TileType] && !TileID.Sets.IsAContainer[lower.TileType];
+                if (lower.HasTile && (_version != ChunkGenerator.RegionalSettleLiquidsAgainVersion || _settings.DecorationRules.CuttableTiles[lower.TileType] || _settings.DecorationRules.ObsidianKill[lower.TileType])) BreakLiquidContactTile(x, y + 1);
+                if (Cell(x, y + 1).HasTile && !underContainer) return;
+                other = lower.LiquidKind;
+                volume = source.LiquidAmount;
+                ref TileSnapshot upper = ref Cell(x, y, true);
+                upper.LiquidAmount = 0;
+                if (volume < 24 || upper.LiquidKind == kind || upper.LiquidKind == LiquidKind.Water) upper.LiquidKind = LiquidKind.None;
+                y++;
+            }
+            if (volume < 24) return;
+            if (!below && source.HasTile && (_version != ChunkGenerator.RegionalSettleLiquidsAgainVersion || _settings.DecorationRules.ObsidianKill[source.TileType])) BreakLiquidContactTile(x, y);
+            ref TileSnapshot tile = ref Cell(x, y);
+            if (!below && tile.HasTile) return;
+            Cell(x, y, true);
+            tile.LiquidAmount = 0;
+            if (tile.LiquidKind == LiquidKind.Water || !below && tile.LiquidKind == kind) tile.LiquidKind = LiquidKind.None;
+            // 下方反应只清量，PlaceTile 保留下格液体类型，包括零容量的熔岩位。
+            if (tile.HasTile && tile.TileType == 488)
+            {
+                FrameUnderworldReaction(x, y);
+                return;
+            }
+            if (!tile.HasTile || !_settings.StructureRules.IsFrameImportant(tile.TileType))
+            {
+                tile.HalfBlock = false;
+                tile.FrameX = tile.FrameY = 0;
+            }
+            tile.HasTile = true;
+            tile.TileType = (ushort)(kind == LiquidKind.Shimmer || other == LiquidKind.Shimmer ? 659 :
+                kind == LiquidKind.Honey || other == LiquidKind.Honey ? (kind == LiquidKind.Lava || other == LiquidKind.Lava ? 230 : 229) : 56);
+            // PlaceTile 成功时先 SquareTileFrame，LiquidCheck 随后独立再调用一次。
+            FrameUnderworldReaction(x, y);
+            FrameUnderworldReaction(x, y);
+        }
+
+        private void FrameUnderworldReaction(int x, int y)
+        {
+            if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion)
+            {
+                FrameDecorationSquare(x, y);
+                return;
+            }
+            for (int col = x - 1; col <= x + 1; col++)
+                for (int row = y - 1; row <= y + 1; row++)
+                {
+                    if (col <= 5 || col >= _settings.Width - 5 || row <= 5 || row >= _settings.Height - 5) continue;
+                    TileSnapshot tile = Cell(col, row);
+                    bool important = tile.HasTile && _settings.StructureRules.IsFrameImportant(tile.TileType);
+                    if (_settleCapacity != 0 && important && tile.TileType is not (165 or 187 or 484 or 485))
+                    {
+                        if (tile.LiquidAmount != 0 && !tile.CheckingLiquid && !BlocksInitialLiquid(tile) && LiquidCount < ActiveLiquidLimit + BufferedLiquidLimit)
+                            QueueFrameLiquid(col, row);
+                        if (tile.TileType == 4 || _settings.StructureRules.IsPlatform(tile.TileType)) FrameHellNeighbor(col, row, 0);
+                        continue;
+                    }
+                    if (!important && tile.HasTile && col == x && row == y)
+                        Cell(col, row, true).TileFrameNumber = (byte)_random.Next(0, 3);
+                    if (!important || tile.TileType is 165 or 187 or 484 or 485) Frame(col, row, frameLiquidReaction: true);
+                    else if ((_unhandledLiquidFrames ??= new()).Add(tile.TileType))
+                        Trace.TraceWarning($"Underworld QuickWater: object framing of tile {tile.TileType} at ({col},{row}) is pending.");
+                }
+        }
+
+        private HashSet<ushort>? _unhandledLiquidFrames;
+        private HashSet<ushort>? _unhandledLiquidContact;
+
+        private bool _breakingUnderworldDecoration;
+
+        internal void CheckUnderworldDesertObject(int x, int y)
+        {
+            if (_version == ChunkGenerator.RegionalFinalCleanupVersion && (_checkingDecoration || _destroyingPile)) return;
+            TileSnapshot tile = Cell(x, y);
+            ushort type = tile.TileType;
+            int left = x - tile.FrameX % 36 / 18, top = y - tile.FrameY % 36 / 18;
+            int style = tile.FrameX / 36;
+            bool invalid = false, supported = false;
+            for (int col = left; !_breakingUnderworldDecoration && col < left + 2; col++)
+            {
+                TileSnapshot floor = Cell(col, top + 2);
+                bool solid = floor.HasTile && !floor.Inactive && !floor.HalfBlock && BlocksQuickWater(floor);
+                if (type == TileID.RollingCactus) supported |= solid && floor.Slope is not (1 or 2);
+                else invalid |= !solid || floor.Slope != 0;
+                for (int row = top; row < top + 2; row++)
+                {
+                    TileSnapshot part = Cell(col, row);
+                    invalid |= !part.HasTile || part.TileType != type || part.FrameX != style * 36 + (col - left) * 18 || part.FrameY != (row - top) * 18;
+                }
+            }
+            if (!_breakingUnderworldDecoration && (invalid || type == TileID.RollingCactus && !supported))
+            {
+                _breakingUnderworldDecoration = true;
+                for (int col = left; col < left + 2; col++)
+                    for (int row = top; row < top + 2; row++)
+                        if (Cell(col, row).HasTile && Cell(col, row).TileType == type) BreakLiquidContactTile(col, row);
+                _breakingUnderworldDecoration = false;
+                for (int col = left - 1; col <= left + 2; col++)
+                    for (int row = top - 1; row <= top + 2; row++)
+                    {
+                        TileSnapshot adjacent = Cell(col, row);
+                        if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) FrameDecorationTile(col, row);
+                        else if (!adjacent.HasTile || !_settings.StructureRules.IsFrameImportant(adjacent.TileType) || adjacent.TileType is 165 or 187 or 484 or 485)
+                            Frame(col, row, frameLiquidReaction: true);
+                    }
+            }
+        }
+
+        private void BreakLiquidContactTile(int x, int y)
+        {
+            ref TileSnapshot tile = ref Cell(x, y);
+            if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) KillDecorationTile(x, y);
+            else if (tile.TileType is 3 or 24 or 32 or 51 or 52 or 61 or 62 or 69 or 71 or 73 or 74 or 110 or 165 or 178 or 185 or 186 or 187 or 201 or 352 or 382 or 484 or 485)
+            {
+                Cell(x, y, true);
+                tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
+                tile.FrameX = tile.FrameY = -1;
+                tile.TileType = tile.TileColor = tile.TileFrameNumber = 0;
+                FrameUnderworldReaction(x, y);
+
+            }
+            else if (!SolidGenerationMaterial(tile.TileType) && (_unhandledLiquidContact ??= new()).Add(tile.TileType))
+                Trace.TraceWarning($"Underworld QuickWater: liquid-contact breakability of tile {tile.TileType} at ({x},{y}) is unverified.");
+        }
+    }
+}

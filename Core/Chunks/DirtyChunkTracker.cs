@@ -6,7 +6,6 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// <summary>
 /// 追踪哪些 chunk 坐标对应的数据已被修改（脏），需要在下次保存时写入磁盘。
 /// </summary>
-// TODO: 可添加最后修改时间戳，优先持久化最近活跃的 chunk
 public sealed class DirtyChunkTracker
 {
     private readonly HashSet<ChunkCoord> _dirtyChunks = [];

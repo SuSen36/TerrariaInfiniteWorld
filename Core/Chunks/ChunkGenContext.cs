@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
 
@@ -18,10 +20,19 @@ public sealed class ChunkGenContext
 	public int ChunkStartY { get; }
 
 	// --- 群系系统 ---
-	public BiomeRegionMap BiomeRegionMap { get; }
+	public BiomeStream BiomeStream { get; }
 
-	/// <summary>chunk 内每个 Tile 的群系标记。索引: [x, y]，x∈[0,Width), y∈[0,Height)。</summary>
-	public BiomeType[,] BiomeMap { get; }
+	/// <summary>
+	/// 可选的地表后处理修正器链。对应 MC 的 DensityFunction 组合管线。
+	/// 在 TerrainPass 计算完基础地表高度后，按顺序应用此链中的每个修正器。
+	/// 其他 Mod 可通过此属性注入自定义地形修正。
+	/// </summary>
+	public ITerrainModifier? SurfaceModifier { get; set; }
+
+	/// <summary>chunk 内每个 Tile 的群系标记。索引: [x, y]，x∈[0,Width), y∈[0,Height)。
+	/// 直接转发自 Chunk.BiomeMap，是 Chunk 持久化数据的一部分（BIOMES 阶段物化）。
+	/// </summary>
+	public BiomeType[,] BiomeMap => Chunk.BiomeMap;
 
 	// --- 地表/岩层高度 ---
 	/// <summary>精确地表边界数组（全局 Y 坐标，double）。索引: [x]，x∈[0,Width)。</summary>
@@ -32,6 +43,19 @@ public sealed class ChunkGenContext
 
 	/// <summary>岩层边界数组（全局 Y 坐标，int）。索引: [x]，x∈[0,Width)。</summary>
 	public int[] RockLayerY { get; }
+
+	// --- 列高度图（Chunk 持久化数据，Context 只做转发）---
+	/// <summary>
+	/// 当前 Tile 事实中的最高非空气 global Y。索引: [x]，x∈[0,Width)。
+	/// 直接转发自 Chunk.HeightTopNonAir，是 Chunk 持久化数据的一部分。
+	/// </summary>
+	public int[] TopNonAirY => Chunk.HeightTopNonAir;
+
+	/// <summary>
+	/// 当前 Tile 事实中的最高可承载实心 global Y（玩家可站立的）。索引: [x]，x∈[0,Width)。
+	/// 直接转发自 Chunk.HeightTopSolid，是 Chunk 持久化数据的一部分。
+	/// </summary>
+	public int[] TopSolidY => Chunk.HeightTopSolid;
 
 	// --- 世界全局参数 ---
 	/// <summary>世界总高度（Tile 数），用于比例计算。</summary>
@@ -49,17 +73,36 @@ public sealed class ChunkGenContext
 	/// <summary>岩浆线 Y（对应原版 WorldGen.lavaLine）。</summary>
 	public int LavaLine { get; }
 
+	// --- 世界级服务（对应 MC NoiseRouter / BlendedNoise）---
+	/// <summary>地形轮廓服务。对应 MC NoiseRouter + DensityFunction 管线。</summary>
+	public TerrainProfile TerrainProfile { get; }
+
+	/// <summary>群系混合器。对应 MC BlendedNoise。</summary>
+	public BiomeBlender BiomeBlender { get; }
+
+	/// <summary>每区块确定性随机状态。对应 MC RandomState。</summary>
+	public ChunkRandomState RandomState { get; }
+
+	/// <summary>
+	/// 全局结构起源注册表。对应 MC StructureManager。
+	/// 所有 Chunk 生成过程中注册的结构起源统一存储于此。
+	/// </summary>
+	public StructureOriginRegistry OriginRegistry { get; }
+
 	public ChunkGenContext(
 		ChunkCoord coord,
 		ChunkGeometry geometry,
 		ChunkData chunk,
 		int seed,
-		BiomeRegionMap biomeRegionMap,
+		BiomeStream biomeStream,
 		int maxTilesY,
 		double worldSurfaceBase,
 		double rockLayerBase,
 		int waterLine,
-		int lavaLine)
+		int lavaLine,
+		TerrainProfile terrainProfile,
+		BiomeBlender biomeBlender,
+		StructureOriginRegistry originRegistry)
 	{
 		Coord = coord;
 		Geometry = geometry;
@@ -67,8 +110,7 @@ public sealed class ChunkGenContext
 		Seed = seed;
 		ChunkStartX = geometry.GetChunkStartX(coord);
 		ChunkStartY = geometry.GetChunkStartY(coord);
-		BiomeRegionMap = biomeRegionMap;
-		BiomeMap = new BiomeType[geometry.Width, geometry.Height];
+		BiomeStream = biomeStream;
 		SurfaceY = new double[geometry.Width];
 		SurfaceYInt = new int[geometry.Width];
 		RockLayerY = new int[geometry.Width];
@@ -77,6 +119,10 @@ public sealed class ChunkGenContext
 		RockLayerBase = rockLayerBase;
 		WaterLine = waterLine;
 		LavaLine = lavaLine;
+		TerrainProfile = terrainProfile;
+		BiomeBlender = biomeBlender;
+		RandomState = new ChunkRandomState(seed, coord.X);
+		OriginRegistry = originRegistry;
 	}
 
 	// --- 坐标转换 ---
@@ -86,6 +132,35 @@ public sealed class ChunkGenContext
 
 	/// <summary>将 chunk 内局部 Y 转换为全局 Y。</summary>
 	public int GlobalY(int localY) => ChunkStartY + localY;
+
+	/// <summary>将全局 X 坐标转换为 chunk 内局部 X 坐标（不做边界检查）。</summary>
+	public int LocalX(long globalX) => (int)(globalX - ChunkStartX);
+
+	/// <summary>将全局 Y 坐标转换为 chunk 内局部 Y 坐标（不做边界检查）。</summary>
+	public int LocalY(int globalY) => globalY - ChunkStartY;
+
+	/// <summary>判断全局 X 是否在当前 chunk 的 X 范围内。</summary>
+	public bool IsInChunkX(long globalX) => globalX >= ChunkStartX && globalX < ChunkStartX + Geometry.Width;
+
+	/// <summary>判断全局 Y 是否在当前 chunk 的 Y 范围内。</summary>
+	public bool IsInChunkY(int globalY) => globalY >= ChunkStartY && globalY < ChunkStartY + Geometry.Height;
+
+	/// <summary>判断全局坐标是否在当前 chunk 范围内。</summary>
+	public bool IsInChunk(long globalX, int globalY) => IsInChunkX(globalX) && IsInChunkY(globalY);
+
+	/// <summary>
+	/// 枚举所有可能影响当前 chunk 的来源 Chunk 坐标。
+	/// 用于来源锚点模型：枚举来源 Chunk，用来源坐标派生随机，裁剪写入目标 Chunk。
+	/// </summary>
+	/// <param name="radiusInChunks">影响半径（单位：chunk）。默认为 3（3 个 chunk 的距离）。</param>
+	public IEnumerable<long> EnumerateSourceChunks(int radiusInChunks)
+	{
+		long centerChunkX = Coord.X;
+		for (int dx = -radiusInChunks; dx <= radiusInChunks; dx++)
+		{
+			yield return centerChunkX + dx;
+		}
+	}
 
 	// --- 确定性哈希工具 ---
 
@@ -121,5 +196,142 @@ public sealed class ChunkGenContext
 	public double HashNoise(long value, int salt)
 	{
 		return (Hash(value, salt) / (double)int.MaxValue) * 2.0 - 1.0;
+	}
+
+	// --- 写边界守卫 ---
+
+	/// <summary>
+	/// 在目标 chunk 的局部坐标写入 tile，带边界检查。
+	/// 越界会抛 ArgumentOutOfRangeException，用于在开发阶段发现意外的越界写入。
+	/// 对应 Minecraft WorldGenRegion 的 writeRadiusCutoff 守卫。
+	/// </summary>
+	public void SetTile(int localX, int localY, TileSnapshot tile)
+	{
+		if (localX < 0 || localX >= Geometry.Width)
+		{
+			throw new ArgumentOutOfRangeException(nameof(localX),
+				$"SetTile: localX={localX} 超出目标 chunk 范围 [0, {Geometry.Width})");
+		}
+		if (localY < 0 || localY >= Geometry.Height)
+		{
+			throw new ArgumentOutOfRangeException(nameof(localY),
+				$"SetTile: localY={localY} 超出目标 chunk 范围 [0, {Geometry.Height})");
+		}
+		Chunk[localX, localY] = tile;
+	}
+
+	/// <summary>
+	/// 使用全局坐标写入 tile，检查是否落在目标 chunk 内。
+	/// 越界会抛 ArgumentOutOfRangeException。
+	/// </summary>
+	public void SetTileGlobal(long globalX, int globalY, TileSnapshot tile)
+	{
+		int localX = LocalX(globalX);
+		int localY = LocalY(globalY);
+		SetTile(localX, localY, tile);
+	}
+
+	/// <summary>
+	/// 尝试在局部坐标写入 tile，越界返回 false 而不抛异常。
+	/// 用于来源事件裁剪模式：计算来源 Chunk 的事件，只写落在目标 Chunk 内的部分。
+	/// 对应 Minecraft Carver 的 "carve within mask" 行为。
+	/// </summary>
+	public bool TrySetTile(int localX, int localY, TileSnapshot tile)
+	{
+		if (localX < 0 || localX >= Geometry.Width || localY < 0 || localY >= Geometry.Height)
+		{
+			return false;
+		}
+		Chunk[localX, localY] = tile;
+		return true;
+	}
+
+	/// <summary>
+	/// 尝试在全局坐标写入 tile，不在目标 chunk 内则返回 false。
+	/// 用于跨 chunk 特征（洞穴、结构）的写入裁剪。
+	/// </summary>
+	public bool TrySetTileGlobal(long globalX, int globalY, TileSnapshot tile)
+	{
+		if (!IsInChunk(globalX, globalY))
+		{
+			return false;
+		}
+		int localX = LocalX(globalX);
+		int localY = LocalY(globalY);
+		Chunk[localX, localY] = tile;
+		return true;
+	}
+
+	// --- 列高度图重建 ---
+
+	/// <summary>
+	/// 从 Chunk 的 Tile 数据扫描重建高度图（TopNonAirY / TopSolidY）。
+	/// 委托给 Chunk.RefreshHeightmap，高度图是 Chunk 的持久化数据。
+	/// solid 判断使用 HasTile + 非空气近似。
+	/// </summary>
+	public void UpdateColumnHeightCache()
+	{
+		Chunk.RefreshHeightmap(ChunkStartY);
+	}
+
+	// --- 统一群系查询入口（权威 selector）---
+
+	/// <summary>
+	/// 查询指定局部坐标处的群系类型。
+	/// 这是唯一权威的 biome 查询入口，所有 Pass 应优先使用此方法以保证一致性。
+	///
+	/// - 若坐标在当前 chunk 内：直接返回 Chunk.BiomeMap 的值（BIOMES 阶段物化结果）
+	/// - 若坐标在当前 chunk 外：通过 BiomeStream.GetBiomeAt 带扰动边界查询
+	///
+	/// 对应 Minecraft BiomeManager.getBiome(BlockPos) 的角色。
+	/// </summary>
+	public BiomeType GetBiomeAt(int localX, int localY)
+	{
+		if (localX >= 0 && localX < Geometry.Width && localY >= 0 && localY < Geometry.Height)
+		{
+			return Chunk.BiomeMap[localX, localY];
+		}
+
+		long globalX = GlobalX(ClampLocalX(localX));
+		int depthFromSurface = GetDepthFromSurface(localX, localY);
+		return BiomeStream.GetBiomeAt(globalX, depthFromSurface);
+	}
+
+	/// <summary>
+	/// 查询指定全局坐标处的群系类型（全局坐标版本）。
+	/// </summary>
+	public BiomeType GetBiomeAtGlobal(long globalX, int globalY)
+	{
+		if (IsInChunk(globalX, globalY))
+		{
+			return GetBiomeAt(LocalX(globalX), LocalY(globalY));
+		}
+		int surfaceRef = SurfaceYInt[0];
+		int depth = globalY - surfaceRef;
+		return BiomeStream.GetBiomeAt(globalX, depth < 0 ? 0 : depth);
+	}
+
+	/// <summary>
+	/// 计算指定局部坐标距地表的深度。
+	/// 优先使用高度图，其次使用 SurfaceYInt。
+	/// </summary>
+	public int GetDepthFromSurface(int localX, int localY)
+	{
+		int globalY = GlobalY(localY);
+		int lx = ClampLocalX(localX);
+		int surfaceY = TopNonAirY[lx];
+		if (surfaceY < 0)
+		{
+			surfaceY = SurfaceYInt[lx];
+		}
+		int depth = globalY - surfaceY;
+		return depth < 0 ? 0 : depth;
+	}
+
+	private int ClampLocalX(int localX)
+	{
+		if (localX < 0) return 0;
+		if (localX >= Geometry.Width) return Geometry.Width - 1;
+		return localX;
 	}
 }

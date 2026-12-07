@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -21,13 +22,9 @@ internal enum InfiniteWorldPacketType : byte
 /// <summary>玩家全局位置同步状态。</summary>
 internal readonly record struct InfiniteWorldPlayerSyncState(bool HasPosition, double GlobalPixelX, float PixelY);
 
-/// <summary>窗口同步状态，服务端发送给客户端。</summary>
-internal readonly record struct InfiniteWorldWindowSyncState(bool IsInfiniteWorld, bool Initialized, long OriginX, int Width, int Height, bool LeftEdgeGenerated, bool RightEdgeGenerated);
-
 /// <summary>
 /// 无限世界网络通信工具类。处理窗口状态同步、玩家全局位置同步和位置恢复。
 /// </summary>
-// TODO: 每次发送 ModPacket 都通过 ModContent.GetInstance 获取 Mod 实例，可缓存引用
 internal static class InfiniteWorldNet
 {
 	private const float YTolerance = 8f;
@@ -41,13 +38,7 @@ internal static class InfiniteWorldNet
 
 		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.WindowState);
-		packet.Write(state.IsInfiniteWorld);
-		packet.Write(state.Initialized);
-		packet.Write(state.OriginX);
-		packet.Write(state.Width);
-		packet.Write(state.Height);
-		packet.Write(state.LeftEdgeGenerated);
-		packet.Write(state.RightEdgeGenerated);
+		state.Write(packet);
 		packet.Send(toClient);
 	}
 
@@ -164,9 +155,9 @@ internal static class InfiniteWorldNet
 
 	private static void ReceiveWindowState(BinaryReader reader)
 	{
-		InfiniteWorldWindowSyncState state = new(reader.ReadBoolean(), reader.ReadBoolean(), reader.ReadInt64(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean(), reader.ReadBoolean());
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
+			InfiniteWorldWindowSyncState state = InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
 		}
 	}
@@ -270,20 +261,23 @@ internal static class InfiniteWorldNet
 		}
 	}
 
-	public static void ApplyPlayerState(Player player, InfiniteWorldPlayerSyncState state, long originX, int windowWidth, int windowHeight)
+	public static void ApplyPlayerState(Player player, InfiniteWorldPlayerSyncState state, ActiveWindow window)
 	{
 		if (!state.HasPosition || player.dead)
 		{
 			return;
 		}
 
-		float localPixelX = (float)(state.GlobalPixelX - originX * 16d);
-		if (localPixelX < 0f || localPixelX > windowWidth * 16f - player.width)
+		long tileX = (long)Math.Floor(state.GlobalPixelX / 16d);
+		if (!window.ContainsGlobal(tileX, 0))
+			return;
+		float localPixelX = (float)(window.ToLocalX(tileX) * 16d + (state.GlobalPixelX - tileX * 16d));
+		if (localPixelX < 0f || localPixelX > window.Width * 16f - player.width)
 		{
 			return;
 		}
 
-		float maxPixelY = Math.Max(0f, windowHeight * 16f - player.height);
+		float maxPixelY = Math.Max(0f, window.Height * 16f - player.height);
 		player.position = new Vector2(localPixelX, Math.Clamp(state.PixelY, 0f, maxPixelY));
 		player.oldPosition = player.position + player.BlehOldPositionFixer;
 		player.fallStart = (int)(player.position.Y / 16f);

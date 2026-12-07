@@ -47,59 +47,107 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		_typeMappings.Clear();
 	}
 
+	/// <summary>
+	/// 把 <see cref="Main.Map"/> 上的当前窗口投影写回玩家地图存档。
+	///
+	/// 调用契约：只在窗口即将平移、以及 WorldMap.Save 钩子里调用。
+	/// 世界保存路径不调用——那时 Main.Map 可能已被卸载，读它会抛 NRE。
+	/// </summary>
 	internal void CaptureCurrentWindow(ActiveWindow window)
 	{
-		if (!CanUseInfiniteMap() || Main.Map == null)
+		if (!TryGetMapProjection(window, out int width, out int height))
 		{
 			return;
 		}
 
 		CaptureCurrentWindowTypeMappings();
-		for (int localX = 0; localX < window.Width; localX++)
+		for (int localX = 0; localX < width; localX++)
 		{
+			if (!window.ContainsLocal(localX, 0))
+				continue;
 			long globalX = window.ToGlobalX(localX);
 			int localChunkX = _geometry.GetLocalX(globalX);
-			for (int y = 0; y < window.Height; y++)
+			for (int y = 0; y < height; y++)
 			{
 				ChunkCoord coord = _geometry.GetChunkCoord(globalX, y);
-				if (!_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk))
-				{
-					chunk = new Dictionary<int, MapTileData>();
-					_tiles[coord] = chunk;
-				}
-
 				int key = localChunkX + _geometry.Width * _geometry.GetLocalY(y);
-				chunk.Remove(key);
-				MapTile mapTile = Main.Map[localX, y];
-				if (mapTile.Light != 0)
+				MapTile mapTile = Main.Map![localX, y];
+				if (mapTile.Light == 0)
 				{
-					chunk[key] = new MapTileData(mapTile.Type, mapTile.Light, mapTile.Color);
+					if (_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? existing) && existing != null)
+					{
+						existing.Remove(key);
+						if (existing.Count == 0)
+						{
+							_tiles.Remove(coord);
+						}
+					}
+
+					continue;
 				}
 
-				if (chunk.Count == 0)
-				{
-					_tiles.Remove(coord);
-				}
+				GetOrCreateChunk(coord)[key] = new MapTileData(mapTile.Type, mapTile.Light, mapTile.Color);
 			}
 		}
 	}
 
+	/// <summary>
+	/// 投影可用性判定：地图未启用、未初始化、或窗口比地图大时都不能读写。
+	/// 所有对 Main.Map 的索引访问必须先过这一关。
+	/// </summary>
+	private bool TryGetMapProjection(ActiveWindow window, out int width, out int height)
+	{
+		width = 0;
+		height = 0;
+		if (!CanUseInfiniteMap() || Main.Map == null)
+		{
+			return false;
+		}
+
+		if (window.Width <= 0 || window.Height <= 0 || window.Width > Main.maxTilesX || window.Height > Main.maxTilesY)
+		{
+			return false;
+		}
+
+		width = window.Width;
+		height = window.Height;
+		return true;
+	}
+
+	/// <summary>
+	/// 取或建一个 chunk 的地图字典。任何路径都不把 null 写进 _tiles，
+	/// 读取端因此可以假定 value 非空。
+	/// </summary>
+	private Dictionary<int, MapTileData> GetOrCreateChunk(ChunkCoord coord)
+	{
+		if (_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk) && chunk != null)
+		{
+			return chunk;
+		}
+
+		chunk = new Dictionary<int, MapTileData>();
+		_tiles[coord] = chunk;
+		return chunk;
+	}
+
 	internal void RestoreCurrentWindow(ActiveWindow window)
 	{
-		if (!CanUseInfiniteMap() || Main.Map == null)
+		if (!TryGetMapProjection(window, out int width, out int height))
 		{
 			return;
 		}
 
-		ClearWindowMap(window);
-		for (int localX = 0; localX < window.Width; localX++)
+		ClearWindowMap(width, height);
+		for (int localX = 0; localX < width; localX++)
 		{
+			if (!window.ContainsLocal(localX, 0))
+				continue;
 			long globalX = window.ToGlobalX(localX);
 			int localChunkX = _geometry.GetLocalX(globalX);
-			for (int y = 0; y < window.Height; y++)
+			for (int y = 0; y < height; y++)
 			{
 				ChunkCoord coord = _geometry.GetChunkCoord(globalX, y);
-				if (!_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk))
+				if (!_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk) || chunk == null)
 				{
 					continue;
 				}
@@ -108,7 +156,7 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 				if (chunk.TryGetValue(key, out MapTileData stored))
 				{
 					MapTile mapTile = MapTile.Create(stored.Type, stored.Light, stored.Color);
-					Main.Map.SetTile(localX, y, ref mapTile);
+					Main.Map!.SetTile(localX, y, ref mapTile);
 				}
 			}
 		}
@@ -141,7 +189,10 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 
 			foreach ((ChunkCoord coord, Dictionary<int, MapTileData> chunk) in loadedTiles)
 			{
-				_tiles[coord] = chunk;
+				if (chunk != null)
+				{
+					_tiles[coord] = chunk;
+				}
 			}
 		}
 
@@ -172,7 +223,7 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (world.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
-			CaptureCurrentWindow(new ActiveWindow(windowState.OriginX, Main.maxTilesX, Main.maxTilesY, _geometry.Width));
+			CaptureCurrentWindow(windowState.Layout!);
 		}
 	}
 
@@ -181,7 +232,7 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (world.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
-			RestoreCurrentWindow(new ActiveWindow(windowState.OriginX, Main.maxTilesX, Main.maxTilesY, _geometry.Width));
+			RestoreCurrentWindow(windowState.Layout!);
 		}
 	}
 
@@ -198,13 +249,13 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 			: directory + Main.worldID + ".map";
 	}
 
-	private static void ClearWindowMap(ActiveWindow window)
+	private static void ClearWindowMap(int width, int height)
 	{
-		for (int x = 0; x < window.Width; x++)
+		for (int x = 0; x < width; x++)
 		{
-			for (int y = 0; y < window.Height; y++)
+			for (int y = 0; y < height; y++)
 			{
-				MapTile mapTile = Main.Map[x, y];
+				MapTile mapTile = Main.Map![x, y];
 				mapTile.Clear();
 				Main.Map.SetTile(x, y, ref mapTile);
 			}
@@ -435,6 +486,11 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 
 	private void CaptureCurrentWindowTypeMappings()
 	{
+		if (!CanUseInfiniteMap() || Main.Map == null)
+		{
+			return;
+		}
+
 		for (int x = 0; x < Main.maxTilesX; x++)
 		{
 			for (int y = 0; y < Main.maxTilesY; y++)

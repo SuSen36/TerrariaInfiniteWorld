@@ -5,8 +5,6 @@ namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
 /// 群系注册表。管理所有 BiomeData 实例。
-/// 参考 TerraCraft biomes/surfaces/*.json + biomes/undergrounds/*.json。
-/// 所有群系数据用 C# 代码定义，对齐原版 Terraria 的群系效果。
 /// </summary>
 public static class BiomeRegistry
 {
@@ -63,6 +61,17 @@ public static class BiomeRegistry
 		return new BiomeData(BiomeType.Forest, "Forest")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.5,
+			Humidity = 0.5,
+			Continentalness = 0.5,
+			BaseHeightOffset = 0.0,
+			TerrainAmplitude = 1.0,
+			RockLayerDepthOffset = 0.0,
+			PlateauWeight = 20,
+			HillWeight = 25,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 原版普通树
@@ -93,6 +102,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Snow, "Snow")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.15,
+			Humidity = 0.5,
+			Continentalness = 0.7,
+			BaseHeightOffset = 8.0,
+			TerrainAmplitude = 1.3,
+			RockLayerDepthOffset = -5.0,
+			PlateauWeight = 15,
+			HillWeight = 25,
+			DaleWeight = 15,
+			MountainWeight = 30,
+			ValleyWeight = 15,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 针叶树
@@ -136,6 +156,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Jungle, "Jungle")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.85,
+			Humidity = 0.9,
+			Continentalness = 0.6,
+			BaseHeightOffset = -5.0,
+			TerrainAmplitude = 0.8,
+			RockLayerDepthOffset = 10.0,
+			PlateauWeight = 10,
+			HillWeight = 20,
+			DaleWeight = 30,
+			MountainWeight = 5,
+			ValleyWeight = 35,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 丛林树
@@ -189,6 +220,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Desert, "Desert")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.9,
+			Humidity = 0.15,
+			Continentalness = 0.65,
+			BaseHeightOffset = 3.0,
+			TerrainAmplitude = 0.5,
+			RockLayerDepthOffset = 20.0,
+			PlateauWeight = 40,
+			HillWeight = 15,
+			DaleWeight = 15,
+			MountainWeight = 5,
+			ValleyWeight = 25,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 仙人掌（由 CactusPass 处理）
@@ -234,6 +276,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Beach, "Beach")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.6,
+			Humidity = 0.5,
+			Continentalness = 0.2,
+			BaseHeightOffset = -10.0,
+			TerrainAmplitude = 0.3,
+			RockLayerDepthOffset = 15.0,
+			PlateauWeight = 60,
+			HillWeight = 10,
+			DaleWeight = 10,
+			MountainWeight = 5,
+			ValleyWeight = 15,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 棕榈树
@@ -274,6 +327,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Ocean, "Ocean")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.4,
+			Humidity = 0.7,
+			Continentalness = 0.05,
+			BaseHeightOffset = -25.0,
+			TerrainAmplitude = 0.4,
+			RockLayerDepthOffset = 30.0,
+			PlateauWeight = 50,
+			HillWeight = 10,
+			DaleWeight = 15,
+			MountainWeight = 5,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 棕榈树
@@ -311,6 +375,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Corruption, "Corruption")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.4,
+			Humidity = 0.4,
+			Continentalness = 0.5,
+			BaseHeightOffset = -3.0,
+			TerrainAmplitude = 1.1,
+			RockLayerDepthOffset = 5.0,
+			PlateauWeight = 10,
+			HillWeight = 20,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 35,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood }, // 腐化树
@@ -363,6 +438,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Crimson, "Crimson")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.6,
+			Humidity = 0.6,
+			Continentalness = 0.5,
+			BaseHeightOffset = -2.0,
+			TerrainAmplitude = 1.15,
+			RockLayerDepthOffset = 8.0,
+			PlateauWeight = 10,
+			HillWeight = 20,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 35,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Styles = { TileID.LivingWood },
@@ -415,6 +501,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Mushroom, "Mushroom")
 		{
 			Category = BiomeCategory.Surface,
+			Temperature = 0.3,
+			Humidity = 0.8,
+			Continentalness = 0.5,
+			BaseHeightOffset = 5.0,
+			TerrainAmplitude = 0.9,
+			RockLayerDepthOffset = 3.0,
+			PlateauWeight = 15,
+			HillWeight = 35,
+			DaleWeight = 20,
+			MountainWeight = 10,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo
 			{
 				Density = 0.0, // 蘑菇群落没有普通树
@@ -462,6 +559,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Granite, "Granite")
 		{
 			Category = BiomeCategory.Underground,
+			Temperature = 0.5,
+			Humidity = 0.3,
+			Continentalness = 0.5,
+			BaseHeightOffset = 0.0,
+			TerrainAmplitude = 1.0,
+			RockLayerDepthOffset = 0.0,
+			PlateauWeight = 20,
+			HillWeight = 25,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo { Density = 0.0 },
 			GrassDensity = 0.0,
 			FlowerDensity = 0.0,
@@ -483,6 +591,17 @@ public static class BiomeRegistry
 		var biome = new BiomeData(BiomeType.Marble, "Marble")
 		{
 			Category = BiomeCategory.Underground,
+			Temperature = 0.5,
+			Humidity = 0.7,
+			Continentalness = 0.5,
+			BaseHeightOffset = 0.0,
+			TerrainAmplitude = 1.0,
+			RockLayerDepthOffset = 0.0,
+			PlateauWeight = 20,
+			HillWeight = 25,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo { Density = 0.0 },
 			GrassDensity = 0.0,
 			FlowerDensity = 0.0,
@@ -508,6 +627,17 @@ public static class BiomeRegistry
 		return new BiomeData(BiomeType.Underworld, "Underworld")
 		{
 			Category = BiomeCategory.Underworld,
+			Temperature = 1.0,
+			Humidity = 0.0,
+			Continentalness = 0.5,
+			BaseHeightOffset = 0.0,
+			TerrainAmplitude = 1.0,
+			RockLayerDepthOffset = 0.0,
+			PlateauWeight = 20,
+			HillWeight = 25,
+			DaleWeight = 20,
+			MountainWeight = 15,
+			ValleyWeight = 20,
 			TreeInfo = new BiomeTreeInfo { Density = 0.0 },
 			GrassDensity = 0.0,
 			FlowerDensity = 0.0,

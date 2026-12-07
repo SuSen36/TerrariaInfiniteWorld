@@ -12,54 +12,64 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public sealed class TwldChunkStore : IChunkStore
 {
     private const string ChunksKey = "chunks";
-    private readonly Dictionary<ChunkCoord, ChunkData> _chunks = new();
+    private readonly object _sync = new();
+    private Dictionary<ChunkCoord, ChunkData> _chunks = new();
 
     public bool Exists(ChunkCoord coord)
     {
-        return _chunks.ContainsKey(coord);
+        lock (_sync)
+        {
+            return _chunks.ContainsKey(coord);
+        }
     }
 
     public ChunkData? Load(ChunkCoord coord)
     {
-        return _chunks.TryGetValue(coord, out ChunkData? chunk)
-            ? chunk.CloneClean()
-            : null;
+        ChunkData? chunk;
+        lock (_sync)
+        {
+            _chunks.TryGetValue(coord, out chunk);
+        }
+        return chunk?.CloneClean();
     }
 
     public void Save(ChunkData chunk)
     {
         ChunkData stored = chunk.CloneClean();
         stored.Dirty = false;
-        _chunks[stored.Coord] = stored;
+        lock (_sync)
+        {
+            _chunks[stored.Coord] = stored;
+        }
         chunk.Dirty = false;
     }
 
     public void Remove(IReadOnlySet<ChunkCoord> coords)
     {
-        foreach (ChunkCoord coord in coords)
+        lock (_sync)
         {
-            _chunks.Remove(coord);
+            foreach (ChunkCoord coord in coords)
+            {
+                _chunks.Remove(coord);
+            }
         }
     }
 
     public int LoadWorldData(TagCompound tag, out bool chunksContainerCorrupted)
     {
-        _chunks.Clear();
+        Dictionary<ChunkCoord, ChunkData> loaded = new();
         chunksContainerCorrupted = false;
-        if (!tag.ContainsKey(ChunksKey))
+        IList<TagCompound> chunkTags = Array.Empty<TagCompound>();
+        if (tag.ContainsKey(ChunksKey))
         {
-            return 0;
-        }
-
-        IList<TagCompound> chunkTags;
-        try
-        {
-            chunkTags = tag.GetList<TagCompound>(ChunksKey);
-        }
-        catch (Exception)
-        {
-            chunksContainerCorrupted = true;
-            return 0;
+            try
+            {
+                chunkTags = tag.GetList<TagCompound>(ChunksKey);
+            }
+            catch (Exception)
+            {
+                chunksContainerCorrupted = true;
+            }
         }
 
         int skippedChunkCount = 0;
@@ -69,7 +79,7 @@ public sealed class TwldChunkStore : IChunkStore
             {
                 ChunkData chunk = ChunkSerializer.LoadTag(chunkTag);
                 chunk.Dirty = false;
-                _chunks[chunk.Coord] = chunk;
+                loaded[chunk.Coord] = chunk;
             }
             catch (Exception)
             {
@@ -77,6 +87,10 @@ public sealed class TwldChunkStore : IChunkStore
             }
         }
 
+        lock (_sync)
+        {
+            _chunks = loaded;
+        }
         return skippedChunkCount;
     }
 
@@ -87,13 +101,16 @@ public sealed class TwldChunkStore : IChunkStore
 
     public void SaveWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords)
     {
-        if (_chunks.Count == 0)
+        // Save 始终替换整个区块快照；导出只在取引用时持锁，序列化期间仍可接收新区块。
+        ChunkData[] snapshot;
+        lock (_sync)
         {
-            return;
+            snapshot = new ChunkData[_chunks.Count];
+            _chunks.Values.CopyTo(snapshot, 0);
         }
 
-        List<TagCompound> chunks = new(_chunks.Count);
-        foreach (ChunkData chunk in _chunks.Values)
+        List<TagCompound> chunks = new(snapshot.Length);
+        foreach (ChunkData chunk in snapshot)
         {
             if (excludedCoords?.Contains(chunk.Coord) == true)
             {
@@ -103,11 +120,9 @@ public sealed class TwldChunkStore : IChunkStore
             chunks.Add(ChunkSerializer.SaveTag(chunk));
         }
 
-        if (chunks.Count == 0)
+        if (chunks.Count != 0)
         {
-            return;
+            tag[ChunksKey] = chunks;
         }
-
-        tag[ChunksKey] = chunks;
     }
 }

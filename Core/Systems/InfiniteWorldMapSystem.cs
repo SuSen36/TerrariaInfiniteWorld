@@ -1,16 +1,17 @@
+using System;
 using System.Reflection;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.Audio;
 using Terraria.ID;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
-/// Rewrites the vanilla map system to support all three map views (minimap, overlay, fullscreen)
-/// with proper infinite-world global coordinate handling. Allows minimap and overlay to be
-/// displayed simultaneously by performing a second DrawMap pass for the other view.
+/// 重写原版地图系统，支持小地图、覆盖层、全屏三种视图，并正确处理无限世界的全局坐标。
+/// 通过对另一视图额外执行一次 DrawMap，允许小地图与覆盖层同时显示。
 /// </summary>
 public sealed class InfiniteWorldMapSystem : ModSystem
 {
@@ -25,7 +26,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	private bool _insideDetour;
 	private int _savedMapStyle;
 
-	private long _cachedOriginX;
+	private ActiveWindow? _cachedWindow;
 	private bool _cachedWindowValid;
 	private bool _cachedWindowInitialized;
 
@@ -54,7 +55,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 		_overlayEnabled = false;
 		_insideDetour = false;
 		_savedMapStyle = 0;
-		_cachedOriginX = 0L;
+		_cachedWindow = null;
 		_cachedWindowValid = false;
 		_cachedWindowInitialized = false;
 	}
@@ -77,7 +78,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 
 		if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
 		{
-			_cachedOriginX = windowState.OriginX;
+			_cachedWindow = windowState.Layout;
 			_cachedWindowValid = true;
 			_cachedWindowInitialized = true;
 		}
@@ -89,9 +90,9 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 	}
 
 	/// <summary>
-	/// Intercepts the vanilla Tab-key map style cycling to toggle minimap and overlay independently.
-	/// Vanilla cycles: 0 (hidden) → 1 (minimap) → 2 (overlay) → 0.
-	/// New behavior: Tab cycles through: minimap only → minimap+overlay → overlay only → hidden → minimap only.
+	/// 拦截原版 Tab 键的地图样式切换，改为独立控制小地图与覆盖层。
+	/// 原版循环：0（隐藏）→ 1（小地图）→ 2（覆盖层）→ 0。
+	/// 新行为：Tab 依次切换为 仅小地图 → 小地图+覆盖层 → 仅覆盖层 → 隐藏 → 仅小地图。
 	/// </summary>
 	private void HandleMultiViewInput()
 	{
@@ -251,9 +252,24 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 			return;
 		}
 
-		Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
-		Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+		ProjectFullscreenCenter();
 		_wasFullscreen = true;
+	}
+
+	private void ProjectFullscreenCenter()
+	{
+		long tileX = (long)Math.Floor(_fullscreenGlobalCenterTileX);
+		if (!_cachedWindow!.ContainsGlobal(tileX, 0))
+		{
+			if (!TryCapturePlayerMapCenter(out _fullscreenGlobalCenterTileX, out _fullscreenCenterTileY))
+				return;
+			tileX = (long)Math.Floor(_fullscreenGlobalCenterTileX);
+		}
+		if (_cachedWindow.ContainsGlobal(tileX, 0))
+		{
+			Main.mapFullscreenPos.X = (float)(_cachedWindow.ToLocalX(tileX) + (_fullscreenGlobalCenterTileX - tileX));
+			Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+		}
 	}
 
 	private void ResetFullscreenMapCenterIfNeeded()
@@ -270,8 +286,7 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 				return;
 			}
 
-			Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
-			Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+			ProjectFullscreenCenter();
 			Main.resetMapFull = false;
 			_hasFullscreenGlobalCenter = true;
 		}
@@ -295,12 +310,14 @@ public sealed class InfiniteWorldMapSystem : ModSystem
 					return;
 				}
 
-				Main.mapFullscreenPos.X = (float)(_fullscreenGlobalCenterTileX - _cachedOriginX);
-				Main.mapFullscreenPos.Y = _fullscreenCenterTileY;
+				ProjectFullscreenCenter();
 			}
 			else
 			{
-				_fullscreenGlobalCenterTileX = _cachedOriginX + Main.mapFullscreenPos.X;
+				int localX = (int)Math.Floor(Main.mapFullscreenPos.X);
+				if (!_cachedWindow!.ContainsLocal(localX, 0))
+					return;
+				_fullscreenGlobalCenterTileX = _cachedWindow.ToGlobalX(localX) + (double)(Main.mapFullscreenPos.X - localX);
 				_fullscreenCenterTileY = Main.mapFullscreenPos.Y;
 			}
 

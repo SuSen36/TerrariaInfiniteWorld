@@ -1,97 +1,95 @@
 using System;
+using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
-/// <summary>
-/// 滑动视口窗口。表示当前在原版世界数组上的活跃区域，
-/// OriginX 为全局 X 偏移，Width/Height 为原版世界尺寸。
-/// </summary>
+/// <summary>以 section 列为槽位的唯一共享投影。空槽没有对应的世界坐标。</summary>
 public sealed class ActiveWindow
 {
+    private readonly long?[] _columns;
+    private readonly Dictionary<long, int> _slots = new();
+    private readonly long? _contiguousOrigin;
+
     public ActiveWindow(long originX, int width, int height, int chunkWidth)
+        : this(CreateContiguousColumns(originX, width, chunkWidth), height, chunkWidth)
     {
-        if (width <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width));
-        }
-
-        if (height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(height));
-        }
-
-        if (chunkWidth <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(chunkWidth));
-        }
-
-        if (width % chunkWidth != 0)
-        {
-            throw new ArgumentException("ActiveWindow width must be chunk-aligned.", nameof(width));
-        }
-
-        if (ChunkGeometry.FloorMod(originX, chunkWidth) != 0)
-        {
-            throw new ArgumentException("ActiveWindow origin must be chunk-aligned.", nameof(originX));
-        }
-
-        OriginX = originX;
-        Width = width;
-        Height = height;
-        ChunkWidth = chunkWidth;
     }
 
-    /// <summary>
-    /// Global tile X represented by local tile X zero.
-    /// </summary>
-    public long OriginX { get; private set; }
+    public ActiveWindow(ReadOnlySpan<long?> globalColumns, int height, int chunkWidth)
+    {
+        if (height <= 0 || chunkWidth <= 0 || globalColumns.IsEmpty)
+            throw new ArgumentOutOfRangeException(nameof(globalColumns), "Window dimensions must be positive.");
+
+        Width = checked(globalColumns.Length * chunkWidth);
+        Height = height;
+        ChunkWidth = chunkWidth;
+        _columns = globalColumns.ToArray();
+        bool contiguous = true;
+        for (int slot = 0; slot < _columns.Length; slot++)
+        {
+            if (_columns[slot] is not long column)
+            {
+                contiguous = false;
+                continue;
+            }
+
+            long start = checked(column * chunkWidth);
+            _ = checked(start + (chunkWidth - 1));
+            if (!_slots.TryAdd(column, slot))
+                throw new ArgumentException("A global column cannot occupy two slots.", nameof(globalColumns));
+            if (slot > 0 && _columns[slot - 1] is long previous && (column == long.MinValue || previous != column - 1))
+                throw new ArgumentException("Distant global regions require an unmapped slot between them.", nameof(globalColumns));
+        }
+
+        if (_slots.Count == 0)
+            throw new ArgumentException("A layout needs at least one mapped column.", nameof(globalColumns));
+        if (contiguous)
+            _contiguousOrigin = checked(_columns[0].Value * chunkWidth);
+    }
+
+    private static long?[] CreateContiguousColumns(long originX, int width, int chunkWidth)
+    {
+        if (chunkWidth <= 0 || width <= 0 || width % chunkWidth != 0)
+            throw new ArgumentOutOfRangeException(nameof(width), "Window width must contain whole columns.");
+        if (originX % chunkWidth != 0)
+            throw new ArgumentException("Window origin must be chunk-aligned.", nameof(originX));
+
+        long first = originX / chunkWidth;
+        long?[] columns = new long?[width / chunkWidth];
+        for (int slot = 0; slot < columns.Length; slot++)
+            columns[slot] = checked(first + slot);
+        return columns;
+    }
 
     public int Width { get; }
-
     public int Height { get; }
-
     public int ChunkWidth { get; }
-
-    public long RightExclusive => OriginX + Width;
+    public ReadOnlySpan<long?> Columns => _columns;
+    public bool IsContiguous => _contiguousOrigin.HasValue;
+    public long OriginX => _contiguousOrigin ?? throw new InvalidOperationException("A segmented window has no single origin.");
+    public long RightExclusive => checked(OriginX + Width);
 
     public long ToGlobalX(int localX)
     {
-        if (localX < 0 || localX >= Width)
-        {
+        if (!ContainsLocal(localX, 0))
             throw new ArgumentOutOfRangeException(nameof(localX));
-        }
-
-        return OriginX + localX;
+        return _columns[localX / ChunkWidth].Value * ChunkWidth + localX % ChunkWidth;
     }
 
     public int ToLocalX(long globalX)
     {
-        long localX = globalX - OriginX;
-        if (localX < int.MinValue || localX > int.MaxValue)
-        {
+        if (!_slots.TryGetValue(ChunkGeometry.FloorDiv(globalX, ChunkWidth), out int slot))
             throw new ArgumentOutOfRangeException(nameof(globalX));
-        }
-
-        return (int)localX;
+        return slot * ChunkWidth + ChunkGeometry.FloorMod(globalX, ChunkWidth);
     }
 
     public bool ContainsLocal(int localX, int localY)
     {
-        return localX >= 0 && localX < Width && localY >= 0 && localY < Height;
+        return (uint)localX < Width && (uint)localY < Height && _columns[localX / ChunkWidth].HasValue;
     }
 
     public bool ContainsGlobal(long globalX, int tileY)
     {
-        return globalX >= OriginX && globalX < RightExclusive && tileY >= 0 && tileY < Height;
-    }
-
-    public void MoveOrigin(long newOriginX)
-    {
-        if (ChunkGeometry.FloorMod(newOriginX, ChunkWidth) != 0)
-        {
-            throw new ArgumentException("ActiveWindow origin must be chunk-aligned.", nameof(newOriginX));
-        }
-
-        OriginX = newOriginX;
+        return (uint)tileY < Height && _slots.ContainsKey(ChunkGeometry.FloorDiv(globalX, ChunkWidth));
     }
 }

@@ -2,8 +2,157 @@ using System;
 using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using BiomeType = TerrariaInfiniteWorld.Core.Biomes.BiomeType;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
+
+/// <summary>
+/// Chunk 生成阶段。粗粒度检查点，对应 Minecraft ChunkStatus 的职责边界。
+/// 仅用于可恢复的生成进度跟踪，不改变 Pass 执行顺序。
+/// </summary>
+public enum ChunkGenerationStage
+{
+	Uninitialized = 0,
+	Foundation = 1,
+	TerrainShape = 2,
+	BiomeMaterial = 3,
+	CaveAndCarving = 4,
+	StructureAndMacro = 5,
+	ResourceAndObject = 6,
+	LiquidAndPhysics = 7,
+	SurfaceDecoration = 8,
+	CleanupAndFraming = 9,
+	WorldInitialization = 10,
+	Complete = 11
+}
+
+/// <summary>
+/// 大型结构类型。对应 Minecraft Structure 分类。
+/// 用于结构起源/引用分离模型。
+/// </summary>
+public enum StructureType
+{
+    None = 0,
+    Dungeon = 1,
+    JungleTemple = 2,
+    FloatingIsland = 3,
+    Pyramid = 4,
+    LivingTree = 5,
+    Ruins = 6,
+    Hive = 7,
+    Custom = 255
+}
+
+/// <summary>
+/// 结构起源。以某个 Chunk 为起源的结构实例。
+/// 对应 Minecraft StructureStart，存放在起源 Chunk 中。
+/// 结构的事实（类型、位置、参数、随机种子）由起源 Chunk 唯一决定。
+/// </summary>
+public sealed class StructureOrigin
+{
+    public StructureType Type { get; }
+    public long OriginX { get; }
+    public int OriginY { get; }
+    public int Width { get; }
+    public int Height { get; }
+    public int SeedHash { get; }
+    public bool IsSkyLake { get; }
+    public int IslandStyle { get; }
+    internal int IslandOrder => (SeedHash >> 4) & 31;
+
+    public StructureOrigin(StructureType type, long originX, int originY, int width, int height, int seedHash,
+        bool isSkyLake = false, int islandStyle = 0)
+    {
+        Type = type;
+        OriginX = originX;
+        OriginY = originY;
+        Width = width;
+        Height = height;
+        SeedHash = seedHash;
+        IsSkyLake = isSkyLake;
+        IslandStyle = islandStyle;
+    }
+
+    /// <summary>结构的全局 X 范围（含左，不含右）。</summary>
+    public long GlobalXStart => OriginX - Width / 2;
+    public long GlobalXEnd => OriginX + Width / 2;
+
+    /// <summary>判断结构是否与给定 chunk 的 X 范围相交。</summary>
+    public bool IntersectsX(long chunkStartX, int chunkWidth)
+    {
+        return GlobalXStart < chunkStartX + chunkWidth && GlobalXEnd > chunkStartX;
+    }
+}
+
+/// <summary>
+/// 结构引用。某个 Chunk 被哪些起源 Chunk 的结构覆盖。
+/// 对应 Minecraft StructureReference，存放在受影响的 Chunk 中。
+/// </summary>
+public sealed class StructureReference
+{
+    public StructureType Type { get; }
+    public long OriginChunkX { get; }
+    public long OriginX { get; }
+
+    public StructureReference(StructureType type, long originChunkX, long originX)
+    {
+        Type = type;
+        OriginChunkX = originChunkX;
+        OriginX = originX;
+    }
+}
+
+/// <summary>
+/// 全局结构起源注册表。对应 Minecraft StructureManager。
+/// 所有 Chunk 生成过程中注册的结构起源统一存储于此，
+/// 后续 Chunk 生成时查询此表获取跨区块结构。
+/// </summary>
+public sealed class StructureOriginRegistry
+{
+    private readonly Dictionary<long, List<StructureOrigin>> _originsByChunk = new();
+
+    public void Register(StructureOrigin origin)
+    {
+        long chunkX = origin.OriginX / 200;
+        if (!_originsByChunk.TryGetValue(chunkX, out var list))
+        {
+            list = new List<StructureOrigin>();
+            _originsByChunk[chunkX] = list;
+        }
+        list.Add(origin);
+    }
+
+    internal void Register(StructureOrigin origin, long ownerColumn)
+    {
+        if (!_originsByChunk.TryGetValue(ownerColumn, out List<StructureOrigin>? origins))
+        {
+            origins = new List<StructureOrigin>();
+            _originsByChunk.Add(ownerColumn, origins);
+        }
+        if (!origins.Exists(existing => existing.Type == origin.Type && existing.OriginX == origin.OriginX && existing.OriginY == origin.OriginY))
+            origins.Add(origin);
+    }
+
+    /// <summary>
+    /// 查找所有与目标 Chunk 的 X 范围相交的结构起源。
+    /// 对应 MC StructureManager.startsForStructure()。
+    /// </summary>
+    public IEnumerable<StructureOrigin> FindIntersecting(long chunkStartX, int chunkWidth, int searchRadius)
+    {
+        long centerChunkX = chunkStartX / 200;
+        for (long dx = -searchRadius; dx <= searchRadius; dx++)
+        {
+            if (_originsByChunk.TryGetValue(centerChunkX + dx, out var list))
+            {
+                foreach (var origin in list)
+                {
+                    if (origin.IntersectsX(chunkStartX, chunkWidth))
+                        yield return origin;
+                }
+            }
+        }
+    }
+}
 
 /// <summary>
 /// 单个 chunk 的内存数据模型。
@@ -12,7 +161,6 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 public sealed class ChunkData
 {
     /// <summary>图格快照平铺数组，按行优先存储 (y * Width + x)。</summary>
-    // TODO: 考虑将 _tiles 拆分为多个 Span/ArraySegment 以减少大对象堆分配
     private readonly TileSnapshot[] _tiles;
 
     public ChunkData(ChunkCoord coord, int width, int height)
@@ -31,6 +179,11 @@ public sealed class ChunkData
         Width = width;
         Height = height;
         _tiles = new TileSnapshot[checked(width * height)];
+        HeightTopNonAir = new int[width];
+        HeightTopSolid = new int[width];
+        BiomeMap = new BiomeType[width, height];
+        Array.Fill(HeightTopNonAir, -1);
+        Array.Fill(HeightTopSolid, -1);
     }
 
     /// <summary>chunk 在全局坐标系中的坐标 (X 为 long，Y 为 int)。</summary>
@@ -48,6 +201,33 @@ public sealed class ChunkData
     /// <summary>标记该 chunk 是否有未保存的修改。</summary>
     public bool Dirty { get; set; }
 
+    /// <summary>当前生成进度阶段。对应 ChunkGenerationStage 枚举的粗粒度检查点。</summary>
+    public ChunkGenerationStage GenerationStage { get; set; } = ChunkGenerationStage.Uninitialized;
+
+    /// <summary>生成该 Chunk 使用的生成器版本号。用于检测算法变更后是否需要重生。</summary>
+    public int GeneratorVersion { get; set; } = 0;
+
+    /// <summary>
+    /// 每列最顶部非空气块的全局 Y 坐标（World Surface 高度图）。
+    /// 长度 = Width，值为 -1 表示整列都是空气。
+    /// 由生成管线在阶段边界刷新，对应 Minecraft Heightmap.Type.WORLD_SURFACE。
+    /// </summary>
+    public int[] HeightTopNonAir { get; private set; }
+
+    /// <summary>
+    /// 每列最顶部实心块的全局 Y 坐标（Motion Blocking 高度图）。
+    /// 长度 = Width，值为 -1 表示整列都没有实心块。
+    /// 由生成管线在阶段边界刷新，对应 Minecraft Heightmap.Type.MOTION_BLOCKING。
+    /// </summary>
+    public int[] HeightTopSolid { get; private set; }
+
+    /// <summary>
+    /// 每个 tile 位置的群系类型标记。索引: [x, y]，x∈[0,Width), y∈[0,Height)。
+    /// 对应 Minecraft ChunkAccess 中的 biome 格（BIOMES 阶段物化）。
+    /// 由群系填充 Pass 在生成早期写入，后续所有 Pass 统一消费。
+    /// </summary>
+    public BiomeType[,] BiomeMap { get; }
+
     /// <summary>通过局部坐标 (x, y) 访问图格快照；setter 会自动标记 Dirty。</summary>
     public TileSnapshot this[int x, int y]
     {
@@ -61,6 +241,7 @@ public sealed class ChunkData
 
     /// <summary>只读视图：所有图格快照的平铺数组。</summary>
     public IReadOnlyList<TileSnapshot> Tiles => _tiles;
+    internal TileSnapshot[] GenerationTiles => _tiles;
 
     // ----- 原版持久化对象列表 -----
 
@@ -91,6 +272,20 @@ public sealed class ChunkData
     /// <summary>该 chunk 范围内的液体缓冲区条目。</summary>
     public List<StoredLiquidBuffer> LiquidBuffers { get; } = new();
 
+    // ----- 结构系统 -----
+
+    /// <summary>
+    /// 以本 Chunk 为起源的结构列表。对应 Minecraft StructureStart list。
+    /// 结构的事实（类型、位置、参数）由起源 Chunk 唯一决定。
+    /// </summary>
+    public List<StructureOrigin> StructureOrigins { get; } = new();
+
+    /// <summary>
+    /// 影响本 Chunk 的结构引用列表。对应 Minecraft StructureReference list。
+    /// 每个引用指向一个起源 Chunk 中的结构实例。
+    /// </summary>
+    public List<StructureReference> StructureReferences { get; } = new();
+
     /// <summary>设置图格快照但不标记 Dirty，用于批量加载/生成。</summary>
     public void SetTileWithoutDirty(int x, int y, TileSnapshot value)
     {
@@ -98,18 +293,53 @@ public sealed class ChunkData
     }
 
     /// <summary>
-    /// 创建一份 Dirty=false 的浅拷贝。
-    /// 图格数组按值复制，持久化对象列表做浅拷贝。
+    /// 从 tile 数据重新计算所有列的高度图。
+    /// 调用方负责在合适的阶段边界（如地形生成后、洞穴生成后）调用。
     /// </summary>
-    // TODO: 持久化对象列表是浅拷贝，如果后续需要独立修改副本中的对象，需改为深拷贝
+    public void RefreshHeightmap(int chunkStartY)
+    {
+        for (int x = 0; x < Width; x++)
+        {
+            int topNonAir = -1;
+            int topSolid = -1;
+
+            for (int y = 0; y < Height; y++)
+            {
+                TileSnapshot tile = _tiles[GetIndex(x, y)];
+                if (!tile.IsAir)
+                {
+                    topNonAir = y;
+                    if (tile.HasTile)
+                    {
+                        topSolid = y;
+                    }
+                    break;
+                }
+            }
+
+            HeightTopNonAir[x] = topNonAir >= 0 ? chunkStartY + topNonAir : -1;
+            HeightTopSolid[x] = topSolid >= 0 ? chunkStartY + topSolid : -1;
+        }
+    }
+
+    /// <summary>
+    /// 创建一份 Dirty=false 的浅拷贝。
+    /// 图格数组按值复制，持久化对象列表做浅拷贝；副本与原对象共享这些对象，
+    /// 修改其中一方会影响另一方。
+    /// </summary>
     public ChunkData CloneClean()
     {
         ChunkData clone = new(Coord, Width, Height)
         {
             Generated = Generated,
-            Dirty = false
+            Dirty = false,
+            GenerationStage = GenerationStage,
+            GeneratorVersion = GeneratorVersion
         };
         Array.Copy(_tiles, clone._tiles, _tiles.Length);
+        Array.Copy(HeightTopNonAir, clone.HeightTopNonAir, Width);
+        Array.Copy(HeightTopSolid, clone.HeightTopSolid, Width);
+        Array.Copy(BiomeMap, clone.BiomeMap, BiomeMap.Length);
         clone.Chests.AddRange(Chests);
         clone.Signs.AddRange(Signs);
         clone.TileEntities.AddRange(TileEntities);
@@ -119,6 +349,8 @@ public sealed class ChunkData
         clone.ModContainers.AddRange(ModContainers);
         clone.Liquids.AddRange(Liquids);
         clone.LiquidBuffers.AddRange(LiquidBuffers);
+        clone.StructureOrigins.AddRange(StructureOrigins);
+        clone.StructureReferences.AddRange(StructureReferences);
         return clone;
     }
 

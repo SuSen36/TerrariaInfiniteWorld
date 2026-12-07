@@ -1,21 +1,24 @@
-using TerrariaInfiniteWorld.Core.Biomes;
+﻿using TerrariaInfiniteWorld.Core.Biomes;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
-/// <summary>
-/// 群系 Pass: vanilla "JunglePass" (order #10)。
-/// 丛林群系生成：泥土→泥块，草地→丛林草地，墙壁→丛林墙壁。
-/// 参考 SRC/1.4.4.9/Terraria.GameContent.Biomes/JunglePass.cs。
-/// 原版 JunglePass 使用 TileRunner 放置泥块和丛林隧道。
-/// 此实现按列扫描，通过 BiomeRegionMap 判断群系，通过 BiomeData 替换表替换图格。
-/// </summary>
 public sealed class JunglePass : BiomePass
 {
-	public JunglePass() : base("JunglePass", BiomeType.Jungle, 2.0)
+	public JunglePass(bool regional = false) : base("JunglePass", BiomeType.Jungle, 2.0,
+		regional ? PassCategory.TerrainShape : PassCategory.BiomeMaterial,
+		regional ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly, PassWriteScope.TargetChunkOnly,
+		regional ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
 	{
 	}
 
 	public override void Apply(ChunkGenContext ctx)
+	{
+		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion)
+			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyJungle(ctx);
+		else ApplyLegacy(ctx);
+	}
+
+	private static void ApplyLegacy(ChunkGenContext ctx)
 	{
 		BiomeData biome = BiomeRegistry.Get(BiomeType.Jungle);
 		int w = ctx.Geometry.Width;
@@ -24,7 +27,7 @@ public sealed class JunglePass : BiomePass
 		for (int x = 0; x < w; x++)
 		{
 			long globalX = ctx.GlobalX(x);
-			if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Jungle)
+			if (ctx.BiomeStream.GetBiome(globalX) != BiomeType.Jungle)
 				continue;
 
 			int rockLayerY = ctx.RockLayerY[x];

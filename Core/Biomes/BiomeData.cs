@@ -15,13 +15,67 @@ public class BiomeData
 	/// <summary>群系分类：Surface / Underground / Underworld。参考 TerraCraft biomeType。</summary>
 	public BiomeCategory Category { get; set; } = BiomeCategory.Surface;
 
-	// --- 图格替换表 ---
+	public double Temperature { get; set; }
+	public double Humidity { get; set; }
+	public double Continentalness { get; set; }
+	public double BaseHeightOffset { get; set; }
+	public double TerrainAmplitude { get; set; }
+	public double RockLayerDepthOffset { get; set; }
+	public int PlateauWeight { get; set; }
+	public int HillWeight { get; set; }
+
+	/// <summary>地形类型权重：山谷的相对概率。</summary>
+	public int DaleWeight { get; set; } = 20;
+
+	/// <summary>地形类型权重：高山的相对概率。</summary>
+	public int MountainWeight { get; set; } = 15;
+
+	/// <summary>地形类型权重：峡谷的相对概率。</summary>
+	public int ValleyWeight { get; set; } = 20;
+
+	// --- 图格替换表（对应 Minecraft SurfaceRules，2D 版本）---
+	// 从上到下分层：ON_FLOOR → 泥土层 → 岩层顶部（sub-surface）→ 岩层深处
+	// 每层有 tile 和 wall 两种替换
+
+	/// <summary>地表最顶层方块替换（ON_FLOOR）。</summary>
 	public Dictionary<ushort, ushort> SurfaceTileReplacements { get; } = new();
+
+	/// <summary>水下表地表方块替换（water check + ON_FLOOR）。为空则回退到 SurfaceTileReplacements。</summary>
+	public Dictionary<ushort, ushort> UnderwaterSurfaceTileReplacements { get; } = new();
+
+	/// <summary>泥土层方块替换（地表以下、岩层以上）。</summary>
 	public Dictionary<ushort, ushort> DirtLayerTileReplacements { get; } = new();
+
+	/// <summary>岩层顶部过渡层厚度（石头深度）。对应 Minecraft stone_depth 阈值。</summary>
+	public int SubSurfaceDepth { get; set; } = 5;
+
+	/// <summary>岩层顶部过渡层方块替换（stone_depth &lt; SubSurfaceDepth）。</summary>
+	public Dictionary<ushort, ushort> SubSurfaceTileReplacements { get; } = new();
+
+	/// <summary>岩层深处方块替换（stone_depth &gt;= SubSurfaceDepth）。</summary>
 	public Dictionary<ushort, ushort> RockLayerTileReplacements { get; } = new();
+
+	/// <summary>
+	/// 深层渐变起始深度（从岩层顶部往下多少格开始渐变）。
+	/// 对应 Minecraft verticalGradient 的"下层"锚点，2D 版本。
+	/// </summary>
+	public int DeepGradientStartDepth { get; set; } = 40;
+
+	/// <summary>
+	/// 深层渐变结束深度（从岩层顶部往下多少格完成渐变）。
+	/// 对应 Minecraft verticalGradient 的"上层"锚点，2D 版本。
+	/// </summary>
+	public int DeepGradientEndDepth { get; set; } = 80;
+
+	/// <summary>
+	/// 深层方块替换（在渐变带内按概率替换，越深概率越高）。
+	/// 对应 Minecraft deepslate 垂直渐变思想，2D 版本。
+	/// </summary>
+	public Dictionary<ushort, ushort> DeepLayerTileReplacements { get; } = new();
 
 	// --- 墙壁替换表 ---
 	public Dictionary<ushort, ushort> DirtLayerWallReplacements { get; } = new();
+	public Dictionary<ushort, ushort> SubSurfaceWallReplacements { get; } = new();
 	public Dictionary<ushort, ushort> RockLayerWallReplacements { get; } = new();
 
 	// --- 地形参数（参考 TerraCraft terrains）---

@@ -15,7 +15,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// </summary>
 public static class ChunkSerializer
 {
-    private const int ChunkFormatVersion = 3;
+    private const int ChunkFormatVersion = 7;
     private const string ChunkChecksumKey = "checksum";
 
     public static TagCompound SaveTag(ChunkData chunk)
@@ -201,9 +201,47 @@ public static class ChunkSerializer
             ["width"] = chunk.Width,
             ["height"] = chunk.Height,
             ["generated"] = chunk.Generated,
+            ["generationStage"] = (int)chunk.GenerationStage,
+            ["generatorVersion"] = chunk.GeneratorVersion,
+            ["heightTopNonAir"] = WriteIntArray(chunk.HeightTopNonAir),
+            ["heightTopSolid"] = WriteIntArray(chunk.HeightTopSolid),
+            ["biomeMap"] = WriteBiomeMap(chunk.BiomeMap),
             ["chunkFormatVersion"] = ChunkFormatVersion,
             ["tiles"] = WriteTilesToBytes(chunk)
         };
+        if (chunk.StructureOrigins.Count != 0)
+        {
+            List<TagCompound> origins = new(chunk.StructureOrigins.Count);
+            foreach (var origin in chunk.StructureOrigins)
+            {
+                origins.Add(new TagCompound
+                {
+                    ["type"] = (int)origin.Type,
+                    ["originX"] = origin.OriginX,
+                    ["originY"] = origin.OriginY,
+                    ["width"] = origin.Width,
+                    ["height"] = origin.Height,
+                    ["seedHash"] = origin.SeedHash
+                });
+            }
+            chunkTag["structureOrigins"] = origins;
+        }
+
+        if (chunk.StructureReferences.Count != 0)
+        {
+            List<TagCompound> refs = new(chunk.StructureReferences.Count);
+            foreach (var r in chunk.StructureReferences)
+            {
+                refs.Add(new TagCompound
+                {
+                    ["type"] = (int)r.Type,
+                    ["originChunkX"] = r.OriginChunkX,
+                    ["originX"] = r.OriginX
+                });
+            }
+            chunkTag["structureReferences"] = refs;
+        }
+
         if (chests.Count != 0)
         {
             chunkTag["chests"] = chests;
@@ -249,6 +287,48 @@ public static class ChunkSerializer
             chunkTag["liquidBufferData"] = liquidBufferData;
         }
 
+        // 独立的可选平面保持 v7 主记录的 RLE 与字段语义。无墙的格子也可能有帧。
+        byte[]? wallFrames = null;
+        for (int x = 0; x < chunk.Width; x++)
+        {
+            for (int y = 0; y < chunk.Height; y++)
+            {
+                ushort bits = chunk[x, y].WallFrameBits;
+                if (bits > 511) throw new InvalidDataException("Invalid packed wall frame.");
+                if (bits == 0) continue;
+                wallFrames ??= new byte[checked(chunk.Width * chunk.Height * 2)];
+                int offset = (x * chunk.Height + y) * 2;
+                wallFrames[offset] = (byte)bits;
+                wallFrames[offset + 1] = (byte)(bits >> 8);
+            }
+        }
+        if (wallFrames != null) chunkTag["wallFrames"] = wallFrames;
+        // v7 主记录省略非重要帧与空格底层类型。附加平面只在该字段与解码缺省值不同时出现。
+        byte[]? frameState = null;
+        int[]? frameX = null, frameY = null;
+        int[]? inactiveTypes = null;
+        int count = checked(chunk.Width * chunk.Height);
+        for (int x = 0; x < chunk.Width; x++)
+        {
+            for (int y = 0; y < chunk.Height; y++)
+            {
+                TileSnapshot tile = chunk[x, y];
+                int index = x * chunk.Height + y;
+                int dryKind = tile.LiquidAmount == 0 ? (int)tile.LiquidKind : 0;
+                if (tile.TileFrameNumber > 3 || dryKind > (int)LiquidKind.Shimmer) throw new InvalidDataException("Invalid tile metadata.");
+                byte state = (byte)(tile.TileFrameNumber | dryKind << 2 | (tile.CheckingLiquid ? 32 : 0));
+                if (state != 0) (frameState ??= new byte[count])[index] = state;
+                if (!tile.HasTile && tile.TileType != 0) (inactiveTypes ??= new int[count])[index] = unchecked((short)tile.TileType);
+                if (tile.HasTile && tile.TileType < Main.tileFrameImportant.Length && Main.tileFrameImportant[tile.TileType]) continue;
+                short baseline = tile.HasTile ? (short)-1 : (short)0;
+                if (tile.FrameX != baseline) (frameX ??= new int[count])[index] = (short)(tile.FrameX ^ baseline);
+                if (tile.FrameY != baseline) (frameY ??= new int[count])[index] = (short)(tile.FrameY ^ baseline);
+            }
+        }
+        if (frameState != null) chunkTag["tileFrameState"] = frameState;
+        if (inactiveTypes != null) chunkTag["inactiveTypes"] = inactiveTypes;
+        if (frameX != null) chunkTag["tileFrameXorX"] = frameX;
+        if (frameY != null) chunkTag["tileFrameXorY"] = frameY;
         chunkTag[ChunkChecksumKey] = ComputeTagChecksum(chunkTag);
         return chunkTag;
     }
@@ -267,10 +347,83 @@ public static class ChunkSerializer
 
         ChunkData chunk = new(new ChunkCoord(tag.GetLong("coordX"), tag.GetInt("coordY")), tag.GetInt("width"), tag.GetInt("height"))
         {
-            Generated = tag.GetBool("generated")
+            Generated = tag.GetBool("generated"),
+            GenerationStage = (ChunkGenerationStage)tag.GetInt("generationStage"),
+            GeneratorVersion = tag.GetInt("generatorVersion")
         };
 
         ReadTilesFromBytes(chunk, tag.GetByteArray("tiles"));
+
+        if (tag.ContainsKey("wallFrames"))
+        {
+            byte[] frames = tag.GetByteArray("wallFrames");
+            if (frames.Length != checked(chunk.Width * chunk.Height * 2)) throw new InvalidDataException("Invalid wall frame plane size.");
+            for (int offset = 0; offset < frames.Length; offset += 2)
+            {
+                ushort bits = (ushort)(frames[offset] | frames[offset + 1] << 8);
+                if (bits == 0) continue;
+                if (bits > 511) throw new InvalidDataException("Invalid packed wall frame.");
+                int x = offset / 2 / chunk.Height, y = offset / 2 % chunk.Height;
+                TileSnapshot tile = chunk[x, y];
+                tile.WallFrameBits = bits;
+                chunk.SetTileWithoutDirty(x, y, tile);
+            }
+        }
+        if (tag.ContainsKey("tileFrameState") || tag.ContainsKey("inactiveTypes") || tag.ContainsKey("tileFrameXorX") || tag.ContainsKey("tileFrameXorY"))
+        {
+            byte[]? state = tag.ContainsKey("tileFrameState") ? tag.GetByteArray("tileFrameState") : null;
+            int[]? types = tag.ContainsKey("inactiveTypes") ? tag.GetIntArray("inactiveTypes") : null;
+            int[]? dx = tag.ContainsKey("tileFrameXorX") ? tag.GetIntArray("tileFrameXorX") : null;
+            int[]? dy = tag.ContainsKey("tileFrameXorY") ? tag.GetIntArray("tileFrameXorY") : null;
+            int count = checked(chunk.Width * chunk.Height);
+            if ((state?.Length ?? count) != count || (types?.Length ?? count) != count || (dx?.Length ?? count) != count || (dy?.Length ?? count) != count)
+                throw new InvalidDataException("Invalid tile metadata plane size.");
+            for (int index = 0; index < count; index++)
+            {
+                int x = index / chunk.Height, y = index % chunk.Height;
+                TileSnapshot tile = chunk[x, y];
+                byte value = state?[index] ?? 0;
+                int dryKind = (value >> 2) & 7;
+                if ((value & 192) != 0 || dryKind > (int)LiquidKind.Shimmer || dryKind != 0 && tile.LiquidAmount != 0)
+                    throw new InvalidDataException("Invalid tile metadata.");
+                tile.TileFrameNumber = (byte)(value & 3);
+                tile.CheckingLiquid = (value & 32) != 0;
+                if (dryKind != 0) tile.LiquidKind = (LiquidKind)dryKind;
+                if (!tile.HasTile && types != null) tile.TileType = unchecked((ushort)types[index]);
+                if (dx != null) tile.FrameX ^= checked((short)dx[index]);
+                if (dy != null) tile.FrameY ^= checked((short)dy[index]);
+                chunk.SetTileWithoutDirty(x, y, tile);
+            }
+        }
+        int width = chunk.Width;
+        int[] nonAir = ReadIntArray(tag.GetByteArray("heightTopNonAir"), width);
+        int[] solid = ReadIntArray(tag.GetByteArray("heightTopSolid"), width);
+        Array.Copy(nonAir, chunk.HeightTopNonAir, width);
+        Array.Copy(solid, chunk.HeightTopSolid, width);
+        ReadBiomeMap(tag.GetByteArray("biomeMap"), chunk.BiomeMap);
+
+        foreach (TagCompound originTag in GetTagList(tag, "structureOrigins"))
+        {
+            StructureType type = (StructureType)originTag.GetInt("type");
+            int seedHash = originTag.GetInt("seedHash");
+            bool islandLayout = type == StructureType.FloatingIsland && chunk.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion;
+            chunk.StructureOrigins.Add(new StructureOrigin(
+                type: type,
+                originX: originTag.GetLong("originX"),
+                originY: originTag.GetInt("originY"),
+                width: originTag.GetInt("width"),
+                height: originTag.GetInt("height"),
+                seedHash: seedHash, isSkyLake: islandLayout && (seedHash & 1) != 0,
+                islandStyle: islandLayout ? (seedHash >> 1) & 7 : 0));
+        }
+
+        foreach (TagCompound refTag in GetTagList(tag, "structureReferences"))
+        {
+            chunk.StructureReferences.Add(new StructureReference(
+                type: (StructureType)refTag.GetInt("type"),
+                originChunkX: refTag.GetLong("originChunkX"),
+                originX: refTag.GetLong("originX")));
+        }
 
         foreach (TagCompound chestTag in GetTagList(tag, "chests"))
         {
@@ -458,11 +611,68 @@ public static class ChunkSerializer
         return unchecked((int)ComputeChecksum(stream.GetBuffer().AsSpan(0, (int)stream.Length)));
     }
 
+    private static byte[] WriteIntArray(int[] array)
+    {
+        byte[] buffer = new byte[array.Length * 4];
+        for (int i = 0; i < array.Length; i++)
+        {
+            BitConverter.TryWriteBytes(buffer.AsSpan(i * 4), array[i]);
+        }
+        return buffer;
+    }
+
+    private static int[] ReadIntArray(byte[] data, int expectedLength)
+    {
+        if (data.Length != expectedLength * 4)
+        {
+            throw new InvalidDataException($"Int array length mismatch: expected {expectedLength * 4}, got {data.Length}");
+        }
+
+        int[] result = new int[expectedLength];
+        for (int i = 0; i < expectedLength; i++)
+        {
+            result[i] = BitConverter.ToInt32(data, i * 4);
+        }
+        return result;
+    }
+
+    private static byte[] WriteBiomeMap(Biomes.BiomeType[,] map)
+    {
+        int width = map.GetLength(0);
+        int height = map.GetLength(1);
+        byte[] buffer = new byte[width * height];
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                buffer[y * width + x] = (byte)map[x, y];
+            }
+        }
+        return buffer;
+    }
+
+    private static void ReadBiomeMap(byte[] data, Biomes.BiomeType[,] map)
+    {
+        int width = map.GetLength(0);
+        int height = map.GetLength(1);
+        if (data.Length != width * height)
+        {
+            throw new InvalidDataException($"Biome map size mismatch: expected {width * height}, got {data.Length}");
+        }
+        for (int x = 0; x < width; x++)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                map[x, y] = (Biomes.BiomeType)data[y * width + x];
+            }
+        }
+    }
+
     private static byte[] WriteTilesToBytes(ChunkData chunk)
     {
         using MemoryStream stream = new();
         using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-        byte[] buffer = new byte[16];
+        byte[] buffer = new byte[18];
         for (int x = 0; x < chunk.Width; x++)
         {
             for (int y = 0; y < chunk.Height; y++)
@@ -763,23 +973,16 @@ public static class ChunkSerializer
 
     private static TileSnapshot ReadTile(BinaryReader reader, out int repeatCount)
     {
-        byte flags2 = 0;
-        byte flags3 = 0;
-        byte flags1 = reader.ReadByte();
-        if ((flags1 & 1) == 1)
-        {
-            flags2 = reader.ReadByte();
-            if ((flags2 & 1) == 1)
-            {
-                flags3 = reader.ReadByte();
-            }
-        }
+        byte header = reader.ReadByte();
+        byte flags1 = (header & 1) != 0 ? reader.ReadByte() : (byte)0;
+        byte flags2 = (flags1 & 1) != 0 ? reader.ReadByte() : (byte)0;
+        byte flags3 = (flags2 & 1) != 0 ? reader.ReadByte() : (byte)0;
 
         TileSnapshot tile = default;
-        if ((flags1 & 2) == 2)
+        if ((header & 2) == 2)
         {
             tile.HasTile = true;
-            tile.TileType = (flags1 & 0x20) == 0x20
+            tile.TileType = (header & 0x20) == 0x20
                 ? (ushort)(reader.ReadByte() | (reader.ReadByte() << 8))
                 : reader.ReadByte();
             bool frameImportant = tile.TileType < Main.tileFrameImportant.Length && Main.tileFrameImportant[tile.TileType];
@@ -804,7 +1007,7 @@ public static class ChunkSerializer
             }
         }
 
-        if ((flags1 & 4) == 4)
+        if ((header & 4) == 4)
         {
             tile.WallType = reader.ReadByte();
             if (tile.WallType >= WallID.Count)
@@ -818,7 +1021,7 @@ public static class ChunkSerializer
             }
         }
 
-        byte liquidType = (byte)((flags1 & 0x18) >> 3);
+        byte liquidType = (byte)((header & 0x18) >> 3);
         if (liquidType != 0)
         {
             tile.LiquidAmount = reader.ReadByte();
@@ -873,7 +1076,7 @@ public static class ChunkSerializer
             }
         }
 
-        repeatCount = (byte)((flags1 & 0xC0) >> 6) switch
+        repeatCount = (byte)((header & 0xC0) >> 6) switch
         {
             0 => 0,
             1 => reader.ReadByte(),

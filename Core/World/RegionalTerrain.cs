@@ -1,0 +1,337 @@
+using System;
+using System.Linq;
+using TerrainFeatureType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationPassShared.TerrainFeatureType;
+
+namespace TerrariaInfiniteWorld.Core.World;
+
+public readonly record struct UnderworldChestOrder(int First, int Second, int Third, int Fourth, int Fifth);
+
+public sealed partial record TerrainRegionSettings(int Seed, int Width, int Height, int LeftBeach, int RightBeach, int Padding,
+    int Jungle, int SnowLeft, int SnowRight, int MinDunes, int MaxDunes, double PyramidChance,
+    int MinDuneWidth, int MaxDuneWidth, double DuneHeight, bool Drunk, bool Remix, bool Good, bool Anniversary = false, int TunnelCapacity = 0, bool DontStarve = false, int DungeonSide = 0, bool NotTheBees = false, double DesertEntranceChance = 0.5, bool Crimson = false, bool CrimsonLeft = false,
+    int MarbleMin = -1, int MarbleMax = -1, int GraniteMin = -1, int GraniteMax = -1,
+    ushort Copper = 7, ushort Iron = 6, ushort Silver = 9, ushort Gold = 8)
+{
+    public int BastCount { get; init; }
+    public int BastLimit { get; init; }
+    public int DungeonLocation { get; init; }
+    public int[] StatueTiles { get; init; } = Array.Empty<int>();
+    public int[] TrappedStatues { get; init; } = Array.Empty<int>();
+    public int JungleItemCount { get; init; }
+    public ushort JungleHut { get; init; }
+    public bool NoTraps { get; init; }
+    public UnderworldChestOrder? UnderworldChests { get; init; }
+    public int UnderworldChestIndex { get; init; }
+    public bool LiquidServerMode { get; init; }
+    public bool WorldGenActive { get; init; } = true;
+    public bool GeneratingWorld { get; init; }
+    public bool ReducedMaxLiquids { get; init; }
+    public double StarGameMultiplier { get; init; } = 1.0;
+    public bool GeneratedShadowKey { get; init; }
+}
+
+// 每个区域只保留列剖面和局部特征。世界坐标始终由调用方按相同的整除规则寻址。
+internal sealed partial class RegionalTerrain
+{
+    internal readonly TerrainRegionSettings Settings;
+    internal readonly double[] Surface;
+    internal readonly double[] Rock;
+    private readonly double _decorationSurfaceLow, _decorationRockLow;
+    private readonly int _regionSeed;
+    private readonly int _worldSurface;
+    private readonly int _rockLayer;
+    private readonly int _lastSurface, _lastRock;
+    private readonly Random _terrainRandom;
+
+    internal RegionalTerrain(TerrainRegionSettings settings, long region)
+    {
+        Settings = settings;
+        StructureNoTraps = settings.NoTraps;
+        if (settings.UnderworldChests is UnderworldChestOrder order)
+            StructureHellChestItems = [order.First, order.Second, order.Third, order.Fourth, order.Fifth];
+        StructureHellChestIndex = settings.UnderworldChestIndex;
+        StructureShadowKeyGenerated = settings.GeneratedShadowKey;
+        ulong hash = unchecked((ulong)region);
+        hash = unchecked((hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9UL);
+        hash = unchecked((hash ^ (hash >> 27)) * 0x94d049bb133111ebUL);
+        _regionSeed = settings.Seed ^ unchecked((int)(hash ^ (hash >> 31)));
+        _dunes = new(BuildDunes);
+        _ocean = new(BuildOceanSand);
+        _sandPatches = new(BuildSandPatches);
+        _tunnels = new(BuildTunnels);
+        _mountains = new(BuildMountains);
+        _dirtWallDepths = new(BuildDirtWallDepths);
+        _rocksInDirt = new(BuildRocksInDirt);
+        _dirtInRocks = new(BuildDirtInRocks);
+        _clay = new(BuildClay);
+        _smallHoles = new(() => BuildHoleMask(RegionalCave.SmallHoles));
+        _dirtLayerCaves = new(() => BuildHoleMask(RegionalCave.DirtLayer));
+        _rockLayerCaves = new(() => BuildHoleMask(RegionalCave.RockLayer));
+        _surfaceCaves = new(BuildSurfaceCaves);
+        _snow = new(BuildSnow);
+        _grass = new(BuildGrass);
+        _jungle = new(() => new JungleField(this));
+        _waveSlices = new(BuildWavyCaves);
+        _wavyCaves = new(() => _waveSlices.Value.ToLookup(s => new ChunkCoord(s.X / ChunkGeometry.DefaultWidth, s.Top / ChunkGeometry.DefaultHeight)));
+        _waveEffects = new(BuildWaveEffects);
+        _terrainRandom = new Random(_regionSeed);
+        Surface = new double[settings.Width];
+        Rock = new double[settings.Width];
+        int padding = settings.Padding;
+        TerrainFeatureType terrainFeatureType = TerrainFeatureType.Plateau;
+        int remaining = 0;
+        double surface = (double)Settings.Height * 0.3;
+        surface *= (double)_terrainRandom.Next(90, 110) * 0.005;
+        double rock = surface + (double)Settings.Height * 0.2;
+        rock *= (double)_terrainRandom.Next(90, 110) * 0.01;
+        if (Settings.Remix)
+        {
+            rock = (double)Settings.Height * 0.5;
+            if (Settings.Width > 2500)
+            {
+                rock = (double)Settings.Height * 0.6;
+            }
+            rock *= (double)_terrainRandom.Next(95, 106) * 0.01;
+        }
+        double highestSurface = surface, highestRock = rock;
+        double lowestSurface = surface, lowestRock = rock;
+        double beachLimit = (double)Settings.Height * 0.23;
+        remaining = Settings.LeftBeach + padding;
+        for (int i = 0; i < Settings.Width; i++)
+        {
+            lowestSurface = Math.Min(lowestSurface, surface);
+            lowestRock = Math.Min(lowestRock, rock);
+            highestSurface = Math.Max(highestSurface, surface);
+            highestRock = Math.Max(highestRock, rock);
+            if (remaining <= 0)
+            {
+                terrainFeatureType = (TerrainFeatureType)_terrainRandom.Next(0, 5);
+                remaining = _terrainRandom.Next(5, 40);
+                if (terrainFeatureType == TerrainFeatureType.Plateau)
+                {
+                    remaining *= (int)((double)_terrainRandom.Next(5, 30) * 0.2);
+                }
+            }
+            remaining--;
+            if ((double)i > (double)Settings.Width * 0.45 && (double)i < (double)Settings.Width * 0.55 && (terrainFeatureType == TerrainFeatureType.Mountain || terrainFeatureType == TerrainFeatureType.Valley))
+            {
+                terrainFeatureType = (TerrainFeatureType)_terrainRandom.Next(3);
+            }
+            if ((double)i > (double)Settings.Width * 0.48 && (double)i < (double)Settings.Width * 0.52)
+            {
+                terrainFeatureType = TerrainFeatureType.Plateau;
+            }
+            surface += GenerateWorldSurfaceOffset(terrainFeatureType);
+            double lower = 0.17;
+            double upper = 0.26;
+            if (Settings.Drunk)
+            {
+                lower = 0.15;
+                upper = 0.28;
+            }
+            if (i < Settings.LeftBeach + padding || i > Settings.RightBeach - padding)
+            {
+                surface = Math.Clamp(surface, (double)Settings.Height * 0.17, beachLimit);
+            }
+            else if (surface < (double)Settings.Height * lower)
+            {
+                surface = (double)Settings.Height * lower;
+                remaining = 0;
+            }
+            else if (surface > (double)Settings.Height * upper)
+            {
+                surface = (double)Settings.Height * upper;
+                remaining = 0;
+            }
+            while (_terrainRandom.Next(0, 3) == 0)
+            {
+                rock += (double)_terrainRandom.Next(-2, 3);
+            }
+            if (Settings.Remix)
+            {
+                if (Settings.Width > 2500)
+                {
+                    if (rock > (double)Settings.Height * 0.7)
+                    {
+                        rock -= 1.0;
+                    }
+                }
+                else if (rock > (double)Settings.Height * 0.6)
+                {
+                    rock -= 1.0;
+                }
+            }
+            else
+            {
+                if (rock < surface + (double)Settings.Height * 0.06)
+                {
+                    rock += 1.0;
+                }
+                if (rock > surface + (double)Settings.Height * 0.35)
+                {
+                    rock -= 1.0;
+                }
+            }
+            Surface[i] = surface;
+            Rock[i] = rock;
+            if (i == Settings.RightBeach - padding)
+            {
+                if (surface > beachLimit)
+                {
+                    RetargetSurfaceHistory(i, beachLimit);
+                }
+                terrainFeatureType = TerrainFeatureType.Plateau;
+                remaining = Settings.Width - i;
+            }
+        }
+        // 母本在每列推进前记录极值，右岸回修不回滚极值。
+        _lastSurface = (int)surface;
+        _lastRock = (int)rock;
+        _worldSurface = (int)(highestSurface + 25.0);
+        _rockLayer = _worldSurface + (int)((highestRock - _worldSurface) / 6.0) * 6;
+        _holeWaterLine = (_rockLayer + Settings.Height) / 2 + _terrainRandom.Next(-100, 20);
+        _holeLavaLine = _holeWaterLine + _terrainRandom.Next(50, 80);
+        if (Settings.Remix) _holeLavaLine = (int)(_worldSurface * 4.0 + rock) / 5;
+        // 母本固定全局层高之后，再为候选带调整地表高界与岩层低界的间隔。
+        const double minimumGap = 20.0;
+        if (lowestRock < highestSurface + minimumGap)
+        {
+            double midpoint = (lowestRock + highestSurface) / 2.0;
+            double halfGap = Math.Max(Math.Abs(lowestRock - highestSurface), minimumGap) / 2.0;
+            lowestRock = midpoint + halfGap;
+            highestSurface = midpoint - halfGap;
+        }
+        _decorationSurfaceLow = lowestSurface;
+        _decorationRockLow = lowestRock;
+        _surfaceLow = (int)lowestSurface;
+        _surfaceHigh = (int)highestSurface;
+        _holeSurfaceHigh = highestSurface;
+        _rockHigh = (int)highestRock;
+        _rockHighInBounds = highestRock <= Settings.Height;
+        _rockLow = (int)lowestRock;
+    }
+
+    private void RetargetSurfaceHistory(int last, double limit)
+    {
+        const int history = 500;
+        for (int step = 0; step < history / 2 && Surface[last] > limit; step++)
+        {
+            for (int offset = 0; offset < history - step * 2 && offset <= last; offset++)
+            {
+                Surface[last - offset] -= 1.0;
+                if (Surface[last - offset] <= limit) break;
+            }
+        }
+    }
+
+    private double GenerateWorldSurfaceOffset(TerrainFeatureType featureType)
+    {
+        double num = 0.0;
+        if ((Settings.Drunk || Settings.Good || Settings.Remix) && _terrainRandom.Next(2) == 0)
+        {
+            switch (featureType)
+            {
+            case TerrainFeatureType.Plateau:
+                while (_terrainRandom.Next(0, 6) == 0)
+                {
+                    num += (double)_terrainRandom.Next(-1, 2);
+                }
+                break;
+            case TerrainFeatureType.Hill:
+                while (_terrainRandom.Next(0, 3) == 0)
+                {
+                    num -= 1.0;
+                }
+                while (_terrainRandom.Next(0, 10) == 0)
+                {
+                    num += 1.0;
+                }
+                break;
+            case TerrainFeatureType.Dale:
+                while (_terrainRandom.Next(0, 3) == 0)
+                {
+                    num += 1.0;
+                }
+                while (_terrainRandom.Next(0, 10) == 0)
+                {
+                    num -= 1.0;
+                }
+                break;
+            case TerrainFeatureType.Mountain:
+                while (_terrainRandom.Next(0, 3) != 0)
+                {
+                    num -= 1.0;
+                }
+                while (_terrainRandom.Next(0, 6) == 0)
+                {
+                    num += 1.0;
+                }
+                break;
+            case TerrainFeatureType.Valley:
+                while (_terrainRandom.Next(0, 3) != 0)
+                {
+                    num += 1.0;
+                }
+                while (_terrainRandom.Next(0, 5) == 0)
+                {
+                    num -= 1.0;
+                }
+                break;
+            }
+        }
+        else
+        {
+            switch (featureType)
+            {
+            case TerrainFeatureType.Plateau:
+                while (_terrainRandom.Next(0, 7) == 0)
+                {
+                    num += (double)_terrainRandom.Next(-1, 2);
+                }
+                break;
+            case TerrainFeatureType.Hill:
+                while (_terrainRandom.Next(0, 4) == 0)
+                {
+                    num -= 1.0;
+                }
+                while (_terrainRandom.Next(0, 10) == 0)
+                {
+                    num += 1.0;
+                }
+                break;
+            case TerrainFeatureType.Dale:
+                while (_terrainRandom.Next(0, 4) == 0)
+                {
+                    num += 1.0;
+                }
+                while (_terrainRandom.Next(0, 10) == 0)
+                {
+                    num -= 1.0;
+                }
+                break;
+            case TerrainFeatureType.Mountain:
+                while (_terrainRandom.Next(0, 2) == 0)
+                {
+                    num -= 1.0;
+                }
+                while (_terrainRandom.Next(0, 6) == 0)
+                {
+                    num += 1.0;
+                }
+                break;
+            case TerrainFeatureType.Valley:
+                while (_terrainRandom.Next(0, 2) == 0)
+                {
+                    num += 1.0;
+                }
+                while (_terrainRandom.Next(0, 5) == 0)
+                {
+                    num -= 1.0;
+                }
+                break;
+            }
+        }
+        return num;
+    }
+
+}

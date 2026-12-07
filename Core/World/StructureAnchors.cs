@@ -13,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 /// index=0 在 spawn 附近，正负方向各延伸。
 /// 群系限定结构（Temple、Pyramid）只在对应群系段内选取锚点。
 ///
-/// 参考 SRC/1.4.4.9/Terraria/WorldGen.cs：
+/// 参考原版 WorldGen.cs：
 ///   - Dungeon: 世界右侧约 30% 处
 ///   - Jungle Temple: Jungle 区域内
 ///   - Floating Islands: 均匀分布在天空中

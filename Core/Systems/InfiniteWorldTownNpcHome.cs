@@ -4,6 +4,7 @@ using Terraria;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -26,7 +27,7 @@ public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 	{
 		_truthInitialized = true;
 		_homelessTruth = homeless;
-		if (homeless || homeGlobalX < 0L || homeTileY < 0)
+		if (homeless || homeTileY < 0)
 		{
 			_hasHomeTruth = false;
 			_homeGlobalX = -1L;
@@ -39,11 +40,6 @@ public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 		_homeTileY = homeTileY;
 	}
 
-	public void SetTruthFromLocal(bool homeless, int localHomeX, int homeTileY, long originX)
-	{
-		SetTruth(homeless, !homeless && localHomeX >= 0 ? originX + localHomeX : -1L, homeTileY);
-	}
-
 	public bool TryGetTruth(out bool homeless, out long homeGlobalX, out int homeTileY)
 	{
 		homeless = _homelessTruth;
@@ -52,17 +48,18 @@ public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 		return _truthInitialized;
 	}
 
-	internal void EnsureInitializedFromCurrentLocal(NPC npc, long originX)
+	internal void EnsureInitializedFromCurrentLocal(NPC npc, ActiveWindow window)
 	{
 		if (!_truthInitialized)
 		{
-			SetTruthFromLocal(npc.homeless, npc.homeTileX, npc.homeTileY, originX);
+			bool hasHome = !npc.homeless && window.ContainsLocal(npc.homeTileX, npc.homeTileY);
+			SetTruth(!hasHome, hasHome ? window.ToGlobalX(npc.homeTileX) : -1L, npc.homeTileY);
 		}
 	}
 
 	internal void SyncTruthFromCurrentLocalIfNeeded(NPC npc, InfiniteWorldWindowSyncState state)
 	{
-		EnsureInitializedFromCurrentLocal(npc, state.OriginX);
+		EnsureInitializedFromCurrentLocal(npc, state.Layout!);
 		if (npc.homeless)
 		{
 			if (!WorldGen.TownManager.HasRoomQuick(npc.type))
@@ -73,30 +70,30 @@ public sealed class InfiniteWorldTownNpcHome : GlobalNPC
 			return;
 		}
 
-		if (npc.homeTileX >= 0 && npc.homeTileX < state.Width && npc.homeTileY >= 0 && npc.homeTileY < state.Height)
+		if (state.Layout!.ContainsLocal(npc.homeTileX, npc.homeTileY))
 		{
-			SetTruth(homeless: false, state.OriginX + npc.homeTileX, npc.homeTileY);
+			SetTruth(homeless: false, state.Layout!.ToGlobalX(npc.homeTileX), npc.homeTileY);
 		}
 	}
 
 	internal void ApplyCurrentProjection(NPC npc, InfiniteWorldWindowSyncState state)
 	{
-		EnsureInitializedFromCurrentLocal(npc, state.OriginX);
-		ApplyProjectedHome(npc, state.OriginX, state.Width, state.Height);
+		EnsureInitializedFromCurrentLocal(npc, state.Layout!);
+		ApplyProjectedHome(npc, state.Layout!);
 	}
 
-	internal void ApplyProjectedHome(NPC npc, long originX, int width, int height)
+	internal void ApplyProjectedHome(NPC npc, ActiveWindow window)
 	{
-		if (_hasHomeTruth && !_homelessTruth && _homeTileY >= 0 && _homeTileY < height && _homeGlobalX >= originX && _homeGlobalX < originX + width)
+		if (_hasHomeTruth && !_homelessTruth && window.ContainsGlobal(_homeGlobalX, _homeTileY))
 		{
 			npc.homeless = false;
-			npc.homeTileX = (int)(_homeGlobalX - originX);
+			npc.homeTileX = window.ToLocalX(_homeGlobalX);
 			npc.homeTileY = _homeTileY;
 			return;
 		}
 
 		npc.homeless = true;
-		npc.homeTileX = Utils.Clamp((int)((npc.position.X + npc.width * 0.5f) / 16f), 0, width - 1);
+		npc.homeTileX = Utils.Clamp((int)((npc.position.X + npc.width * 0.5f) / 16f), 0, window.Width - 1);
 		npc.homeTileY = -1;
 	}
 
@@ -144,7 +141,7 @@ public sealed class InfiniteWorldTownNpcHomeSystem : ModSystem
 			NPC npc = Main.npc[number];
 			if (npc != null && npc.active && npc.townNPC && npc.TryGetGlobalNPC(out InfiniteWorldTownNpcHome home) && system.TryGetWindowState(out InfiniteWorldWindowSyncState state, refreshBoundaryCoverage: false))
 			{
-				home.EnsureInitializedFromCurrentLocal(npc, state.OriginX);
+				home.EnsureInitializedFromCurrentLocal(npc, state.Layout!);
 				if (home.TryGetTruth(out bool homeless, out long homeGlobalX, out int homeTileY))
 				{
 					short localHomeX = -1;
@@ -153,9 +150,9 @@ public sealed class InfiniteWorldTownNpcHomeSystem : ModSystem
 					if (!homeless)
 					{
 						householdStatus = 2;
-						if (homeGlobalX >= state.OriginX && homeGlobalX < state.OriginX + state.Width && homeTileY >= 0 && homeTileY < state.Height)
+						if (state.Layout!.ContainsGlobal(homeGlobalX, homeTileY))
 						{
-							localHomeX = (short)(homeGlobalX - state.OriginX);
+							localHomeX = (short)state.Layout!.ToLocalX(homeGlobalX);
 							localHomeY = (short)homeTileY;
 						}
 					}
@@ -205,9 +202,9 @@ public sealed class InfiniteWorldTownNpcHomeSystem : ModSystem
 			return;
 		}
 
-		if (householdStatus == 2 && localHomeX >= 0 && localHomeX < state.Width && localHomeY >= 0 && localHomeY < state.Height)
+		if (householdStatus == 2 && state.Layout!.ContainsLocal(localHomeX, localHomeY))
 		{
-			home.SetTruth(homeless: false, state.OriginX + localHomeX, localHomeY);
+			home.SetTruth(homeless: false, state.Layout!.ToGlobalX(localHomeX), localHomeY);
 			home.ApplyCurrentProjection(npc, state);
 			return;
 		}

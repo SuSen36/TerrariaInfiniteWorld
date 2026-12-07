@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Terraria;
 using Terraria.ID;
 using Terraria.WorldBuilding;
@@ -8,10 +8,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 
 /// <summary>
-/// Vanilla "Surface Caves" (order #5).
-/// 保留原版 4 轮 TileRunner + 1 轮 Caverer 的线性流程。
-/// 与 TerrainPass 一样，先为会影响当前 chunk 的全局 X 范围重放确定性状态，
-/// 再只把命中当前 chunk 的修改写回。
+/// v21 在岩层洞穴后按区域重放四轮地表挖掘与地下分支隧道，旧版在洞穴阶段续生成。
 /// </summary>
 public sealed class SurfaceCavesPass : ChunkGenPass
 {
@@ -89,12 +86,24 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		new RunnerSpec(7, 12, 150, 250, 1.0, true)
 	];
 
-	public SurfaceCavesPass()
-		: base("Surface Caves", 1.5f)
+	public SurfaceCavesPass(bool earlyTerrain = false)
+		: base("Surface Caves", 1.5f,
+			category: earlyTerrain ? PassCategory.TerrainShape : PassCategory.CaveAndCarving,
+			readScope: earlyTerrain ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetPlusLocalNeighbor,
+			writeScope: earlyTerrain ? PassWriteScope.TargetChunkOnly : PassWriteScope.ClippedFromSourceEvents,
+			randomMode: earlyTerrain ? PassRandomMode.CoordinateSeeded : PassRandomMode.SourceEventSeeded)
 	{
 	}
 
 	public override void Apply(ChunkGenContext ctx)
+	{
+		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSurfaceCavesVersion)
+			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySurfaceCaves(ctx);
+		else
+			ApplyLegacy(ctx);
+	}
+
+	private static void ApplyLegacy(ChunkGenContext ctx)
 	{
 		long replayMinX = ctx.ChunkStartX - HorizontalInfluenceMargin;
 		long replayMaxX = ctx.ChunkStartX + ctx.Geometry.Width + HorizontalInfluenceMargin;
@@ -104,7 +113,15 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		{
 			chunkFirstSolidY[i] = -1;
 		}
-		ReplayTerrainSurface(ctx, replayMinX, replayMaxX, firstSolidY);
+		if (ctx.Chunk.GeneratorVersion == ChunkGenerator.LegacyVersion)
+		{
+			ReplayTerrainSurface(ctx, replayMinX, replayMaxX, firstSolidY);
+		}
+		else
+		{
+			for (int i = 0; i < firstSolidY.Length; i++)
+				firstSolidY[i] = ctx.TerrainProfile.GetSurfaceYInt(replayMinX + i);
+		}
 		int chunkTopY = ctx.ChunkStartY;
 		int chunkBottomY = ctx.ChunkStartY + ctx.Geometry.Height;
 		int worldSurfaceHighEstimate = 0;
@@ -279,19 +296,19 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 
 	private static bool TouchesBeachOrOcean(ChunkGenContext ctx, long globalX)
 	{
-		BiomeType center = ctx.BiomeRegionMap.GetBiome(globalX);
+		BiomeType center = ctx.BiomeStream.GetBiome(globalX);
 		if (center == BiomeType.Beach || center == BiomeType.Ocean)
 		{
 			return true;
 		}
 
-		BiomeType left = ctx.BiomeRegionMap.GetBiome(globalX - BeachPadding);
+		BiomeType left = ctx.BiomeStream.GetBiome(globalX - BeachPadding);
 		if (left == BiomeType.Beach || left == BiomeType.Ocean)
 		{
 			return true;
 		}
 
-		BiomeType right = ctx.BiomeRegionMap.GetBiome(globalX + BeachPadding);
+		BiomeType right = ctx.BiomeStream.GetBiome(globalX + BeachPadding);
 		return right == BiomeType.Beach || right == BiomeType.Ocean;
 	}
 
@@ -437,7 +454,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 			maxY = ctx.MaxTilesY * 0.28;
 		}
 
-		BiomeType biome = ctx.BiomeRegionMap.GetBiome(globalX);
+		BiomeType biome = ctx.BiomeStream.GetBiome(globalX);
 		if (biome == BiomeType.Beach || biome == BiomeType.Ocean)
 		{
 			state.Surface = Math.Clamp(state.Surface, ctx.MaxTilesY * SurfaceMin, beachMax);
@@ -1076,14 +1093,14 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 
 	private static bool IsInUndergroundDesert(ChunkGenContext ctx, int localX, long globalX, int globalY)
 	{
-		if (ctx.BiomeRegionMap.GetBiome(globalX) != BiomeType.Desert)
+		if (ctx.BiomeStream.GetBiome(globalX) != BiomeType.Desert)
 		{
 			return false;
 		}
 
-		BiomeRegion region = ctx.BiomeRegionMap.GetRegion(globalX);
-		long regionCenterX = region.StartX + region.Length / 2;
-		double halfRegionWidth = Math.Max(1.0, region.Length * 0.5);
+		BiomeSegment region = ctx.BiomeStream.GetSegment(globalX);
+		long regionCenterX = region.StartX + region.Width / 2;
+		double halfRegionWidth = Math.Max(1.0, region.Width * 0.5);
 		double edgeFactor = Math.Abs(globalX - regionCenterX) / halfRegionWidth;
 		if (edgeFactor > 1.0)
 		{
@@ -1104,7 +1121,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 			return false;
 		}
 
-		BiomeType biome = ctx.BiomeRegionMap.GetBiome(globalX);
+		BiomeType biome = ctx.BiomeStream.GetBiome(globalX);
 		return biome == BiomeType.Beach || biome == BiomeType.Ocean;
 	}
 

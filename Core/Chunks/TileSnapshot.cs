@@ -4,10 +4,13 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// 图格（Tile）的轻量级值类型快照，用于在 chunk 中存储图格状态。
 /// 包含图格类型、墙壁、液体、电线、制动器、可见性等所有原版属性。
 /// </summary>
-// TODO: 字段较多导致结构体较大，可考虑用位压缩布尔字段以降低内存占用
 public struct TileSnapshot
 {
     public bool HasTile { get; set; }
+
+    public bool CheckingLiquid { get; set; }
+
+    public bool SkipLiquid { get; set; }
 
     public ushort TileType { get; set; }
 
@@ -16,6 +19,8 @@ public struct TileSnapshot
     public short FrameX { get; set; }
 
     public short FrameY { get; set; }
+
+    public byte TileFrameNumber { get; set; }
 
     public byte TileColor { get; set; }
 
@@ -48,6 +53,9 @@ public struct TileSnapshot
     public bool FullbrightBlock { get; set; }
 
     public bool FullbrightWall { get; set; }
+
+    // 与原版相同，墙帧坐标以36像素为单位。清墙后仍保留帧。
+    public ushort WallFrameBits { get; set; }
 
     public bool IsAir => !HasTile && WallType == 0 && LiquidAmount == 0 && !WireRed && !WireBlue && !WireGreen && !WireYellow;
 }

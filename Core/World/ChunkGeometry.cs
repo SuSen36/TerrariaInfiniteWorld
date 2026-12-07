@@ -58,6 +58,23 @@ public sealed class ChunkGeometry
         return checked(coord.Y * Height);
     }
 
+    /// <summary>以玩家所在列为中心，计算完整窗口宽度的预加载列（两端都包含）。</summary>
+    public GlobalRange GetPreloadColumns(long globalTileX, int windowWidth)
+    {
+        if (windowWidth <= 0 || windowWidth % Width != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(windowWidth));
+        }
+
+        int count = windowWidth / Width;
+        long center = FloorDiv(globalTileX, Width);
+        // 只有整列的每个 tile 均能表示为 long 时，才能交给生成器。
+        long first = long.MinValue / Width;
+        long last = FloorDiv(long.MaxValue - (Width - 1), Width);
+        long start = Math.Clamp(center, first + count / 2, last - (count - 1 - count / 2)) - count / 2;
+        return new GlobalRange(start, start + (count - 1));
+    }
+
     public static long FloorDiv(long value, int divisor)
     {
         long quotient = value / divisor;

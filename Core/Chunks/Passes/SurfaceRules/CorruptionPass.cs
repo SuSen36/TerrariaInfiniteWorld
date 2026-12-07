@@ -1,21 +1,43 @@
-using TerrariaInfiniteWorld.Core.Biomes;
+﻿using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>
 /// 群系 Pass: vanilla "Corruption" (order #22)。
-/// 参考本地 SRC 1.4.4.9 `WorldGen.cs` 中 `AddGenerationPass("Corruption")`：
+/// 参考原版 `WorldGen.cs` 中 `AddGenerationPass("Corruption")`：
 /// 原版同一个 pass 会根据世界邪恶类型处理腐化或猩红。
 /// 当前无限世界实现按列扫描，同时处理 Corruption/Crimson 两种群系，
 /// 用 BiomeData 替换表近似原版的材质转换。
 /// </summary>
 public sealed class CorruptionPass : BiomePass
 {
-	public CorruptionPass() : base("Corruption", BiomeType.Corruption, 2.0)
+	private readonly bool _regional;
+
+	public CorruptionPass() : this(false)
 	{
 	}
 
+	public CorruptionPass(bool regional) : base("Corruption", BiomeType.Corruption, 2.0,
+		category: regional ? PassCategory.TerrainShape : PassCategory.BiomeMaterial,
+		readScope: regional ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+		randomMode: regional ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+	{
+		_regional = regional;
+	}
+
 	public override void Apply(ChunkGenContext ctx)
+	{
+		if (_regional)
+		{
+			RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
+			region.ApplyBatch(ctx, ChunkGenerator.RegionalCorruptionVersion);
+			region.ApplyCorruptionSurface(ctx);
+		}
+		else ApplyLegacy(ctx);
+	}
+
+	private void ApplyLegacy(ChunkGenContext ctx)
 	{
 		int w = ctx.Geometry.Width;
 		int h = ctx.Geometry.Height;
@@ -23,7 +45,7 @@ public sealed class CorruptionPass : BiomePass
 		for (int x = 0; x < w; x++)
 		{
 			long globalX = ctx.GlobalX(x);
-			BiomeType biomeType = ctx.BiomeRegionMap.GetBiome(globalX);
+			BiomeType biomeType = ctx.BiomeStream.GetBiome(globalX);
 			if (biomeType != BiomeType.Corruption && biomeType != BiomeType.Crimson)
 				continue;
 

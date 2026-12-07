@@ -61,7 +61,7 @@ public static class GenDensity
 	}
 
 	// --- 原版各类生成物的大世界计数 ---
-	// 数据来源：SRC/1.4.4.9/Terraria/WorldGen.cs 中的计数逻辑
+	// 数据来源：原版 WorldGen.cs 中的计数逻辑
 	// 注：部分计数是范围值，取中间值；部分依赖世界 evil 类型
 
 	/// <summary>矿脉总数（Shinies pass）</summary>
