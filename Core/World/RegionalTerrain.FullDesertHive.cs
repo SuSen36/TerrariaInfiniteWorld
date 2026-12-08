@@ -91,16 +91,38 @@ internal sealed partial class RegionalTerrain
             List<(double X, double Y)[]> clusters = BuildClusters();
             Rectangle area = Rectangle.Inflate(Hive, HiveMargin, HiveMargin);
             ulong fast = unchecked((ulong)_fileSeed) ^ FastSeed(57005);
+            // 行候选保留原簇顺序；横向距离仅随列变化，不能改变逐点求和顺序。
+            int[][] rowCandidates = new int[area.Height][];
             List<int> candidates = new();
+            for (int row = 0; row < area.Height; row++)
+            {
+                double gy = (area.Top + row - Hive.Y - 1.0) / Hive.Height * _clusterRows;
+                candidates.Clear();
+                for (int i = 0; i < clusters.Count; i++)
+                    if (Math.Abs(clusters[i][0].Y - gy) <= 10.0) candidates.Add(i);
+                rowCandidates[row] = candidates.ToArray();
+            }
+            double[][] horizontalSquares = new double[clusters.Count][];
+            bool[] active = new bool[clusters.Count];
+            for (int i = 0; i < clusters.Count; i++) horizontalSquares[i] = new double[clusters[i].Length];
             List<Point> smooth = new();
             int left = _settings.Width, right = 0, high = _settings.Height, low = 0;
             for (int x = area.Left; x < area.Right; x++)
             {
                 int dx = x - Hive.X;
                 double gx = (dx - 2.0) / Hive.Width * _columns;
-                candidates.Clear();
                 for (int i = 0; i < clusters.Count; i++)
-                    if (Math.Abs(clusters[i][0].X - gx) <= 10.0) candidates.Add(i);
+                {
+                    (double X, double Y)[] cluster = clusters[i];
+                    active[i] = Math.Abs(cluster[0].X - gx) <= 10.0;
+                    if (!active[i]) continue;
+                    double[] squares = horizontalSquares[i];
+                    for (int point = 0; point < cluster.Length; point++)
+                    {
+                        double delta = cluster[point].X - gx;
+                        squares[point] = delta * delta;
+                    }
+                }
                 for (int y = area.Top; y < area.Bottom; y++)
                 {
                     if (x < 1 || x >= _settings.Width - 1 || y < 1 || y >= _settings.Height - 1) continue;
@@ -109,12 +131,17 @@ internal sealed partial class RegionalTerrain
                     ushort sand = roll == 0 ? (ushort)397 : (ushort)53;
                     int dy = y - Hive.Y, strongest = -1;
                     double gy = (dy - 1.0) / Hive.Height * _clusterRows, first = 0, second = 0;
-                    foreach (int i in candidates)
+                    foreach (int i in rowCandidates[y - area.Top])
                     {
+                        if (!active[i]) continue;
                         (double X, double Y)[] cluster = clusters[i];
-                        if (Math.Abs(cluster[0].Y - gy) > 10.0) continue;
+                        double[] squares = horizontalSquares[i];
                         double sum = 0;
-                        foreach ((double px, double py) in cluster) sum += 1.0 / ((px - gx) * (px - gx) + (py - gy) * (py - gy));
+                        for (int point = 0; point < cluster.Length; point++)
+                        {
+                            double delta = cluster[point].Y - gy;
+                            sum += 1.0 / (squares[point] + delta * delta);
+                        }
                         if (sum > first) { second = first; first = sum; strongest = i; }
                         else if (sum > second) second = sum;
                     }

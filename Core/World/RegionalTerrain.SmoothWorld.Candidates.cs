@@ -79,7 +79,7 @@ internal sealed partial class RegionalTerrain
             foreach (BatchField? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in prior.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in prior.OrderedChanges)
                     foreach ((int i, TileSnapshot tile) in layer) Record(Position(owner, i), tile);
                 if (prior._version == ChunkGenerator.RegionalCorruptionVersion)
                     foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in _region._evilSurface)

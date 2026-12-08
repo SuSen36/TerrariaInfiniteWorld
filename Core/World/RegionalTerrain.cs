@@ -40,6 +40,8 @@ internal sealed partial class RegionalTerrain
     private readonly int _regionSeed;
     private readonly int _worldSurface;
     private readonly int _rockLayer;
+    internal (int Surface, int Rock) WorldLayers => (_worldSurface, _rockLayer);
+    internal (double Surface, double SurfaceLow, double SurfaceHigh, double Rock, double RockLow, double RockHigh, int Water, int Lava) TerrainPassLayers { get; }
     private readonly int _lastSurface, _lastRock;
     private readonly Random _terrainRandom;
 
@@ -201,6 +203,7 @@ internal sealed partial class RegionalTerrain
             lowestRock = midpoint + halfGap;
             highestSurface = midpoint - halfGap;
         }
+        TerrainPassLayers = (surface, lowestSurface, highestSurface, rock, lowestRock, highestRock, _holeWaterLine, _holeLavaLine);
         _decorationSurfaceLow = lowestSurface;
         _decorationRockLow = lowestRock;
         _surfaceLow = (int)lowestSurface;

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -877,7 +876,10 @@ internal sealed partial class RegionalTerrain
 
         private void SettleWaterAt(int originX, int originY)
         {
-            TileSnapshot tile = Cell(originX, originY);
+            (int originSlot, int originCell) = _columnIndex[originX];
+            (int originRowSlot, int originRowCell) = _rowIndex[originY];
+            TileSnapshot tile = _blocks[originSlot + originRowSlot] is JungleBlock source
+                ? source.Tiles[originCell + originRowCell] : Cell(originX, originY);
 
             if (tile.LiquidAmount == 0)
             {
@@ -898,7 +900,10 @@ internal sealed partial class RegionalTerrain
             while (true)
             {
                 int belowX = num, belowY = num2 + 1;
-                TileSnapshot tile2 = Cell(belowX, belowY);
+                (int fallColumnSlot, int fallColumnCell) = _columnIndex[num];
+                (int Slot, int Cell) belowRow = _rowIndex[belowY];
+                TileSnapshot tile2 = _blocks[fallColumnSlot + belowRow.Slot] is JungleBlock below
+                    ? below.Tiles[fallColumnCell + belowRow.Cell] : Cell(belowX, belowY);
                 bool flag4 = false;
                 while (num2 < _settings.Height - 5 && tile2.LiquidAmount == 0 && !BlocksMovingLiquid(tile2))
                 {
@@ -906,7 +911,9 @@ internal sealed partial class RegionalTerrain
                     flag4 = true;
                     flag3 = false;
                     belowX = num; belowY = num2 + 1;
-                    tile2 = Cell(belowX, belowY);
+                    belowRow = _rowIndex[belowY];
+                    tile2 = _blocks[fallColumnSlot + belowRow.Slot] is JungleBlock falling
+                        ? falling.Tiles[fallColumnCell + belowRow.Cell] : Cell(belowX, belowY);
                 }
                 if (flag4 && !flag && !flag2)
                 {
@@ -1017,9 +1024,10 @@ internal sealed partial class RegionalTerrain
                 }
                 num2++;
             }
-            Cell(num, num2, true).LiquidAmount = (byte)num3;
+            ref TileSnapshot settled = ref Cell(num, num2, true);
+            settled.LiquidAmount = (byte)num3;
             Cell(num, num2, true).LiquidKind = num3 == 0 && b == LiquidKind.Water ? LiquidKind.None : b;
-            if (Cell(num, num2).LiquidAmount > 0)
+            if (settled.LiquidAmount > 0)
             {
                 MarkUnderworldLiquid(num, num2);
                 MergeUnderworldLiquids(num, num2, tile.LiquidKind);
@@ -1064,7 +1072,10 @@ internal sealed partial class RegionalTerrain
             foreach (BatchField? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
-                foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] layer) in prior.Changes)
+                // Shinies 只改矿石类型，保留的液体坐标已由更早的输入标记。
+                // 此处无需物化矿石 owner；真实读块仍由历史前态入口重放矿石。
+                if (prior._version == ChunkGenerator.RegionalShiniesVersion) continue;
+                foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] layer) in prior.OrderedChanges)
                     foreach ((int index, TileSnapshot tile) in layer)
                         if (tile.LiquidAmount != 0) MarkInput(key, index);
             }
@@ -1082,12 +1093,15 @@ internal sealed partial class RegionalTerrain
                 for (int word = 0; word < row.Length; word++)
                 {
                     ulong remaining = ulong.MaxValue;
-                    while ((row[word] & remaining) != 0)
+                    ulong pending = row[word];
+                    while (pending != 0)
                     {
-                        int bit = BitOperations.TrailingZeroCount(row[word] & remaining);
+                        int bit = BitOperations.TrailingZeroCount(pending);
                         int x = word * 64 + bit;
                         remaining = (ulong.MaxValue - 1) << bit;
-                        if (x >= 4 && x < _settings.Width - 4 && Cell(x, y).LiquidAmount != 0) SettleWaterAt(x, y);
+                        if (x >= 4 && x < _settings.Width - 4) SettleWaterAt(x, y);
+                        // 沉降可在本字右侧新增液格，下一轮必须重读。
+                        pending = row[word] & remaining;
                     }
                 }
             }

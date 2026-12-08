@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -67,11 +66,12 @@ internal sealed partial class RegionalTerrain
                         {
                             for (int k = y - clearance; k < y + clearance; k += 3)
                             {
-                                if (Cell(j, k).HasTile && (Cell(j, k).TileType == 225 || Cell(j, k).TileType == 229 || Cell(j, k).TileType == 226 || Cell(j, k).TileType == 119 || Cell(j, k).TileType == 120))
+                                TileSnapshot tile = Cell(j, k);
+                                if (tile.HasTile && (tile.TileType == 225 || tile.TileType == 229 || tile.TileType == 226 || tile.TileType == 119 || tile.TileType == 120))
                                 {
                                     retry = true;
                                 }
-                                if (Cell(j, k).WallType == 86 || Cell(j, k).WallType == 87)
+                                if (tile.WallType == 86 || tile.WallType == 87)
                                 {
                                     retry = true;
                                 }

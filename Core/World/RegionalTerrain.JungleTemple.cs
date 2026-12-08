@@ -97,24 +97,27 @@ internal sealed partial class RegionalTerrain
 
         private void CleanTempleBrick(int x, int y)
         {
+            TileSnapshot right = Cell(x + 1, y), left = Cell(x - 1, y);
+            TileSnapshot below = Cell(x, y + 1), above = Cell(x, y - 1);
+            TileSnapshot center = Cell(x, y);
             int num = 0;
-            if (Cell(x + 1, y).HasTile && Cell(x + 1, y).TileType == 226)
+            if (right.HasTile && right.TileType == 226)
             {
                 num++;
             }
-            if (Cell(x - 1, y).HasTile && Cell(x - 1, y).TileType == 226)
+            if (left.HasTile && left.TileType == 226)
             {
                 num++;
             }
-            if (Cell(x, y + 1).HasTile && Cell(x, y + 1).TileType == 226)
+            if (below.HasTile && below.TileType == 226)
             {
                 num++;
             }
-            if (Cell(x, y - 1).HasTile && Cell(x, y - 1).TileType == 226)
+            if (above.HasTile && above.TileType == 226)
             {
                 num++;
             }
-            if (Cell(x, y).HasTile && Cell(x, y).TileType == 226)
+            if (center.HasTile && center.TileType == 226)
             {
                 if (num <= 1)
                 {
@@ -123,7 +126,7 @@ internal sealed partial class RegionalTerrain
                     editedTile.WallType = 87;
                 }
             }
-            else if (!Cell(x, y).HasTile && num == 3)
+            else if (!center.HasTile && num == 3)
             {
                 ref TileSnapshot editedTile = ref Cell(x, y, true);
                 editedTile.HasTile = true;
@@ -176,7 +179,8 @@ internal sealed partial class RegionalTerrain
 
         private void FillOuterTemple(int x, int y)
         {
-            if ((Cell(x, y).HasTile & (Cell(x, y).TileType == 226)) || Cell(x, y).WallType == 87)
+            TileSnapshot center = Cell(x, y);
+            if ((center.HasTile & (center.TileType == 226)) || center.WallType == 87)
             {
                 return;
             }
@@ -185,7 +189,8 @@ internal sealed partial class RegionalTerrain
             {
                 for (int j = y - num; j <= y + num; j++)
                 {
-                    if (!Cell(i, j).HasTile && Cell(i, j).WallType == 87)
+                    TileSnapshot tile = Cell(i, j);
+                    if (!tile.HasTile && tile.WallType == 87)
                     {
                         i = x;
                         j = y;
@@ -713,11 +718,12 @@ internal sealed partial class RegionalTerrain
                 flag3 = false;
                 for (int num66 = (int)entrance.Y - num63; (double)num66 < entrance.Y + (double)num63; num66++)
                 {
-                    if (Cell(x5, num66).WallType == 87 || (Cell(x5, num66).HasTile && Cell(x5, num66).TileType == 226))
+                    TileSnapshot snapshot = Cell(x5, num66);
+                    if (snapshot.WallType == 87 || (snapshot.HasTile && snapshot.TileType == 226))
                     {
                         flag3 = true;
                     }
-                    if (Cell(x5, num66).HasTile && Cell(x5, num66).TileType == 226)
+                    if (snapshot.HasTile && snapshot.TileType == 226)
                     {
                         if (num66 > num62)
                         {
@@ -751,9 +757,11 @@ internal sealed partial class RegionalTerrain
             }
             num68 -= 4;
             int num69 = num68;
-            while ((Cell(num67, num69).HasTile && Cell(num67, num69).TileType == 226) || Cell(num67, num69).WallType == 87)
+            TileSnapshot tile = Cell(num67, num69);
+            while ((tile.HasTile && tile.TileType == 226) || tile.WallType == 87)
             {
                 num69--;
+                tile = Cell(num67, num69);
             }
             num69 += 2;
             for (int num70 = num67 - 1; num70 <= num67 + 1; num70++)
@@ -827,7 +835,8 @@ internal sealed partial class RegionalTerrain
                     {
                         for (int num85 = num83 - 1; num85 <= num83 + 1; num85++)
                         {
-                            if ((!Cell(num84, num85).HasTile || Cell(num84, num85).TileType != 226) && Cell(num84, num85).WallType != 87)
+                            TileSnapshot snapshot = Cell(num84, num85);
+                            if ((!snapshot.HasTile || snapshot.TileType != 226) && snapshot.WallType != 87)
                             {
                                 flag4 = false;
                                 break;
@@ -973,7 +982,8 @@ internal sealed partial class RegionalTerrain
                         {
                             for (int num106 = num101 - num104; num106 < num101 + num104; num106++)
                             {
-                                if (Cell(num105, num106).HasTile && (Cell(num105, num106).TileType == 10 || Cell(num105, num106).TileType == 237))
+                                TileSnapshot snapshot = Cell(num105, num106);
+                                if (snapshot.HasTile && (snapshot.TileType == 10 || snapshot.TileType == 237))
                                 {
                                     flag6 = false;
                                     break;
@@ -1052,7 +1062,8 @@ internal sealed partial class RegionalTerrain
                         {
                             for (int num113 = num101 - num111; num113 < num101 + num111; num113++)
                             {
-                                if (Cell(num112, num113).HasTile && Cell(num112, num113).TileType == 10)
+                                TileSnapshot snapshot = Cell(num112, num113);
+                                if (snapshot.HasTile && snapshot.TileType == 10)
                                 {
                                     flag7 = false;
                                     break;

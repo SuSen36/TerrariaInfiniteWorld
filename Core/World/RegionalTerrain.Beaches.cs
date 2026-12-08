@@ -49,12 +49,15 @@ internal sealed partial class RegionalTerrain
                     }
                     else depth += 1.0;
                     int bed = _random.Next(15, 20);
-                    for (int y = 0; y < _settings.Height && y < seaLevel + depth + bed; y++)
+                    double scanBottom = seaLevel + depth + bed;
+                    double airBottom = seaLevel + depth * 0.75 - 3.0;
+                    int yEnd = Math.Min(_settings.Height, (int)Math.Ceiling(scanBottom));
+                    for (int y = 0; y < yEnd; y++)
                     {
                         ref TileSnapshot tile = ref Cell(x, y);
                         TileSnapshot result = tile;
                         result.WallType = 0;
-                        if (y < seaLevel + depth * 0.75 - 3.0)
+                        if (y < airBottom)
                         {
                             result.HasTile = false;
                             if (y >= seaLevel)

@@ -703,9 +703,10 @@ internal sealed partial class RegionalTerrain
                     int num54 = _random.Next(40, 240);
                     int num55 = _random.Next(_dMinX, _dMaxX);
                     int num56 = _random.Next(_dMinY, _dMaxY);
-                    for (int num57 = num55 - num54; num57 < num55 + num54; num57++)
+                    int spreadExtent = (int)Math.Ceiling((double)num54 * 0.4);
+                    for (int num57 = num55 - spreadExtent; num57 <= num55 + spreadExtent; num57++)
                     {
-                        for (int num58 = num56 - num54; num58 < num56 + num54; num58++)
+                        for (int num58 = num56 - spreadExtent; num58 <= num56 + spreadExtent; num58++)
                         {
                             if ((double)num58 > _region._worldSurface)
                             {

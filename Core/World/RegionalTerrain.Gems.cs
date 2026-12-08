@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -97,7 +96,7 @@ internal sealed partial class RegionalTerrain
             for (int version = ChunkGenerator.RegionalMarbleVersion; version < _version; version++)
             {
                 BatchField prior = _region._batch[version - ChunkGenerator.RegionalMarbleVersion]!;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in prior.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in prior.OrderedChanges)
                     foreach ((int index, TileSnapshot tile) in changes)
                         if (materials[tile.TileType]) IncludeIndex(owner, index);
             }

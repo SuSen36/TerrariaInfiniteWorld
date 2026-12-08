@@ -13,6 +13,8 @@ internal sealed partial class RegionalTerrain
     internal sealed partial class LateDecorationCandidates
     {
         private readonly SortedDictionary<long, Column> _columns = new();
+        private long _cachedGlobalX;
+        private Column? _cachedColumn;
         private readonly ulong[][]? _remixTargets;
         internal ReadOnlySpan<ulong> RemixColumn(int x) => _remixTargets![x];
         private readonly long _region;
@@ -57,12 +59,23 @@ internal sealed partial class RegionalTerrain
             }
             bool jungle = tile.HasTile && tile.TileType == 60 && y >= _surface-1 && y < _height-350;
             bool settlement = tile.WallType is 187 or 216 || tile.Slope != 0 || tile.HalfBlock || (y<_surface && tile.HasTile && tile.TileType==53);
-            if (!_columns.TryGetValue(globalX, out Column? column))
+            Column? column;
+            if (_cachedColumn != null && _cachedGlobalX == globalX)
+            {
+                column = _cachedColumn;
+            }
+            else
+            {
+                _columns.TryGetValue(globalX, out column);
+            }
+            if (column == null)
             {
                 if (!jungle && !settlement && (y>_surface || (!tile.HasTile && tile.WallType==0))) return;
                 column = new Column(_height,_surface);
                 _columns.Add(globalX,column);
             }
+            _cachedGlobalX = globalX;
+            _cachedColumn = column;
             int word=y/64;
             ulong bit=1UL<<(y&63);
             column.Jungle[word] = (column.Jungle[word] & ~bit) | (jungle ? bit : 0);

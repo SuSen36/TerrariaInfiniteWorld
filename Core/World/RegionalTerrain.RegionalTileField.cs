@@ -58,7 +58,7 @@ internal sealed partial class RegionalTerrain
             _firstChunk = ctx.Coord.X - ChunkGeometry.FloorMod(ctx.ChunkStartX, _settings.Width) / _geometry.Width;
         }
 
-        protected void FinishEdits(Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]>? changes = null)
+        protected void FinishEdits(Action<ChunkCoord, (int Index, TileSnapshot Tile)[]>? changes = null)
         {
             // 密集阶段的稀疏数组可能超过原图块大小，先释放所有只读块，再逐块打包。
             if (changes != null)
@@ -83,9 +83,30 @@ internal sealed partial class RegionalTerrain
                     int index = block.Modified[i];
                     entries[i] = (index, block.Tiles[index]);
                 }
-                changes.Add(key, entries);
+                changes(key, entries);
             }
             _blocks = Array.Empty<JungleBlock?>();
+        }
+
+        protected (int Index, TileSnapshot Tile)[]? FinishOwnerEdits(ChunkCoord key)
+        {
+            long rawSlot = key.X * _rows + key.Y;
+            if (rawSlot < 0 || rawSlot >= _blocks.Length)
+                throw new ArgumentOutOfRangeException(nameof(key));
+            int slot = (int)rawSlot;
+            JungleBlock? block = _blocks[slot];
+            _blocks[slot] = null;
+            (int, TileSnapshot)[]? entries = null;
+            if (block != null && block.Modified.Count != 0)
+            {
+                entries = new (int, TileSnapshot)[block.Modified.Count];
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    int index = block.Modified[i];
+                    entries[i] = (index, block.Tiles[index]);
+                }
+            }
+            return entries;
         }
 
         protected ref TileSnapshot Cell(int x, int y, bool write = false)
@@ -117,9 +138,11 @@ internal sealed partial class RegionalTerrain
             bool beeMudGrass = _beeMudGrass;
             JungleBlock block = new();
             Span<byte> bytes = MemoryMarshal.AsBytes(block.Tiles.AsSpan());
-            if (_region._mudGrassInputs.TryGetValue((key, beeMudGrass), out byte[]? packed))
+            if (_region._mudGrassInputs.TryGetValue((key, beeMudGrass), out byte[]? packed) && packed.Length != 0)
             {
-                if (!BrotliDecoder.TryDecompress(packed, bytes, out int written) || written != bytes.Length)
+                if (packed[0] == MudGrassInputCodec.PaletteRuns)
+                    MudGrassInputCodec.Decode(packed.AsSpan(1), bytes);
+                else if (packed[0] != MudGrassInputCodec.Brotli || !BrotliDecoder.TryDecompress(packed.AsSpan(1), bytes, out int written) || written != bytes.Length)
                     throw new InvalidDataException("Invalid regional mud grass input.");
                 return block;
             }
@@ -127,12 +150,22 @@ internal sealed partial class RegionalTerrain
             ChunkCoord global = new(_firstChunk + key.X, key.Y);
             input.CopyTo(block.Tiles);
             _region.ApplyMudCavesToGrass((_geometry, global, beeMudGrass), (block.Tiles, _geometry.Height, 1));
-            // 低压缩率的块走正常重建路径，将常驻内存限制在原始块的八分之一以内。
-            int limit = bytes.Length / 8;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(limit);
-            if (BrotliEncoder.TryCompress(bytes, buffer.AsSpan(0, limit), out int length, quality: 1, window: 18))
-                _region._mudGrassInputs.Add((key, beeMudGrass), buffer.AsSpan(0, length).ToArray());
-            ArrayPool<byte>.Shared.Return(buffer);
+            // 空数组记录压缩失败；保留重建路径，避免每次读取都重复试压。
+            if (packed == null)
+            {
+                int limit = bytes.Length / 8;
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(limit);
+                int length = MudGrassInputCodec.Encode(bytes, buffer.AsSpan(1, limit - 1));
+                byte format = MudGrassInputCodec.PaletteRuns;
+                if (length < 0)
+                {
+                    format = MudGrassInputCodec.Brotli;
+                    if (!BrotliEncoder.TryCompress(bytes, buffer.AsSpan(1, limit - 1), out length, quality: 1, window: 18)) length = -1;
+                }
+                buffer[0] = format;
+                _region._mudGrassInputs.Add((key, beeMudGrass), length < 0 ? Array.Empty<byte>() : buffer.AsSpan(0, length + 1).ToArray());
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
             return block;
         }
 

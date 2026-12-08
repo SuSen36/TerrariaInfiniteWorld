@@ -41,7 +41,11 @@ internal sealed partial class RegionalTerrain
 
     internal void ApplyBatch(ChunkGenContext ctx, int version)
     {
+        int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
+        ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
         BatchField field;
+        (int Index, TileSnapshot Tile)[]? changes = null;
+        List<(int X, int Y, int Order)>? queue = null;
         lock (_desertLock)
         {
             _desert ??= new DesertField(this, ctx);
@@ -52,11 +56,11 @@ internal sealed partial class RegionalTerrain
             for (int index = 0; index <= target; index++)
                 previous = _batch[index] ??= new BatchField(this, ctx, previous, index + ChunkGenerator.RegionalMarbleVersion);
             field = _batch[target]!;
+            if (version == ChunkGenerator.RegionalCleanUpDirtVersion) field.ApplyDirtWallCleanup(ctx, key);
+            else changes = field.ReadChanges(key);
+            field.Water.TryGetValue(key, out queue);
         }
-        int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
-        if (version == ChunkGenerator.RegionalCleanUpDirtVersion) field.ApplyDirtWallCleanup(ctx, key);
-        else if (field.Changes.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? changes))
+        if (changes != null)
         {
             foreach ((int index, TileSnapshot tile) in changes)
             {
@@ -69,7 +73,7 @@ internal sealed partial class RegionalTerrain
                 }
             }
         }
-        if (field.Water.TryGetValue(key, out List<(int X, int Y, int Order)>? queue))
+        if (queue != null)
         {
             foreach ((int x, int y, int order) in queue)
             {
@@ -93,6 +97,62 @@ internal sealed partial class RegionalTerrain
     private sealed partial class BatchField : RegionalTileField
     {
         internal readonly Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> Changes = new();
+
+        internal IEnumerable<KeyValuePair<ChunkCoord, (int Index, TileSnapshot Tile)[]>> OrderedChanges
+        {
+            get
+            {
+                if (_oreOwners == null) return Changes;
+                foreach (ChunkCoord owner in _oreOwners) ReadChanges(owner);
+                return _oreOwners.Where(Changes.ContainsKey).Select(owner => KeyValuePair.Create(owner, Changes[owner]));
+            }
+        }
+
+        internal (int Index, TileSnapshot Tile)[]? ReadChanges(ChunkCoord owner, JungleBlock? input = null)
+        {
+            bool borrowed = false;
+            if (_oreWrites != null && _oreWrites.Remove(owner, out List<(int X, int Y, ushort Material)>? writes))
+            {
+                if (input != null)
+                {
+                    // 调用方已重放到本 Pass 的入口；首读观察仍发生在矿石写入之前。
+                    _region.BatchInputRead?.Invoke(_version, new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
+                    ObserveOwnerInput(owner, input);
+                    _blocks[checked((int)(owner.X * _rows + owner.Y))] = input;
+                    borrowed = true;
+                }
+                foreach ((int x, int y, ushort ore) in writes) WriteOreOrWeb((x, y), ore);
+                if (FinishOwnerEdits(owner) is { } edits)
+                {
+                    Changes.Add(owner, edits);
+                    if (_region._decorationCandidates is { } candidates)
+                    {
+                        long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
+                        int top = _geometry.GetChunkStartY(owner);
+                        foreach ((int index, TileSnapshot tile) in edits)
+                            candidates.Observe(checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
+                    }
+                }
+                if (_oreWrites.Count == 0)
+                {
+                    _oreWrites = null;
+                    _blocks = Array.Empty<JungleBlock?>();
+                }
+            }
+            (int Index, TileSnapshot Tile)[]? result = Changes.GetValueOrDefault(owner);
+            if (borrowed && input != null)
+            {
+                // 发布已保存本 Pass 的稀疏改动，consumer 只继承图格，不继承写入归属。
+                input.Dirty.SetAll(false);
+                input.Modified.Clear();
+            }
+            else if (input != null && result != null)
+            {
+                foreach ((int index, TileSnapshot tile) in result) input.Tiles[index] = tile;
+            }
+            return result;
+        }
+
         internal readonly List<Rectangle> Structures = new();
         private readonly int _version;
 
@@ -259,7 +319,7 @@ internal sealed partial class RegionalTerrain
                 _region.MossState = (_mossPalette, _neonMoss, _mossTile, _mossWall);
             if ((version is >= ChunkGenerator.RegionalBuriedChestsVersion and <= ChunkGenerator.RegionalPilesVersion || version >= ChunkGenerator.RegionalVinesVersion) && LastMaterialMerge is Edge merged)
                 _region.InitialMerge = ((merged & Edge.Up) != 0, (merged & Edge.Down) != 0, (merged & Edge.Left) != 0, (merged & Edge.Right) != 0);
-            FinishEdits(Changes);
+            if (_oreWrites == null) FinishEdits(Changes.Add);
             if (_region._suffixCandidates is { } suffix)
                 foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
                 {
@@ -279,6 +339,12 @@ internal sealed partial class RegionalTerrain
         protected override JungleBlock LoadInput(ChunkCoord key)
         {
             JungleBlock block = ReadOwnerInputBefore(key, _version);
+            ObserveOwnerInput(key, block);
+            return block;
+        }
+
+        private void ObserveOwnerInput(ChunkCoord key, JungleBlock block)
+        {
             if (_region._decorationCandidates is { } candidates && _version <= ChunkGenerator.RegionalSpreadingGrassVersion && _region._indexedDecorationOwners.Add(key))
             {
                 long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + key.X), key.Y));
@@ -294,7 +360,6 @@ internal sealed partial class RegionalTerrain
                 for (int index = 0; index < block.Tiles.Length; index++)
                     ObserveSuffix(suffix, checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
             }
-            return block;
         }
 
         // 在 _desertLock 内读取目标版本的入口。历史游标只前进，回读不登记装饰候选。
@@ -309,19 +374,23 @@ internal sealed partial class RegionalTerrain
                 _region._batchInputs.Add(key, history);
             }
             JungleBlock block = base.LoadInput(key);
-            while (history.NextVersion < version)
-            {
-                BatchField prior = _region._batch[history.NextVersion - ChunkGenerator.RegionalMarbleVersion]!;
-                if (prior.Changes.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? changes))
-                    history.Layers.Add((history.NextVersion, changes));
-                if (history.NextVersion == ChunkGenerator.RegionalCorruptionVersion && _region._evilSurface.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? surface))
-                    history.Layers.Add((history.NextVersion, surface));
-                history.NextVersion++;
-            }
+            // 先补齐已发布的完整前缀，再把同一块借给尚未物化的 owner。
             foreach ((int layerVersion, (int Index, TileSnapshot Tile)[] edits) in history.Layers)
             {
                 if (layerVersion >= version) break;
                 foreach ((int index, TileSnapshot tile) in edits) block.Tiles[index] = tile;
+            }
+            while (history.NextVersion < version)
+            {
+                BatchField prior = _region._batch[history.NextVersion - ChunkGenerator.RegionalMarbleVersion]!;
+                if (prior.ReadChanges(key, block) is { } changes)
+                    history.Layers.Add((history.NextVersion, changes));
+                if (history.NextVersion == ChunkGenerator.RegionalCorruptionVersion && _region._evilSurface.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? surface))
+                {
+                    history.Layers.Add((history.NextVersion, surface));
+                    foreach ((int index, TileSnapshot tile) in surface) block.Tiles[index] = tile;
+                }
+                history.NextVersion++;
             }
             return block;
         }

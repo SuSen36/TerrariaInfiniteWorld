@@ -38,7 +38,10 @@ internal sealed partial class RegionalTerrain
                         bool nearby = false;
                         for (int col = x - 3; col <= x + 3 && !nearby; col++)
                             for (int row = y - 3; row <= y + 3 && !nearby; row++)
-                                nearby = Cell(col, row).HasTile && Cell(col, row).TileType == 26;
+                            {
+                                TileSnapshot tile = Cell(col, row);
+                                nearby = tile.HasTile && tile.TileType == 26;
+                            }
                         if (!nearby) PlaceRegionalAltar(new Point(x, y), crimson ? 1 : 0);
                     }
                     if (Cell(x, y).TileType == 26) break;

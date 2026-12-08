@@ -213,11 +213,12 @@ internal sealed partial class RegionalTerrain
                             continue;
                         }
                         fillColumn = false;
-                        int waterDepth = 100;
-                        int halfWidth = 2;
-                        for (int column = Math.Max(0, k - halfWidth); column <= Math.Min(_settings.Width - 1, k + halfWidth); column++)
+                        int columnStart = Math.Max(0, k - 2);
+                        int columnEnd = Math.Min(_settings.Width - 1, k + 2);
+                        int rowEnd = Math.Min(_settings.Height, l + 100);
+                        for (int column = columnStart; column <= columnEnd; column++)
                         {
-                            for (int row = l; row < Math.Min(_settings.Height, l + waterDepth); row++)
+                            for (int row = l; row < rowEnd; row++)
                             {
                                 if (!OceanCaveProtected(column, row))
                                 {

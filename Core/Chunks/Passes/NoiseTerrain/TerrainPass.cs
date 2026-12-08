@@ -65,16 +65,19 @@ public sealed class TerrainPass : ChunkGenPass
 	{
 		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion)
 		{
+			TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
+			int stride = ctx.Chunk.Width;
+			int surface = (int)worldSurface;
 			for (int y = 0; y < ctx.Geometry.Height; y++)
 			{
 				int globalY = ctx.GlobalY(y);
-				TileSnapshot tile = ctx.Chunk[x, y];
-				tile.HasTile = globalY >= (int)worldSurface;
+				// 空气格也必须重置 active 与帧，同时保留其余未激活元数据。
+				ref TileSnapshot tile = ref tiles[y * stride + x];
+				tile.HasTile = globalY >= surface;
 				if (tile.HasTile)
 					tile.TileType = globalY < rockLayer ? TileID.Dirt : TileID.Stone;
 				tile.FrameX = -1;
 				tile.FrameY = -1;
-				ctx.Chunk.SetTileWithoutDirty(x, y, tile);
 			}
 		}
 		else

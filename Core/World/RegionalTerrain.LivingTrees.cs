@@ -102,7 +102,8 @@ internal sealed partial class RegionalTerrain
             {
                 return false;
             }
-            if (Cell(i, j + 1).TileType != 0 && Cell(i, j + 1).TileType != 2 && Cell(i, j + 1).TileType != 1 && Cell(i, j + 1).TileType != 40 && !_settings.StructureRules.IsOre(Cell(i, j + 1).TileType) && (!_settings.Remix || !_settings.NotTheBees || (Cell(i, j + 1).TileType != 60 && Cell(i, j + 1).TileType != 59)))
+            TileSnapshot baseTile = Cell(i, j + 1);
+            if (baseTile.TileType != 0 && baseTile.TileType != 2 && baseTile.TileType != 1 && baseTile.TileType != 40 && !_settings.StructureRules.IsOre(baseTile.TileType) && (!_settings.Remix || !_settings.NotTheBees || (baseTile.TileType != 60 && baseTile.TileType != 59)))
             {
                 return false;
             }
@@ -139,13 +140,14 @@ internal sealed partial class RegionalTerrain
             {
                 for (int l = 5; l < j - 5; l++)
                 {
-                    if (Cell(k, l).HasTile)
+                    TileSnapshot tile = Cell(k, l);
+                    if (tile.HasTile)
                     {
                         if (!patch)
                         {
                             return false;
                         }
-                        int type = Cell(k, l).TileType;
+                        int type = tile.TileType;
                         if (type != 2 && type != 0 && type != 1 && type != 191 && type != 192)
                         {
                             return false;
@@ -694,9 +696,10 @@ internal sealed partial class RegionalTerrain
                     {
                         num12 = 4;
                     }
-                    if (Cell(num11, num10).WallType != 244 && Cell(num11, num10).TileType != 19 && Cell(num11, num10).TileType != 15 && Cell(num11, num10).TileType != 304 && Cell(num11, num10).TileType != 21 && Cell(num11, num10).TileType != 10)
+                    TileSnapshot tile = Cell(num11, num10);
+                    if (tile.WallType != 244 && tile.TileType != 19 && tile.TileType != 15 && tile.TileType != 304 && tile.TileType != 21 && tile.TileType != 10)
                     {
-                        if (!_settings.StructureRules.IsDungeonWall(Cell(num11, num10).WallType) && (!Cell(num11, num10).HasTile || (!_settings.StructureRules.IsDungeonWall(Cell(num11, num10 - 1).WallType) && !_settings.StructureRules.IsDungeonWall(Cell(num11, num10 + 1).WallType))))
+                        if (!_settings.StructureRules.IsDungeonWall(tile.WallType) && (!tile.HasTile || (!_settings.StructureRules.IsDungeonWall(Cell(num11, num10 - 1).WallType) && !_settings.StructureRules.IsDungeonWall(Cell(num11, num10 + 1).WallType))))
                         {
                             StructureTile(num11, num10).HasTile = true;
                             StructureTile(num11, num10).TileType = 191;
@@ -967,7 +970,8 @@ internal sealed partial class RegionalTerrain
                     {
                         for (int num16 = num14 - 1; num16 <= num14 + 1; num16++)
                         {
-                            if (!Cell(num15, num16).HasTile && Cell(num15, num16).WallType == 0)
+                            TileSnapshot tile = Cell(num15, num16);
+                            if (!tile.HasTile && tile.WallType == 0)
                             {
                                 flag6 = false;
                             }
@@ -1009,9 +1013,10 @@ internal sealed partial class RegionalTerrain
             {
                 for (int j = Y - 20; j < Y + 10; j++)
                 {
-                    if (Cell(i, j).WallType == 0)
+                    TileSnapshot tile = Cell(i, j);
+                    if (tile.WallType == 0)
                     {
-                        if (!Cell(i, j).HasTile && (double)j < _region._worldSurface)
+                        if (!tile.HasTile && (double)j < _region._worldSurface)
                         {
                             return;
                         }
@@ -1048,9 +1053,10 @@ internal sealed partial class RegionalTerrain
                     {
                         StructureTile(k, l + 1).TileType = 0;
                     }
-                    if (Cell(k, l).WallType != 244)
+                    TileSnapshot tile = Cell(k, l);
+                    if (tile.WallType != 244)
                     {
-                        if (Cell(k, l).TileType != 19)
+                        if (tile.TileType != 19)
                         {
                             StructureTile(k, l).HasTile = true;
                             StructureTile(k, l).TileType = 191;
@@ -1102,9 +1108,10 @@ internal sealed partial class RegionalTerrain
                     {
                         StructureTile(m, n + 1).TileType = 40;
                     }
-                    if (Cell(m, n).WallType != 244)
+                    TileSnapshot tile = Cell(m, n);
+                    if (tile.WallType != 244)
                     {
-                        if (Cell(m, n).TileType != 19)
+                        if (tile.TileType != 19)
                         {
                             StructureTile(m, n).HasTile = true;
                             StructureTile(m, n).TileType = 191;

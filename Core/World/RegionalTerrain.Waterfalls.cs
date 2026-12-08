@@ -1,5 +1,5 @@
-using System.Collections.Generic;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -18,7 +18,7 @@ internal sealed partial class RegionalTerrain
             for (int version = ChunkGenerator.RegionalRemoveWaterFromSandVersion; version < _version; version++)
             {
                 BatchField previous = _region._batch[version - ChunkGenerator.RegionalMarbleVersion]!;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in previous.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in previous.OrderedChanges)
                 {
                     int left = checked((int)_geometry.GetChunkStartX(owner)), top = _geometry.GetChunkStartY(owner);
                     foreach ((int index, TileSnapshot tile) in changes)

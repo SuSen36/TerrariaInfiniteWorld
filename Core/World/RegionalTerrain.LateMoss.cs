@@ -22,7 +22,7 @@ internal sealed partial class RegionalTerrain
             foreach (BatchField? field in _region._batch)
             {
                 if (field == null) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.OrderedChanges)
                     foreach ((int index, TileSnapshot tile) in edits)
                     {
                         if (!tile.HasTile || !moss[tile.TileType]) continue;

@@ -252,7 +252,8 @@ internal sealed partial class RegionalTerrain
             bool picture = type is 240 or 242 or 245 or 246;
             bool hanging = type is 34 or 42 or 91;
             ref TileSnapshot center = ref Cell(x, y);
-            if (!caveHouse && !InHellFort(x, y) || (type == 4 && (center.LiquidAmount > 0 || center.CheckingLiquid))) return;
+            // 地狱堡火把可以挂在堡砖外侧已有背景墙的一格。
+            if ((!caveHouse && type != 4 && !InHellFort(x, y)) || (type == 4 && (center.LiquidAmount > 0 || center.CheckingLiquid))) return;
             if (!direct && TileID.Sets.ResetsHalfBrickPlacementAttempt[type] &&
                 (!center.HasTile || !_settings.StructureRules.IsFrameImportant(center.TileType)) &&
                 (center.HalfBlock || center.FrameX != 0 || center.FrameY != 0))
@@ -291,7 +292,7 @@ internal sealed partial class RegionalTerrain
             {
                 for (int row = top; row < top + height; row++)
                 {
-                    if (!caveHouse && !InHellFort(col, row)) return;
+                    if (!caveHouse && type != 4 && !InHellFort(col, row)) return;
                     TileSnapshot tile = Cell(col, row);
                     valid &= !tile.HasTile && (!picture || tile.WallType != 0) && (type != 93 || tile.LiquidAmount == 0);
                 }
@@ -475,7 +476,7 @@ internal sealed partial class RegionalTerrain
                 };
                 int merged = !other.HasTile || cut ? -1 : material != TileID.Hellstone && Brick(id) && (material != TileID.AshGrass || id != TileID.Ash) ? material : id;
                 if (merged >= 0 && !TileID.Sets.Platforms[merged] && (i == 0 && (other.HalfBlock || other.Slope is 1 or 2 || tile.Slope is 3 or 4) ||
-                    i == 1 && (other.Slope is 3 or 4 || tile.Slope is 1 or 2))) merged = material;
+                                                                      i == 1 && (other.Slope is 3 or 4 || tile.Slope is 1 or 2))) merged = material;
                 if (merged >= 0 && i is 2 or 3 && other.HalfBlock) merged = tile.HalfBlock ? material : other.TileType == material ? merged : -1;
                 if ((i == 1 && other.HalfBlock) || tile.HalfBlock && (i == 0 || i is 2 or 3 && merged != material)) merged = -1;
                 if (merged >= 0 && TileID.Sets.HellSpecial[material] && TileID.Sets.Ash[merged]) merged = -2;

@@ -176,10 +176,14 @@ internal sealed partial class RegionalTerrain
                     (double X, double Y) candidate = end;
                     candidate.X += _random.Next(-50, 51);
                     candidate.Y += _random.Next(-50, 51);
-                    if (InHiveRegion((int)candidate.X, (int)candidate.Y) && (end.X - candidate.X) * (end.X - candidate.X) + (end.Y - candidate.Y) * (end.Y - candidate.Y) > 100.0 && !Cell((int)candidate.X, (int)candidate.Y).HasTile && Cell((int)candidate.X, (int)candidate.Y).WallType == 86)
+                    if (InHiveRegion((int)candidate.X, (int)candidate.Y) && (end.X - candidate.X) * (end.X - candidate.X) + (end.Y - candidate.Y) * (end.Y - candidate.Y) > 100.0)
                     {
-                        CreateStandForLarva(candidate);
-                        break;
+                        TileSnapshot tile = Cell((int)candidate.X, (int)candidate.Y);
+                        if (!tile.HasTile && tile.WallType == 86)
+                        {
+                            CreateStandForLarva(candidate);
+                            break;
+                        }
                     }
                 }
             }
@@ -363,11 +367,12 @@ internal sealed partial class RegionalTerrain
                 {
                     if (j > 0 && j <= _settings.Height - 1)
                     {
-                        if (Cell(i, j).HasTile && Cell(i, j).TileType == 226)
+                        TileSnapshot tile = Cell(i, j);
+                        if (tile.HasTile && tile.TileType == 226)
                         {
                             return true;
                         }
-                        if (Cell(i, j).WallType == 83 || Cell(i, j).WallType == 3 || Cell(i, j).WallType == 87)
+                        if (tile.WallType == 83 || tile.WallType == 3 || tile.WallType == 87)
                         {
                             return true;
                         }
@@ -435,7 +440,8 @@ internal sealed partial class RegionalTerrain
                     {
                         return true;
                     }
-                    if (Cell(i, j).HasTile && Cell(i, j).TileType != 225)
+                    TileSnapshot tile = Cell(i, j);
+                    if (tile.HasTile && tile.TileType != 225)
                     {
                         return true;
                     }

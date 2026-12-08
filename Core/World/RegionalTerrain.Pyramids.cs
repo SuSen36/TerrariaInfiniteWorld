@@ -37,7 +37,8 @@ internal sealed partial class RegionalTerrain
         private bool Pyramid(int i, int j)
         {
             ushort num = 151;
-            if (Cell(i, j).TileType == 151 || Cell(i, j).WallType == 151)
+            TileSnapshot origin = Cell(i, j);
+            if (origin.TileType == 151 || origin.WallType == 151)
             {
                 return false;
             }

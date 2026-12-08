@@ -1,4 +1,3 @@
-using StoneRectangle = System.Drawing.Rectangle;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,14 +5,14 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
-using Newtonsoft.Json.Linq;
-using Terraria.IO;
 using Microsoft.Xna.Framework;
+using Newtonsoft.Json.Linq;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Generation;
 using Terraria.ID;
+using Terraria.IO;
 using Terraria.Localization;
 using Terraria.Map;
 using Terraria.ModLoader;
@@ -25,6 +24,7 @@ using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Config;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using StoneRectangle = System.Drawing.Rectangle;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -459,12 +459,18 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		WorldGenSettings settings = CaptureInitialWorldSettingsForVersion(_terrainVersion);
 		_regionSettings = settings.Regions;
 		_terrainVersion = settings.GeneratorVersion;
-		Main.worldSurface = settings.WorldSurface;
-		Main.rockLayer = settings.RockLayer;
 		_chunkPump?.Dispose();
 		_chunkPump = null;
 		ChunkGenerator generator = new(settings);
 		_generator = generator;
+		if (settings.Regions != null)
+		{
+			RegionalTerrain region = generator.InitialRegion;
+			(Main.worldSurface, Main.rockLayer) = region.WorldLayers;
+			(GenVars.worldSurface, GenVars.worldSurfaceLow, GenVars.worldSurfaceHigh,
+				GenVars.rockLayer, GenVars.rockLayerLow, GenVars.rockLayerHigh, GenVars.waterLine, GenVars.lavaLine) = region.TerrainPassLayers;
+		}
+		else (Main.worldSurface, Main.rockLayer) = (settings.WorldSurface, settings.RockLayer);
 		_initialDecorationPublished = false;
 		EnsureRuntime();
 		VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue = new(_window!, Main.maxTilesX);

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Terraria.ID;
@@ -25,7 +24,7 @@ internal sealed partial class RegionalTerrain
             foreach (BatchField? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.OrderedChanges)
                     foreach ((int index, _) in edits) Mark(owner, index);
                 if (prior._version == ChunkGenerator.RegionalCorruptionVersion)
                     foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in _region._evilSurface)

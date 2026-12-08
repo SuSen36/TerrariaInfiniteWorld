@@ -35,10 +35,14 @@ internal sealed partial class RegionalTerrain
         private bool HasSlushGrowth(int x, int y)
         {
             const int radius = 3;
+            int colStart = Math.Max(0, x - radius);
+            int colEnd = Math.Min(_settings.Width - 1, x + radius);
+            int rowStart = Math.Max(0, y - radius);
+            int rowEnd = Math.Min(_settings.Height - 1, y + radius);
             bool found = false;
-            for (int col = Math.Max(0, x - radius); !found && col <= Math.Min(_settings.Width - 1, x + radius); col++)
+            for (int col = colStart; !found && col <= colEnd; col++)
             {
-                for (int row = Math.Max(0, y - radius); row <= Math.Min(_settings.Height - 1, y + radius); row++)
+                for (int row = rowStart; row <= rowEnd; row++)
                 {
                     ushort type = Cell(col, row).TileType;
                     found = type is TileID.JungleGrass or TileID.MushroomGrass or TileID.MushroomPlants or TileID.MushroomTrees;

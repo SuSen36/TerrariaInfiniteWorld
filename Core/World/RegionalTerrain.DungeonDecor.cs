@@ -23,7 +23,8 @@ internal sealed partial class RegionalTerrain
                 {
                     int num81 = _random.Next(_dMinX, _dMaxX);
                     int num82 = _random.Next((int)_region._worldSurface, _dMaxY);
-                    if (!(Cell(num81, num82).WallType is >= 7 and <= 9 or >= 94 and <= 99) || Cell(num81, num82).HasTile)
+                    TileSnapshot entry = Cell(num81, num82);
+                    if (!(entry.WallType is >= 7 and <= 9 or >= 94 and <= 99) || entry.HasTile)
                     {
                         continue;
                     }
@@ -102,7 +103,8 @@ internal sealed partial class RegionalTerrain
                 int num83 = _random.Next(_dMinX, _dMaxX);
                 int num84 = _random.Next(_dMinY, _dMaxY);
                 bool flag6 = true;
-                if ((Cell(num83, num84).WallType is >= 7 and <= 9 or >= 94 and <= 99) && !Cell(num83, num84).HasTile)
+                TileSnapshot platform = Cell(num83, num84);
+                if ((platform.WallType is >= 7 and <= 9 or >= 94 and <= 99) && !platform.HasTile)
                 {
                     int num85 = 1;
                     if (_random.Next(2) == 0)
@@ -366,11 +368,12 @@ internal sealed partial class RegionalTerrain
                         if (Cell(num, num3 - 1).HasTile && Cell(num, num3 - 1).TileType == tileType)
                         {
                             bool flag = false;
-                            for (int i = num - 15; i < num + 15; i++)
+                            for (int i = Math.Max(num - 15, 1); i <= Math.Min(num + 14, _settings.Width - 1); i++)
                             {
-                                for (int j = num3 - 15; j < num3 + 15; j++)
+                                for (int j = Math.Max(num3 - 15, 1); j <= Math.Min(num3 + 14, _settings.Height - 1); j++)
                                 {
-                                    if (i > 0 && i < _settings.Width && j > 0 && j < _settings.Height && (Cell(i, j).TileType == 42 || Cell(i, j).TileType == 34))
+                                    TileSnapshot tile = Cell(i, j);
+                                    if (tile.TileType == 42 || tile.TileType == 34)
                                     {
                                         flag = true;
                                         break;
@@ -570,7 +573,8 @@ internal sealed partial class RegionalTerrain
                 {
                     for (int k = num2; k <= num2 + 3; k++)
                     {
-                        if (Cell(j, k).HasTile && (Cell(j, k).TileType == 10 || Cell(j, k).TileType == 11 || Cell(j, k).TileType == 91))
+                        TileSnapshot tile = Cell(j, k);
+                        if (tile.HasTile && (tile.TileType == 10 || tile.TileType == 11 || tile.TileType == 91))
                         {
                             flag = false;
                         }
@@ -870,7 +874,6 @@ internal sealed partial class RegionalTerrain
                     tile = Cell(num4, j);
                     if (_settings.StructureRules.IsDungeonWall(tile.WallType))
                     {
-                        tile = Cell(num4, j);
                         if (!tile.HasTile)
                         {
                             break;
@@ -879,12 +882,10 @@ internal sealed partial class RegionalTerrain
                     num4 = _random.Next(_dMinX, _dMaxX);
                     j = _random.Next((int)_region._worldSurface + 10, _dMaxY);
                 }
-                tile = Cell(num4, j);
                 if (!_settings.StructureRules.IsDungeonWall(tile.WallType))
                 {
                     continue;
                 }
-                tile = Cell(num4, j);
                 if (tile.HasTile)
                 {
                     continue;
@@ -922,7 +923,6 @@ internal sealed partial class RegionalTerrain
                 {
                     continue;
                 }
-                tile = Cell(num8, j);
                 if (!_settings.StructureRules.IsDungeonWall(tile.WallType) || !SolidCell(num8, j + 1))
                 {
                     continue;
@@ -1411,13 +1411,15 @@ internal sealed partial class RegionalTerrain
 
         private bool NearDungeonPictureGroup(int x, int y)
         {
-            if (Cell(x, y).WallType != 7 && Cell(x, y).WallType != 8 && Cell(x, y).WallType != 9)
+            TileSnapshot origin = Cell(x, y);
+            if (origin.WallType != 7 && origin.WallType != 8 && origin.WallType != 9)
             {
                 for (int i = x - 8; i <= x + 8; i++)
                 {
                     for (int j = y - 5; j <= y + 5; j++)
                     {
-                        if (Cell(i, j).HasTile && (Cell(i, j).TileType == 240 || Cell(i, j).TileType == 241 || Cell(i, j).TileType == 242))
+                        TileSnapshot tile = Cell(i, j);
+                        if (tile.HasTile && (tile.TileType == 240 || tile.TileType == 241 || tile.TileType == 242))
                         {
                             return true;
                         }
@@ -1430,7 +1432,8 @@ internal sealed partial class RegionalTerrain
                 {
                     for (int l = y - 10; l <= y + 10; l++)
                     {
-                        if (Cell(k, l).HasTile && (Cell(k, l).TileType == 240 || Cell(k, l).TileType == 241 || Cell(k, l).TileType == 242))
+                        TileSnapshot tile = Cell(k, l);
+                        if (tile.HasTile && (tile.TileType == 240 || tile.TileType == 241 || tile.TileType == 242))
                         {
                             return true;
                         }

@@ -7,6 +7,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     private const int MaxDirtWallDepth = 10;
+    private const int DirtWallCachedColumns = 3;
     private readonly Lazy<byte[]> _dirtWallDepths;
 
     private byte[] BuildDirtWallDepths()
@@ -32,8 +33,13 @@ internal sealed partial class RegionalTerrain
             byte[] depths = _dirtWallDepths.Value;
             int first = Math.Max(1, columnStart);
             int end = Math.Min(Settings.Width - 1, columnStart + ctx.Geometry.Width);
+            TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
+            int stride = ctx.Chunk.Width;
+            // 本次调用只改墙，active 可在相邻三列间复用；每次 Apply 都重新读取输入。
+            byte[] activeColumns = new byte[DirtWallCachedColumns * rowEnd];
             for (int column = first; column < end; column++)
             {
+                Array.Clear(activeColumns, ((column + 1) % DirtWallCachedColumns) * rowEnd, rowEnd);
                 int limit = Math.Min(rowEnd, _worldSurface + depths[column] + 1);
                 int x = column - columnStart;
                 int firstWall = limit;
@@ -55,11 +61,11 @@ internal sealed partial class RegionalTerrain
                 for (int row = Math.Max(ctx.ChunkStartY, firstWall); row < limit; row++)
                 {
                     int y = ctx.LocalY(row);
-                    TileSnapshot tile = ctx.Chunk[x, y];
+                    ref TileSnapshot tile = ref tiles[y * stride + x];
                     if (tile.HasTile) wall = tile.TileType == TileID.SnowBlock ? WallID.SnowWallUnsafe : WallID.DirtUnsafe;
                     if (tile.WallType == WallID.JungleUnsafe || tile.WallType == wall) continue;
                     tile.WallType = wall;
-                    ctx.Chunk[x, y] = tile;
+                    ctx.Chunk.Dirty = true;
                 }
             }
 
@@ -69,10 +75,20 @@ internal sealed partial class RegionalTerrain
                 int y = ctx.LocalY(row);
                 for (int sample = column - 1; sample <= column + 1 && active; sample++)
                 {
-                    int x = sample - columnStart;
-                    active = (uint)x < (uint)ctx.Geometry.Width && (uint)y < (uint)ctx.Geometry.Height
-                        ? ctx.Chunk[x, y].HasTile
-                        : neighbors.Read(sample, row).Active;
+                    int index = (sample % DirtWallCachedColumns) * rowEnd + row;
+                    byte state = activeColumns[index];
+                    if (state == 0)
+                    {
+                        int x = sample - columnStart;
+                        active = (uint)x < (uint)ctx.Geometry.Width && (uint)y < (uint)ctx.Geometry.Height
+                            ? tiles[y * stride + x].HasTile
+                            : neighbors.Read(sample, row).Active;
+                        activeColumns[index] = active ? (byte)2 : (byte)1;
+                    }
+                    else
+                    {
+                        active = state == 2;
+                    }
                 }
                 return active;
             }

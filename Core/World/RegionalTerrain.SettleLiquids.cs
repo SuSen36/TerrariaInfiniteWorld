@@ -64,7 +64,7 @@ internal sealed partial class RegionalTerrain
 
             if (center.HasValue) ClearSettleShimmerWater(center.Value);
             foreach ((int x, int y) in IndexedSettleRows((3, _settings.Height - 3), (4, _settings.Width - 5)))
-                if (Cell(x, y).LiquidAmount != 0) SettleWaterAt(x, y);
+                SettleWaterAt(x, y);
             if (center.HasValue) ClearSettleShimmerWater(center.Value);
 
             _settleColumns = new ulong[_settings.Width][];
@@ -155,13 +155,15 @@ internal sealed partial class RegionalTerrain
                 for (int word = cols.Left / 64; word <= cols.Right / 64; word++)
                 {
                     ulong remaining = ulong.MaxValue;
-                    while ((row[word] & remaining) != 0)
+                    ulong pending = row[word];
+                    while (pending != 0)
                     {
-                        int bit = BitOperations.TrailingZeroCount(row[word] & remaining);
+                        int bit = BitOperations.TrailingZeroCount(pending);
                         int x = word * 64 + bit;
                         remaining = (ulong.MaxValue - 1) << bit;
                         // 下一次 MoveNext 重新读本字，可见刚落在同一行右侧的新液格。
                         if (x >= cols.Left && x <= cols.Right) yield return (x, y);
+                        pending = row[word] & remaining;
                     }
                 }
             }

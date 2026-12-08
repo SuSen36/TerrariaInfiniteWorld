@@ -180,7 +180,7 @@ internal sealed partial class RegionalTerrain
             foreach (BatchField? field in _region._batch)
             {
                 if (field == null || field._version >= _version) continue;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] entries) in field.Changes)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] entries) in field.OrderedChanges)
                 {
                     int top = _geometry.GetChunkStartY(owner);
                     if (top >= limit) continue;

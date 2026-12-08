@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -8,6 +10,9 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField : RegionalTileField
     {
+        private ChunkCoord[]? _oreOwners;
+        private Dictionary<ChunkCoord, List<(int X, int Y, ushort Material)>>? _oreWrites;
+
         private void GenerateShinies()
         {
             // Reset 的矿种属于世界。重放其选择前缀时不能推进本 Pass 的区域随机流。
@@ -30,7 +35,17 @@ internal sealed partial class RegionalTerrain
             bool remix = _settings.Remix;
             double area = (double)_settings.Width * bottom;
             ushort material = 0;
-            RegionalTileRunner runner = new(_settings, _random, (x, y, _) => WriteOreOrWeb((x, y), material));
+            Dictionary<ChunkCoord, List<(int X, int Y, ushort Material)>> plan = new();
+            RegionalTileRunner runner = new(_settings, _random, (x, y, _) =>
+            {
+                ChunkCoord owner = _geometry.GetChunkCoord(x, y);
+                if (!plan.TryGetValue(owner, out List<(int X, int Y, ushort Material)>? writes))
+                {
+                    writes = new List<(int X, int Y, ushort Material)>();
+                    plan.Add(owner, writes);
+                }
+                writes.Add((x, y, material));
+            });
 
             // 每一带独立截断团数。酒醉的两条半密度邪恶矿带在世界邪恶矿带之前。
             (double Density, int Top, int Bottom, int StrengthMin, int StrengthMax, int StepsMin, int StepsMax,
@@ -64,6 +79,15 @@ internal sealed partial class RegionalTerrain
                     runner.Run((x, y), (strength, steps, 0, 0));
                 }
             }
+
+            ChunkCoord[] owners = plan.Keys.ToArray();
+            Array.Sort(owners, static (left, right) =>
+            {
+                int byX = left.X.CompareTo(right.X);
+                return byX != 0 ? byX : left.Y.CompareTo(right.Y);
+            });
+            _oreOwners = owners;
+            _oreWrites = plan;
         }
 
         private void WriteOreOrWeb((int X, int Y) position, ushort material)

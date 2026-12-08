@@ -51,35 +51,25 @@ internal sealed partial class RegionalTerrain
                     }
                 }
             }
-            for (int l = 0; l < _settings.Width; l++)
+            for (int x = 0; x < _settings.Width; x++)
             {
-                for (int m = 1; m < _settings.Height; m++)
+                (int columnSlot, int columnOffset) = _columnIndex[x];
+                for (int y = 1; y < _settings.Height;)
                 {
-                    if (Cell(l, m).TileType == 2 && (Cell(l, m).HasTile && !Cell(l, m).Inactive))
+                    (int rowSlot, int rowOffset) = _rowIndex[y];
+                    JungleBlock block = _blocks[columnSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, y));
+                    int length = Math.Min(_geometry.Height - rowOffset, _settings.Height - y);
+                    ReadOnlySpan<TileSnapshot> column = block.Tiles.AsSpan(columnOffset + rowOffset, length);
+                    foreach (ref readonly TileSnapshot ground in column)
                     {
-                        if (!Cell(l, m - 1).HasTile)
+                        ushort plant = 0;
+                        if (ground.HasTile) plant = ground.TileType switch { 2 => 3, 23 => 24, 199 => 201, 633 => 637, _ => 0 };
+                        if (plant != 0 && !ground.Inactive && !Cell(x, y - 1).HasTile)
                         {
-                            PlaceGroundPlant((l, m - 1), 3);
-                            CopyAshTreeColor(ref Cell(l, m - 1, true), Cell(l, m));
+                            PlaceGroundPlant((x, y - 1), plant);
+                            if (plant == 3) CopyAshTreeColor(ref Cell(x, y - 1, true), ground);
                         }
-                    }
-                    else if (Cell(l, m).TileType == 23 && (Cell(l, m).HasTile && !Cell(l, m).Inactive))
-                    {
-                        if (!Cell(l, m - 1).HasTile)
-                        {
-                            PlaceGroundPlant((l, m - 1), 24);
-                        }
-                    }
-                    else if (Cell(l, m).TileType == 199 && (Cell(l, m).HasTile && !Cell(l, m).Inactive))
-                    {
-                        if (!Cell(l, m - 1).HasTile)
-                        {
-                            PlaceGroundPlant((l, m - 1), 201);
-                        }
-                    }
-                    else if (Cell(l, m).TileType == 633 && (Cell(l, m).HasTile && !Cell(l, m).Inactive) && !Cell(l, m - 1).HasTile)
-                    {
-                        PlaceGroundPlant((l, m - 1), 637);
+                        y++;
                     }
                 }
             }
