@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Biomes;
@@ -83,7 +83,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Linear,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.MiniHouse, Density = 0.5 },
@@ -124,7 +123,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Linear,
 			Terrains =
 			{
 				new BiomeTerrainInfo { Name = "HillTerrain", Times = 2, Size = 200, Height = 12 },
@@ -182,7 +180,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Parabola,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.JungleTemple, Density = 1.0 },
@@ -241,7 +238,6 @@ public static class BiomeRegistry
 			VineDensity = 0.0,
 			HasGrassCover = false,
 			OreGroupName = "default",
-			TransitionType = BiomeTransitionType.Linear,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.Pyramid, Density = 0.5 },
@@ -298,7 +294,6 @@ public static class BiomeRegistry
 			HasGrassCover = false,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Linear,
 			Terrains =
 			{
 				new BiomeTerrainInfo { Name = "BasinTerrain", Times = 1, Size = 300, Height = 15 },
@@ -349,7 +344,6 @@ public static class BiomeRegistry
 			HasGrassCover = false,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Linear,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.MonumentOcean, Density = 0.3 },
@@ -397,7 +391,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Parabola,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.AltarDemon, Density = 1.0 },
@@ -460,7 +453,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Parabola,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.AltarCrimson, Density = 1.0 },
@@ -528,7 +520,6 @@ public static class BiomeRegistry
 			HasGrassCover = true,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 1, MaxDepth = 500 },
-			TransitionType = BiomeTransitionType.Linear,
 			Terrains =
 			{
 				new BiomeTerrainInfo { Name = "HillTerrain", Times = 1, Size = 200, Height = 10 },
@@ -576,7 +567,6 @@ public static class BiomeRegistry
 			VineDensity = 0.0,
 			HasGrassCover = false,
 			OreGroupName = "default",
-			TransitionType = BiomeTransitionType.Linear,
 		};
 
 		// 花岗岩只替换岩石层
@@ -608,7 +598,6 @@ public static class BiomeRegistry
 			VineDensity = 0.0,
 			HasGrassCover = false,
 			OreGroupName = "default",
-			TransitionType = BiomeTransitionType.Linear,
 		};
 
 		// 大理石只替换岩石层
@@ -645,7 +634,6 @@ public static class BiomeRegistry
 			HasGrassCover = false,
 			OreGroupName = "default",
 			LiquidInfo = new BiomeLiquidInfo { LiquidType = 2, MaxDepth = 100 }, // 岩浆
-			TransitionType = BiomeTransitionType.Linear,
 			Buildings =
 			{
 				new BiomeBuildingInfo { StructureType = StructureType.Hellforge, Density = 0.5 },

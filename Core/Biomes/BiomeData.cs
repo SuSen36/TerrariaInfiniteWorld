@@ -104,9 +104,6 @@ public class BiomeData
 	public double FlowerDensity { get; set; }
 	public double VineDensity { get; set; }
 
-	// --- 过渡参数 ---
-	public BiomeTransitionType TransitionType { get; set; } = BiomeTransitionType.Linear;
-
 	// --- 草地覆盖（参考 TerraCraft grass: 0/1）---
 	public bool HasGrassCover { get; set; } = true;
 
@@ -123,14 +120,6 @@ public enum BiomeCategory
 	Surface,
 	Underground,
 	Underworld,
-}
-
-/// <summary>过渡类型枚举。参考 TerraCraft TransitionProxies。</summary>
-public enum BiomeTransitionType
-{
-	Linear,
-	Parabola,
-	Discrete,
 }
 
 /// <summary>
