@@ -1,12 +1,10 @@
-using System;
 using TerrariaInfiniteWorld.Core.Biomes;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 群系地形参数混合器。对应 Minecraft BlendedNoise 的 2D 版本。
+/// 群系地形参数混合器。
 ///
-/// MC 的 BlendedNoise 用三层 Perlin 噪声（minLimit/maxLimit/main）混合两个极端地形状态。
 /// 本类的 2D 版本：用 BiomeStream 的段边界混合系数，线性插值相邻群系的地形参数。
 ///
 /// 使用方式：
@@ -14,7 +12,6 @@ namespace TerrariaInfiniteWorld.Core.World;
 ///   double surfaceY = blender.BlendSurface(globalX, baseSurfaceY);
 ///   double rockY = blender.BlendRock(globalX, baseRockY);
 ///
-/// 对应 MC: net.minecraft.world.level.levelgen.synth.BlendedNoise
 /// </summary>
 public sealed class BiomeBlender
 {

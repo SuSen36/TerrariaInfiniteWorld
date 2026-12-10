@@ -34,7 +34,8 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     不用群系近似，避免丛林边缘的腔体被误铺成非丛林墙；
 ///   - 原版把两段 IsTouching 串联（A 含 60、B 不含），串联语义是 A&amp;&amp;B，等价于 B：
 ///     60 只在同时接触 B 时才有意义，所以判定集取 B；
-///   - 微光池的 shimmerSafetyDistance 排除未实现：本工程没有对外暴露微光站点坐标。
+///   - 微光池排除已实现：区域批次从 ShimmerVersion 的 batch 取站点坐标，按 shimmerRadius=150 跳过
+///     落点在池内的 wall 团（见 RegionalTerrain.WallVariety 的 GenerateWallVariety 参数）。
 /// </remarks>
 public sealed class WallVarietyPass : ChunkGenPass
 {

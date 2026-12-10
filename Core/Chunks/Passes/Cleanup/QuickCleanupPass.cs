@@ -6,9 +6,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 /// 原版对全图做一次快速清理：把被埋住的草/植物删掉、把孤立墙清成 0、
 /// 修正少数斜坡与半砖。它是「全图一遍」的收尾操作，依赖整张地图的邻接关系。
 ///
-/// 区块版不做：本项目的各放置 Pass 在落格前已经检查了上方是否为空、
-/// chunk 加载时由运行时 SectionTileFrame 处理斜坡与半砖的合法性。
-/// 若将来需要，应该把这条规则前移到具体 Pass 的放置条件里，而不是新增全局扫描。
+/// 区块版由 RegionalQuickCleanupVersion 的区域批次实现：重算实心标志时排除草顶（避免草被埋），
+/// 并把结果交给装饰候选观察器；斜坡与半砖仍由运行时 SectionTileFrame 处理。
+/// 低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
 public sealed class QuickCleanupPass : ChunkGenPass
 {

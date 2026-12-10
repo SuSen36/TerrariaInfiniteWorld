@@ -7,9 +7,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 /// 修正斜坡与半砖、重新计算世界表面的高度缓存。这些都是「看全局才能判断」的收尾操作，
 /// 而且会反复修改同一格，跨 chunk 时无法保证确定性。
 ///
-/// 区块版不做：悬空支撑由各 Pass 在放置时自己检查底块；
-/// 墙与斜坡的合法性由运行时 SectionTileFrame 在 chunk 加载时统一修正；
-/// 高度缓存由 TerrainPass 与 ChunkData.RefreshHeightmap 维护。
+/// 区块版由 RegionalFinalCleanupVersion 的区域批次实现收尾：填墙洞、清理悬空支撑与斜坡、
+/// 重新计算表面高度缓存（见 RegionalTerrain.FinalCleanup）；纯 chunk 局部操作，不做全图扫描。
+/// 低于该版本的旧存档走 ApplyLegacy 空实现，收尾归运行时 framing。
 /// </summary>
 public sealed class FinalCleanupPass : ChunkGenPass
 {

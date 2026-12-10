@@ -6,7 +6,6 @@ using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Initialize;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
@@ -162,7 +161,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 	}
 
 	/// <summary>
-	/// 使用 WorldGenSettings 构造（对应 MC NoiseGeneratorSettings 模式）。
+	/// 使用 WorldGenSettings 构造，集中注入生成参数。
 	/// </summary>
 	public ChunkGenerator(WorldGenSettings settings)
 	{
@@ -239,7 +238,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 			_maxTilesY, _worldSurfaceBase, _rockLayerBase, _waterLine, _lavaLine,
 			_terrainProfile, _biomeBlender, _originRegistry);
 
-		// 设置默认地表后处理修正器（对应 MC DensityFunction 后处理管线）
+		// 设置默认地表后处理修正器
 		// 默认为空，其他 Mod 可通过 ctx.SurfaceModifier 注入自定义修正
 		ctx.SurfaceModifier = null;
 
@@ -267,7 +266,6 @@ public sealed class ChunkGenerator : IChunkGenerator
 		ChunkGenPipeline pipeline = new();
 
 		// === 阶段1: 初始化 + 地形 ===
-		pipeline.AddPass(new ResetPass());
 		pipeline.AddPass(new TerrainPass());
 		if (ActiveVersion < RegionalFinalCleanupVersion) pipeline.AddPass(new BiomeSurfacePass());
 

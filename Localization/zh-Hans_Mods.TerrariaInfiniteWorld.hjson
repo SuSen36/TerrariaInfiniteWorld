@@ -1,7 +1,4 @@
 UI: {
-	InitialTerrain: 正在生成初始地形
-	InitialGrassWalls: 正在放置初始草墙
-	InitialDecoration: 正在生成初始装饰
 	WorldSizeInfinite: 无限
 	WorldDescriptionSizeInfinite: 适合无尽探索与源源不断的资源获取。
 	WorldEvilBoth: 共存

@@ -1,12 +1,11 @@
-using System;
 using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 生成阶段工具类。对应 Minecraft ChunkStatus 的 parent 链表 + 工具方法。
+/// 生成阶段工具类，维护 parent 依赖链并提供阶段枚举工具方法。
 ///
-/// 阶段依赖链（对应 MC ChunkStatus 的 parent 字段）：
+/// 阶段依赖链：
 ///   Uninitialized (parent=self)
 ///     → Foundation
 ///       → TerrainShape
@@ -20,7 +19,6 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 ///                       → WorldInitialization
 ///                         → Complete
 ///
-/// 对应 MC: net.minecraft.world.level.chunk.status.ChunkStatus
 /// </summary>
 public static class ChunkGenerationStages
 {
@@ -47,7 +45,6 @@ public static class ChunkGenerationStages
 
 	/// <summary>
 	/// 获取从 Uninitialized 到 Complete 的完整阶段列表（正向顺序）。
-	/// 对应 MC ChunkStatus.getStatusList()：从 Complete 反向遍历到根，再翻转。
 	/// </summary>
 	public static IReadOnlyList<ChunkGenerationStage> GetStageList()
 	{
@@ -65,17 +62,16 @@ public static class ChunkGenerationStages
 		return list;
 	}
 
-	/// <summary>判断当前阶段是否已达到或超过目标阶段。对应 MC ChunkStatus.isOrAfter()。</summary>
+	/// <summary>判断当前阶段是否已达到或超过目标阶段。</summary>
 	public static bool IsOrAfter(ChunkGenerationStage current, ChunkGenerationStage target)
 		=> (int)current >= (int)target;
 
-	/// <summary>判断当前阶段是否在目标阶段之前。对应 MC ChunkStatus.isBefore()。</summary>
+	/// <summary>判断当前阶段是否在目标阶段之前。</summary>
 	public static bool IsBefore(ChunkGenerationStage current, ChunkGenerationStage target)
 		=> (int)current < (int)target;
 
 	/// <summary>
 	/// 获取从 fromStage（不含）到 toStage（含）之间需要执行的所有阶段。
-	/// 对应 MC 的"获取两个 ChunkStatus 之间的所有状态"。
 	/// </summary>
 	public static IEnumerable<ChunkGenerationStage> GetStagesBetween(
 		ChunkGenerationStage fromStage, ChunkGenerationStage toStage)

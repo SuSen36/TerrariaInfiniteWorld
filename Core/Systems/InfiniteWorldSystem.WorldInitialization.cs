@@ -1,18 +1,36 @@
+using System;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent.Events;
-using Terraria.Localization;
 using Terraria.ID;
+using Terraria.Localization;
 using Terraria.WorldBuilding;
+using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed partial class InfiniteWorldSystem
 {
-	private static void PlaceInitialTownNpcs(GenerationProgress progress)
+	private void PlaceInitialSpawn()
 	{
-		progress.Set(1.0);
+		if (_generator is not ChunkGenerator generator || generator.InitialRegion.SpawnCandidate is not GlobalTilePosition candidate || _window == null || !_window.ContainsGlobal(candidate.X, candidate.Y))
+			throw new InvalidOperationException("Missing initial spawn in the active window.");
+
+		RegionalTerrain region = generator.InitialRegion;
+		if (region.Settings.Anniversary && !region.Settings.Remix) WorldGen.genRand.Next(2);
+		for (int attempt = 0; attempt < region.SpawnAttempts; attempt++) WorldGen.genRand.Next(-5 - attempt, 6 + attempt);
+		_worldSpawnGlobalX = candidate.X;
+		_worldSpawnTileY = candidate.Y;
+		_hasWorldSpawn = true;
+		Main.spawnTileX = _window.ToLocalX(candidate.X);
+		Main.spawnTileY = candidate.Y;
+	}
+
+	private static void PlaceInitialTownNpcs(GenerationProgress progress, double endProgress)
+	{
+		progress.Set(endProgress);
 		if (Main.tenthAnniversaryWorld)
 		{
 			BirthdayParty.GenuineParty = true;

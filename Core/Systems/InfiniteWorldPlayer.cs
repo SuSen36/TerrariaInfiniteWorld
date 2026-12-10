@@ -33,8 +33,17 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private InfiniteWorldPlayerSyncState _netState;
 	private readonly Dictionary<string, (long GlobalX, int TileY)> _bedSpawnsByWorld = new();
 
+	internal RespawnDestination? PreparedRespawn { get; set; }
+	internal bool AwaitingRespawn { get; set; }
+	internal long? PendingLayoutRevision { get; set; }
+	internal ulong NextRespawnRequest { get; set; }
+
 	public override void Initialize()
 	{
+		PreparedRespawn = null;
+		PendingLayoutRevision = null;
+		AwaitingRespawn = false;
+		NextRespawnRequest = 0;
 		_hasSavedPosition = false;
 		_savedGlobalPixelX = 0d;
 		_savedPixelY = 0f;

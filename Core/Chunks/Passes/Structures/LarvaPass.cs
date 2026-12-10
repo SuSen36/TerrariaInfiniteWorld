@@ -1,5 +1,3 @@
-using System;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
@@ -8,10 +6,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 原版遍历 GenVars.numLarva 个记录点（由 Hives pass 在生成蜂巢时登记）：
 ///   以记录点为中心挖空 3×4 区域，最底下一行放 225（蜂巢块），最后在该点放 231（幼虫）。
 ///
-/// 区块版暂不实现：幼虫位置必须来自 Hives pass 的结构起源记录，
-/// 而当前 Hives pass 仍是 stub（未登记 larva 坐标）。等 Hives 落地后，
-/// 应通过 `ctx.OriginRegistry` 取回本 chunk 相交的蜂巢起源，再按原版规则写 225/231。
-/// 现在保留空 Apply，避免在没有来源数据的情况下乱撒幼虫。
+/// 区块版由 RegionalLarvaVersion 的区域批次实现：Hives 阶段登记的幼虫坐标经
+/// RegionAt(...).ApplyBatch 分发到 GenerateLarva，按原版规则写 225/231。
+/// 低于该版本的旧存档走 ApplyLegacy 空实现，避免在没有来源数据时乱撒幼虫。
 /// </summary>
 public sealed class LarvaPass : StructurePass
 {

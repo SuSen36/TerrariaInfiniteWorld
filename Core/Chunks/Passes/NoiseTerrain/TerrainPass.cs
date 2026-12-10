@@ -32,7 +32,7 @@ public sealed class TerrainPass : ChunkGenPass
 			FillColumn(ctx, x, ctx.SurfaceY[x], ctx.RockLayerY[x]);
 		}
 
-		// 应用 ITerrainModifier 后处理链（对应 MC DensityFunction 组合管线）
+		// 应用 ITerrainModifier 后处理链
 		ApplySurfaceModifier(ctx);
 	}
 

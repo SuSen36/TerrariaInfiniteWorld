@@ -1,28 +1,21 @@
-using System;
 using System.Collections.Generic;
-using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 结构跨区块放置器。对应 Minecraft StructureStart.placeInChunk() 的 2D 版本。
+/// 结构跨区块放置器。
 ///
-/// 核心流程（对应 MC）：
+/// 核心流程：
 ///   1. 结构在起源 Chunk 生成时，创建 StructureOrigin 并记录到 originChunk.StructureOrigins
 ///   2. 相邻 Chunk 生成时，检查是否有 StructureOrigin 的 BoundingBox 与当前 Chunk 相交
 ///   3. 相交的结构通过 StructurePlacer.PlaceIntoChunk() 只放置落在当前 Chunk X 范围内的 tile
 ///   4. 引用计数管理：每个受影响的 Chunk 记录 StructureReference
 ///
-/// 对应 MC:
-///   - StructureStart.placeInChunk() → PlaceIntoChunk()
-///   - StructurePiece.postProcess() → 各结构类型的放置回调
-///   - StructureStart.isCloseToChunk() → IsCloseToChunk()
 /// </summary>
 public static class StructurePlacer
 {
 	/// <summary>
 	/// 结构放置委托。接收目标 Chunk 的 X 范围，只放置落在范围内的 tile。
-	/// 对应 MC StructurePiece.postProcess()。
 	/// </summary>
 	/// <param name="ctx">目标 Chunk 的生成上下文</param>
 	/// <param name="origin">结构起源信息</param>
@@ -33,7 +26,6 @@ public static class StructurePlacer
 
 	/// <summary>
 	/// 将结构放置到目标 Chunk 中。只放置与当前 Chunk X 范围相交的 tile。
-	/// 对应 MC StructureStart.placeInChunk()。
 	/// </summary>
 	/// <param name="ctx">目标 Chunk 的生成上下文</param>
 	/// <param name="origin">结构起源信息</param>
@@ -43,7 +35,7 @@ public static class StructurePlacer
 		long chunkMinX = ctx.ChunkStartX;
 		long chunkMaxX = ctx.ChunkStartX + ctx.Geometry.Width;
 
-		// 只放置与当前 Chunk 相交的部分（对应 MC piece.getBoundingBox().intersects(chunkBox)）
+		// 只放置与当前 Chunk 相交的部分
 		if (!origin.IntersectsX(chunkMinX, ctx.Geometry.Width))
 			return;
 
@@ -52,7 +44,6 @@ public static class StructurePlacer
 
 	/// <summary>
 	/// 检查结构是否靠近目标 Chunk（距离在指定范围内）。
-	/// 对应 MC StructurePiece.isCloseToChunk()。
 	/// </summary>
 	public static bool IsCloseToChunk(StructureOrigin origin, long chunkStartX, int chunkWidth, int distance)
 	{
@@ -63,7 +54,6 @@ public static class StructurePlacer
 
 	/// <summary>
 	/// 从结构起源列表中筛选与当前 Chunk 相交的结构。
-	/// 对应 MC 的"遍历所有 StructureStart，检查 intersects"。
 	/// </summary>
 	public static IEnumerable<StructureOrigin> FindIntersecting(
 		IEnumerable<StructureOrigin> origins, long chunkStartX, int chunkWidth)
@@ -77,7 +67,6 @@ public static class StructurePlacer
 
 	/// <summary>
 	/// 在目标 Chunk 中记录结构引用。
-	/// 对应 MC StructureReference 的创建。
 	/// </summary>
 	public static void RecordReference(ChunkData targetChunk, StructureOrigin origin)
 	{
@@ -87,7 +76,7 @@ public static class StructurePlacer
 }
 
 /// <summary>
-/// 结构包围盒。对应 Minecraft StructurePiece.BoundingBox 的 2D 版本。
+/// 结构包围盒。
 /// </summary>
 public readonly struct StructureBoundingBox
 {

@@ -1,11 +1,10 @@
-using System;
 using static TerrariaInfiniteWorld.Core.Chunks.Passes.Structures.StructureUtils;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
 /// 金字塔结构本身。纯方块放置，不关心位置选择/概率/群系。
-/// 对应 Minecraft DesertPyramidPiece.postProcess() 的 2D 版本。
+/// 金字塔结构的放置实现。
 ///
 /// 对应原版: WorldGen.Pyramid() Line 20178-20419
 /// </summary>

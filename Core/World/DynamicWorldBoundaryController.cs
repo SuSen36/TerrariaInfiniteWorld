@@ -11,6 +11,8 @@ namespace TerrariaInfiniteWorld.Core.World;
 public sealed class DynamicWorldBoundaryController
 {
 	private const float TileSizeInPixels = 16f;
+	// 原版 Player.BordersMovement 使用固定像素边距。
+	private const float VanillaPlayerBorderPixels = 640f;
 	/// <summary>边界预留像素余量，避免玩家精确到达边缘时触发重新居中。</summary>
 	private const float PlayerBoundarySlackPixels = 96f;
 	private readonly InfiniteWorldConfig _config;
@@ -28,9 +30,8 @@ public sealed class DynamicWorldBoundaryController
 			return;
 		}
 
-		float vanillaBoundaryPaddingPixels = Lighting.OffScreenTiles * TileSizeInPixels;
-		float lockedLeftWorld = Math.Max(0f, _config.RecenterThresholdTiles * TileSizeInPixels - vanillaBoundaryPaddingPixels - PlayerBoundarySlackPixels);
-		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _config.RecenterThresholdTiles) * TileSizeInPixels + vanillaBoundaryPaddingPixels + PlayerBoundarySlackPixels);
+		float lockedLeftWorld = Math.Max(0f, _config.RecenterThresholdTiles * TileSizeInPixels - VanillaPlayerBorderPixels - PlayerBoundarySlackPixels);
+		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _config.RecenterThresholdTiles) * TileSizeInPixels + VanillaPlayerBorderPixels + PlayerBoundarySlackPixels);
 		// 玩家碰撞与群系查询仍以当前 Main.tile 为界，加载完相邻块后由窗口平移开放新区域。
 		Main.leftWorld = leftEdgeGenerated ? 0f : lockedLeftWorld;
 		Main.rightWorld = rightEdgeGenerated ? window.Width * TileSizeInPixels : lockedRightWorld;

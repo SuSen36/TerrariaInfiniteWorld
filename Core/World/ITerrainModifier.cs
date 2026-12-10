@@ -3,22 +3,19 @@ using System;
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 2D 地形修正器接口。对应 Minecraft DensityFunction，用于可组合的逐列地形计算。
+/// 地形修正器接口，用于可组合的逐列地形计算。
 ///
-/// 与 MC 的关键差异：
-///   - MC 的 FunctionContext 是 (blockX, blockY, blockZ) 3D 点
-///   - 本接口的 TerrainContext 是 (GlobalX, Y) 2D 列内点
-///   - GlobalX 是 long 类型，支持无限世界坐标
+/// TerrainContext 为 (GlobalX, Y) 列内点
+/// GlobalX 为 long 类型，支持无限世界坐标
 ///
-/// 对应 MC: net.minecraft.world.level.levelgen.DensityFunction
 /// </summary>
 public interface ITerrainModifier
 {
-	/// <summary>单点求值。对应 MC DensityFunction.compute(FunctionContext)。</summary>
+	/// <summary>单点求值。</summary>
 	double Compute(TerrainContext ctx);
 
 	/// <summary>
-	/// 批量填充一列的值。对应 MC DensityFunction.fillArray(double[], ContextProvider)。
+	/// 批量填充一列的值。
 	/// 默认实现回退到逐点 Compute，子类可重写为批量实现以获得性能提升。
 	/// </summary>
 	void FillColumn(Span<double> column, ColumnContextProvider provider)
@@ -29,32 +26,32 @@ public interface ITerrainModifier
 		}
 	}
 
-	/// <summary>值域下界。对应 MC DensityFunction.minValue()。</summary>
+	/// <summary>值域下界。</summary>
 	double MinValue { get; }
 
-	/// <summary>值域上界。对应 MC DensityFunction.maxValue()。</summary>
+	/// <summary>值域上界。</summary>
 	double MaxValue { get; }
 
-	// --- 默认组合方法（链式调用，对应 MC DensityFunction 的 default 方法）---
+	// --- 默认组合方法（链式调用）---
 
-	/// <summary>夹紧到 [min, max]。对应 MC DensityFunction.clamp()。</summary>
+	/// <summary>夹紧到 [min, max]。</summary>
 	ITerrainModifier Clamp(double min, double max) => TerrainModifiers.Clamp(this, min, max);
 
-	/// <summary>取绝对值。对应 MC DensityFunction.abs()。</summary>
+	/// <summary>取绝对值。</summary>
 	ITerrainModifier Abs() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Abs);
 
-	/// <summary>平方。对应 MC DensityFunction.square()。</summary>
+	/// <summary>平方。</summary>
 	ITerrainModifier Square() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Square);
 
-	/// <summary>立方。对应 MC DensityFunction.cube()。</summary>
+	/// <summary>立方。</summary>
 	ITerrainModifier Cube() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Cube);
 
-	/// <summary>半负（正值不变，负值减半）。对应 MC DensityFunction.halfNegative()。</summary>
+	/// <summary>半负（正值不变，负值减半）。</summary>
 	ITerrainModifier HalfNegative() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.HalfNegative);
 }
 
 /// <summary>
-/// 2D 地形求值上下文。对应 MC DensityFunction.FunctionContext。
+/// 地形求值上下文。
 /// </summary>
 public readonly struct TerrainContext
 {
@@ -72,7 +69,7 @@ public readonly struct TerrainContext
 }
 
 /// <summary>
-/// 列批量求值上下文提供器。对应 MC DensityFunction.ContextProvider。
+/// 列批量求值上下文提供器。
 /// </summary>
 public readonly struct ColumnContextProvider
 {

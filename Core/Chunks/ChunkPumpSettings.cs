@@ -35,7 +35,7 @@ public sealed class ChunkPumpSettings
     /// <summary>第 2 个及之后的提交，只有在本帧已耗时低于该值时才允许（毫秒）。</summary>
     public double AdditionalCommitBudgetMs { get; init; } = 1.25;
 
-    /// <summary>后台完成、等待主线程提交的结果队列上限，超出即丢弃。</summary>
+    /// <summary>等待主线程提交的结果上限。泵会为在途任务预留位置，容量用完时暂停启动任务。</summary>
     public int MaxCompletedResults { get; init; } = 16;
 
     /// <summary>等待队列总上限。</summary>

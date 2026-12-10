@@ -7,7 +7,7 @@ using BiomeType = TerrariaInfiniteWorld.Core.Biomes.BiomeType;
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// Chunk 生成阶段。粗粒度检查点，对应 Minecraft ChunkStatus 的职责边界。
+/// Chunk 生成阶段。粗粒度检查点。
 /// 仅用于可恢复的生成进度跟踪，不改变 Pass 执行顺序。
 /// </summary>
 public enum ChunkGenerationStage
@@ -27,7 +27,7 @@ public enum ChunkGenerationStage
 }
 
 /// <summary>
-/// 大型结构类型。对应 Minecraft Structure 分类。
+/// 大型结构类型。
 /// 用于结构起源/引用分离模型。
 /// </summary>
 public enum StructureType
@@ -45,7 +45,7 @@ public enum StructureType
 
 /// <summary>
 /// 结构起源。以某个 Chunk 为起源的结构实例。
-/// 对应 Minecraft StructureStart，存放在起源 Chunk 中。
+/// 结构起源实例，存放在起源 Chunk 中。
 /// 结构的事实（类型、位置、参数、随机种子）由起源 Chunk 唯一决定。
 /// </summary>
 public sealed class StructureOrigin
@@ -86,7 +86,7 @@ public sealed class StructureOrigin
 
 /// <summary>
 /// 结构引用。某个 Chunk 被哪些起源 Chunk 的结构覆盖。
-/// 对应 Minecraft StructureReference，存放在受影响的 Chunk 中。
+/// 结构引用，存放在受影响的 Chunk 中。
 /// </summary>
 public sealed class StructureReference
 {
@@ -103,7 +103,7 @@ public sealed class StructureReference
 }
 
 /// <summary>
-/// 全局结构起源注册表。对应 Minecraft StructureManager。
+/// 全局结构起源注册表。
 /// 所有 Chunk 生成过程中注册的结构起源统一存储于此，
 /// 后续 Chunk 生成时查询此表获取跨区块结构。
 /// </summary>
@@ -135,7 +135,6 @@ public sealed class StructureOriginRegistry
 
     /// <summary>
     /// 查找所有与目标 Chunk 的 X 范围相交的结构起源。
-    /// 对应 MC StructureManager.startsForStructure()。
     /// </summary>
     public IEnumerable<StructureOrigin> FindIntersecting(long chunkStartX, int chunkWidth, int searchRadius)
     {
@@ -210,20 +209,19 @@ public sealed class ChunkData
     /// <summary>
     /// 每列最顶部非空气块的全局 Y 坐标（World Surface 高度图）。
     /// 长度 = Width，值为 -1 表示整列都是空气。
-    /// 由生成管线在阶段边界刷新，对应 Minecraft Heightmap.Type.WORLD_SURFACE。
+    /// 由生成管线在阶段边界刷新。
     /// </summary>
     public int[] HeightTopNonAir { get; private set; }
 
     /// <summary>
     /// 每列最顶部实心块的全局 Y 坐标（Motion Blocking 高度图）。
     /// 长度 = Width，值为 -1 表示整列都没有实心块。
-    /// 由生成管线在阶段边界刷新，对应 Minecraft Heightmap.Type.MOTION_BLOCKING。
+    /// 由生成管线在阶段边界刷新。
     /// </summary>
     public int[] HeightTopSolid { get; private set; }
 
     /// <summary>
     /// 每个 tile 位置的群系类型标记。索引: [x, y]，x∈[0,Width), y∈[0,Height)。
-    /// 对应 Minecraft ChunkAccess 中的 biome 格（BIOMES 阶段物化）。
     /// 由群系填充 Pass 在生成早期写入，后续所有 Pass 统一消费。
     /// </summary>
     public BiomeType[,] BiomeMap { get; }
@@ -275,13 +273,13 @@ public sealed class ChunkData
     // ----- 结构系统 -----
 
     /// <summary>
-    /// 以本 Chunk 为起源的结构列表。对应 Minecraft StructureStart list。
+    /// 以本 Chunk 为起源的结构列表。
     /// 结构的事实（类型、位置、参数）由起源 Chunk 唯一决定。
     /// </summary>
     public List<StructureOrigin> StructureOrigins { get; } = new();
 
     /// <summary>
-    /// 影响本 Chunk 的结构引用列表。对应 Minecraft StructureReference list。
+    /// 影响本 Chunk 的结构引用列表。
     /// 每个引用指向一个起源 Chunk 中的结构实例。
     /// </summary>
     public List<StructureReference> StructureReferences { get; } = new();

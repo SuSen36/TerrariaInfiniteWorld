@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using TerrariaInfiniteWorld.Core.Chunks;
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
@@ -11,7 +7,6 @@ internal sealed partial class RegionalTerrain
         internal (int X,int Y) LateLog = (-1,-1);
         private void GenerateFallenLog(double rockLow)
         {
-
                 int num = _settings.Width / 2100;
                 num = ((!_settings.Remix) ? (num + _random.Next(-1, 2)) : (num + _random.Next(0, 2)));
                 for (int i = 0; i < num; i++)

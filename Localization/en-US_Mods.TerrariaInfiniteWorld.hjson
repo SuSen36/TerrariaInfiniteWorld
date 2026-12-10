@@ -1,7 +1,4 @@
 UI: {
-	InitialTerrain: Generating initial terrain
-	InitialGrassWalls: Placing initial grass walls
-	InitialDecoration: Generating initial decoration
 	WorldSizeInfinite: Infinite
 	WorldDescriptionSizeInfinite: Built for endless exploration and limitless resources.
 	WorldEvilBoth: Coexist

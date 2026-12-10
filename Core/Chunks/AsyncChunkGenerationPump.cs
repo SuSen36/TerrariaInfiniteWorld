@@ -55,14 +55,12 @@ public sealed class AsyncChunkGenerationPump : IDisposable
     private readonly HashSet<ChunkCoord> _prepared = new();
     private readonly List<ChunkData> _completed = new();
 
-    private CancellationTokenSource _cts = new();
     private int _epoch;
     private int _inFlight;
     private long _sequence;
     private long _generatedTotal;
     private long _appliedTotal;
     private long _droppedStale;
-    private long _droppedOverflow;
     private long _discardedByConsumer;
     private double _averageGenerationMs;
     private Exception? _lastError;
@@ -76,9 +74,9 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         _generator = generator ?? throw new ArgumentNullException(nameof(generator));
         _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
         _settings = settings ?? ChunkPumpSettings.Default;
-        if (_settings.MaxConcurrency < 1)
+        if (_settings.MaxConcurrency < 1 || _settings.MaxCompletedResults < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(settings), "MaxConcurrency must be >= 1");
+            throw new ArgumentOutOfRangeException(nameof(settings), "MaxConcurrency and MaxCompletedResults must be >= 1");
         }
 
         _preloader = generator as IChunkGeneratorPreloader;
@@ -153,22 +151,26 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         return added;
     }
 
+    internal IReadOnlyList<ChunkData> CompletedSnapshot
+    {
+        get { lock (_sync) { return _completed.ToArray(); } }
+    }
+
     /// <summary>
-    /// 主线程每帧调用：先按预算提交后台完成的 chunk，再补充在途任务。
+    /// 主线程每帧按预算提交区块并补充后台任务。窗口切换时可排空已完成结果且不启动新任务。
     /// </summary>
-    /// <param name="apply">
-    /// 主线程应用回调（写 Main.tile / 恢复持久化对象）。返回 false 表示该结果已失效、直接丢弃。
-    /// 回调内不要调用本泵的其他方法，以免与生成 gate 互锁。
-    /// </param>
-    /// <returns>本帧实际提交的 chunk 数。</returns>
-    public int Pump(Func<ChunkData, bool>? apply = null)
+    /// <param name="apply">主线程应用回调，返回 false 表示结果已失效。</param>
+    /// <param name="drain">提交所有已完成结果，忽略帧预算。</param>
+    /// <returns>本次实际提交的 chunk 数。</returns>
+    public int Pump(Func<ChunkData, bool>? apply = null, bool drain = false)
     {
         int applied = 0;
         long frameStart = Stopwatch.GetTimestamp();
 
-        while (true)
+        while (drain || applied == 0 ||
+            (applied < _settings.MaxCommitsPerFrame && ElapsedMs(frameStart) < _settings.AdditionalCommitBudgetMs))
         {
-            ChunkData? chunk;
+            ChunkData chunk;
             lock (_sync)
             {
                 if (_completed.Count == 0)
@@ -177,23 +179,17 @@ public sealed class AsyncChunkGenerationPump : IDisposable
                 }
 
                 chunk = _completed[0];
-                _completed.RemoveAt(0);
-            }
-
-            // 第 1 个总是提交，保证每帧仍有推进；之后的同时受数量与时间片限制。
-            if (applied > 0 &&
-                (applied >= _settings.MaxCommitsPerFrame ||
-                 ElapsedMs(frameStart) >= _settings.AdditionalCommitBudgetMs))
-            {
-                lock (_sync)
-                {
-                    _completed.Insert(0, chunk);
-                }
-
-                break;
             }
 
             bool consumed = apply == null || apply(chunk);
+            lock (_sync)
+            {
+                if (_completed.Remove(chunk))
+                {
+                    _queued.Remove(chunk.Coord);
+                }
+            }
+
             if (consumed)
             {
                 applied++;
@@ -204,50 +200,83 @@ public sealed class AsyncChunkGenerationPump : IDisposable
                 Interlocked.Increment(ref _discardedByConsumer);
             }
 
-            if (ElapsedMs(frameStart) >= _settings.FrameBudgetMs)
+            if (!drain && ElapsedMs(frameStart) >= _settings.FrameBudgetMs)
             {
                 break;
             }
         }
 
-        StartWorkers();
+        if (!drain)
+        {
+            StartWorkers();
+        }
         return applied;
     }
 
     /// <summary>
-    /// 立即同步生成（recenter 必须就绪、世界加载等场合）。
-    /// 会等待在途任务让出生成器，因此不要在持有生成 gate 的上下文里嵌套调用。
+    /// 主线程立即取得指定 chunk。复用已完成的结果，或接管仍在排队的请求。
     /// </summary>
     public ChunkData GenerateNow(ChunkCoord coord)
     {
+        ChunkData? chunk = null;
+        int epoch;
         lock (_sync)
         {
-            _queued.Remove(coord);
-            for (int i = _pending.Count - 1; i >= 0; i--)
+            while (_inFlight > 0 && !_disposed)
             {
-                if (_pending[i].Coord == coord)
+                Monitor.Wait(_sync);
+            }
+
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            epoch = _epoch;
+            int completedIndex = _completed.FindIndex(result => result.Coord == coord);
+            if (completedIndex >= 0)
+            {
+                chunk = _completed[completedIndex];
+                _completed.RemoveAt(completedIndex);
+                _queued.Remove(coord);
+            }
+            else
+            {
+                int pendingIndex = _pending.FindIndex(request => request.Coord == coord);
+                if (pendingIndex >= 0)
                 {
-                    _pending.RemoveAt(i);
+                    _pending.RemoveAt(pendingIndex);
                 }
+
+                _queued.Add(coord);
+                _inFlight++;
             }
         }
 
-        _generatorGate.Wait();
-        try
+        if (chunk == null)
         {
-            PrepareIfNeeded(coord);
-            ChunkData chunk = _generator.Generate(coord, _geometry);
-            Interlocked.Increment(ref _generatedTotal);
-            return chunk;
+            _generatorGate.Wait();
+            try
+            {
+                PrepareIfNeeded(coord);
+                chunk = _generator.Generate(coord, _geometry);
+                Interlocked.Increment(ref _generatedTotal);
+            }
+            finally
+            {
+                _generatorGate.Release();
+                lock (_sync)
+                {
+                    if (epoch == _epoch)
+                    {
+                        _queued.Remove(coord);
+                    }
+                    _inFlight--;
+                    Monitor.PulseAll(_sync);
+                }
+            }
         }
-        finally
-        {
-            _generatorGate.Release();
-        }
+        return chunk;
     }
 
     /// <summary>
-    /// 作废所有排队与在途工作（窗口 recenter、世界重建、种子变更时调用）。
+    /// 作废从旧生成状态取得的排队、在途与已完成结果。
     /// 在途任务完成后会因 epoch 不匹配被丢弃。
     /// </summary>
     public void Invalidate()
@@ -302,7 +331,7 @@ public sealed class AsyncChunkGenerationPump : IDisposable
                 _generatedTotal,
                 _appliedTotal,
                 _droppedStale,
-                _droppedOverflow,
+                DroppedOverflow: 0,
                 _discardedByConsumer,
                 _averageGenerationMs);
         }
@@ -312,90 +341,63 @@ public sealed class AsyncChunkGenerationPump : IDisposable
     {
         lock (_sync)
         {
-            if (_disposed)
+            if (!_disposed)
             {
-                return;
+                _disposed = true;
+                Invalidate();
+                Monitor.PulseAll(_sync);
+                while (_inFlight > 0)
+                {
+                    Monitor.Wait(_sync);
+                }
+
+                _generatorGate.Dispose();
             }
-
-            _disposed = true;
-            _pending.Clear();
-            _queued.Clear();
-            _completed.Clear();
         }
-
-        try
-        {
-            _cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-
-        _cts.Dispose();
-        _generatorGate.Dispose();
     }
 
     // ---------- 内部：任务调度 ----------
 
     private void StartWorkers()
     {
-        int free;
         lock (_sync)
         {
-            free = _settings.MaxConcurrency - _inFlight;
-        }
-
-        for (int i = 0; i < free; i++)
-        {
-            PendingRequest request;
-            lock (_sync)
+            // 在启动任务时为每个结果预留容量，主线程来不及提交时暂停启动任务。
+            while (!_disposed && _pending.Count > 0 && _inFlight < _settings.MaxConcurrency &&
+                _completed.Count + _inFlight < _settings.MaxCompletedResults)
             {
-                if (_pending.Count == 0)
-                {
-                    break;
-                }
-
-                request = _pending[0];
+                PendingRequest request = _pending[0];
                 _pending.RemoveAt(0);
                 _inFlight++;
+                StartWorker(request, _epoch);
             }
-
-            StartWorker(request);
         }
     }
 
-    private void StartWorker(PendingRequest request)
+    private void StartWorker(PendingRequest request, int epoch)
     {
-        int epoch = Volatile.Read(ref _epoch);
-        CancellationToken token = _cts.Token;
-
         _ = Task.Run(async () =>
         {
             ChunkData? result = null;
             try
             {
-                await _generatorGate.WaitAsync(token).ConfigureAwait(false);
+                await _generatorGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    if (epoch != Volatile.Read(ref _epoch))
+                    if (epoch == Volatile.Read(ref _epoch))
                     {
-                        return;
+                        PrepareIfNeeded(request.Coord);
+
+                        long started = Stopwatch.GetTimestamp();
+                        result = _generator.Generate(request.Coord, _geometry);
+                        RecordGenerationTime(started);
+                        Interlocked.Increment(ref _generatedTotal);
                     }
-
-                    PrepareIfNeeded(request.Coord);
-
-                    long started = Stopwatch.GetTimestamp();
-                    result = _generator.Generate(request.Coord, _geometry);
-                    RecordGenerationTime(started);
-                    Interlocked.Increment(ref _generatedTotal);
                 }
                 finally
                 {
                     _generatorGate.Release();
                 }
-            }
-            catch (OperationCanceledException)
-            {
             }
             catch (Exception ex)
             {
@@ -408,30 +410,23 @@ public sealed class AsyncChunkGenerationPump : IDisposable
             {
                 lock (_sync)
                 {
-                    _inFlight--;
-                    _queued.Remove(request.Coord);
-
-                    if (result != null)
+                    if (epoch == _epoch && result != null)
                     {
-                        if (epoch == _epoch)
-                        {
-                            if (_completed.Count < _settings.MaxCompletedResults)
-                            {
-                                _completed.Add(result);
-                            }
-                            else
-                            {
-                                _droppedOverflow++;
-                            }
-                        }
-                        else
-                        {
-                            _droppedStale++;
-                        }
+                        _completed.Add(result);
                     }
+                    else if (epoch == _epoch)
+                    {
+                        _queued.Remove(request.Coord);
+                    }
+                    else if (result != null)
+                    {
+                        _droppedStale++;
+                    }
+                    _inFlight--;
+                    Monitor.PulseAll(_sync);
                 }
             }
-        }, token);
+        });
     }
 
     // ---------- 内部：预热与队列维护 ----------

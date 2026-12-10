@@ -138,12 +138,102 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	public static void RemoveUnsafeLiquidUpdates()
+	internal static void RemapWindowObjects(ActiveWindow previous, ActiveWindow next)
+	{
+		int ProjectX(int x)
+		{
+			int projected = -1;
+			if (previous.ContainsLocal(x, 0))
+			{
+				long global = previous.ToGlobalX(x);
+				if (next.ContainsGlobal(global, 0))
+					projected = next.ToLocalX(global);
+			}
+			return projected;
+		}
+
+		for (int i = 0; i < Main.chest.Length; i++)
+		{
+			Chest chest = Main.chest[i];
+			if (chest == null)
+				continue;
+			int x = ProjectX(chest.x);
+			if (x < 0)
+				Main.chest[i] = null;
+			else
+				chest.x = x;
+		}
+
+		for (int i = 0; i < Main.sign.Length; i++)
+		{
+			Sign sign = Main.sign[i];
+			if (sign == null)
+				continue;
+			int x = ProjectX(sign.x);
+			if (x < 0)
+				Main.sign[i] = null;
+			else
+				sign.x = x;
+		}
+
+		lock (TileEntity.EntityCreationLock)
+		{
+			List<int> removed = new();
+			TileEntity.ByPosition.Clear();
+			foreach (TileEntity entity in TileEntity.ByID.Values)
+			{
+				int x = ProjectX(entity.Position.X);
+				if (x < 0)
+					removed.Add(entity.ID);
+				else
+				{
+					entity.Position = new Point16(x, entity.Position.Y);
+					TileEntity.ByPosition.Add(entity.Position, entity);
+				}
+			}
+			foreach (int id in removed)
+				TileEntity.ByID.Remove(id);
+		}
+
+		lock (PressurePlateHelper.EntityCreationLock)
+		{
+			Dictionary<Point, bool[]> plates = PressurePlateHelper.PressurePlatesPressed;
+			List<KeyValuePair<Point, bool[]>> previousPlates = new(plates);
+			plates.Clear();
+			foreach (KeyValuePair<Point, bool[]> plate in previousPlates)
+			{
+				int x = ProjectX(plate.Key.X);
+				if (x >= 0)
+					plates.Add(new Point(x, plate.Key.Y), plate.Value);
+			}
+		}
+
+		// 先移除离开列的队列槽，再随 TileData 搬运保留列的 CheckingLiquid 标志。
+		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
+		{
+			Liquid liquid = Main.liquid[i];
+			if (liquid == null || ProjectX(liquid.x) < 0)
+				RemoveLiquidAt(i);
+		}
+		for (int i = 0; i < Liquid.numLiquid; i++)
+			Main.liquid[i].x = ProjectX(Main.liquid[i].x);
+
+		for (int i = LiquidBuffer.numLiquidBuffer - 1; i >= 0; i--)
+		{
+			LiquidBuffer liquid = Main.liquidBuffer[i];
+			if (liquid == null || ProjectX(liquid.x) < 0)
+				RemoveLiquidBufferAt(i);
+		}
+		for (int i = 0; i < LiquidBuffer.numLiquidBuffer; i++)
+			Main.liquidBuffer[i].x = ProjectX(Main.liquidBuffer[i].x);
+	}
+
+	public static void RemoveUnsafeLiquidUpdates(ActiveWindow? window)
 	{
 		for (int i = Liquid.numLiquid - 1; i >= 0; i--)
 		{
 			Liquid liquid = Main.liquid[i];
-			if (liquid == null || !IsSafeLiquidUpdateLocation(liquid.x, liquid.y))
+			if (liquid == null || !IsSafeLiquidUpdateLocation(liquid.x, liquid.y) || window?.ContainsLocal(liquid.x, liquid.y) == false)
 			{
 				RemoveLiquidAt(i);
 			}
@@ -152,7 +242,7 @@ internal static class VanillaPersistenceAdapter
 		for (int i = LiquidBuffer.numLiquidBuffer - 1; i >= 0; i--)
 		{
 			LiquidBuffer liquidBuffer = Main.liquidBuffer[i];
-			if (liquidBuffer == null || !IsSafeLiquidUpdateLocation(liquidBuffer.x, liquidBuffer.y))
+			if (liquidBuffer == null || !IsSafeLiquidUpdateLocation(liquidBuffer.x, liquidBuffer.y) || window?.ContainsLocal(liquidBuffer.x, liquidBuffer.y) == false)
 			{
 				RemoveLiquidBufferAt(i);
 			}

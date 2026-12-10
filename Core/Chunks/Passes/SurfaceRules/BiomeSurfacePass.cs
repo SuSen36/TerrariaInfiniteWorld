@@ -1,12 +1,11 @@
 ﻿using Terraria;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>
-/// 表层规则 Pass。对应 Minecraft SURFACE 阶段 + SurfaceRules 系统，2D 版本。
+/// 表层规则 Pass，按群系规则确定表层方块。
 ///
 /// 在已稳定的基础地形（NOISE / TerrainShape 阶段产物）上，按 biome + 深度条件替换表层材料。
 ///
@@ -19,7 +18,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 ///   6. 岩层深处（stone_depth &gt;= SubSurfaceDepth）→ RockLayer 替换
 ///   7. 深层渐变带（DeepGradientStart 到 DeepGradientEnd）→ 概率性 DeepLayer 替换
 ///
-/// 其中第 7 步对应 Minecraft verticalGradient + deepslateSeed 思想，2D 版本。
+/// 其中第 7 步为深层垂直渐变。
 /// </summary>
 public sealed class BiomeSurfacePass : ChunkGenPass
 {
@@ -155,7 +154,7 @@ public sealed class BiomeSurfacePass : ChunkGenPass
 	/// 垂直渐变随机判定。
 	/// t = 0 时概率为 0，t = 1 时概率为 1，中间线性增长。
 	/// 确定性哈希，确保同一位置结果一致。
-	/// 对应 Minecraft verticalGradient + random 条件组合，2D 版本。
+	/// 深层渐变与确定性扰动的条件组合。
 	/// </summary>
 	private static bool VerticalGradientRoll(long seed, long globalX, int globalY, double t)
 	{

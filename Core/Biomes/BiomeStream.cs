@@ -111,7 +111,6 @@ public sealed class BiomeStream
 	/// 靠近左边界时向左 biome 偏，靠近右边界时向右 biome 偏，段中间返回当前 biome。
 	/// blendWidth 是过渡带的半宽（单侧宽度）。
 	///
-	/// 对应 Minecraft biome 参数平滑过渡的思想，2D 版本。
 	/// </summary>
 	public ParamsBlend GetTerrainParamsBlend(long globalX, int blendWidth)
 	{
@@ -145,7 +144,6 @@ public sealed class BiomeStream
 
 	/// <summary>
 	/// 带二维边界扰动的群系查询。
-	/// 对应 Minecraft BiomeManager 的四角落最近点扰动思想的二维版本。
 	/// 边界不再是直线，而是基于种子确定性扰动的不规则曲线。
 	///
 	/// 算法：
@@ -217,7 +215,6 @@ public sealed class BiomeStream
 
 	/// <summary>
 	/// 边界附近的四角落最近点扰动查询。
-	/// 对应 Minecraft BiomeManager 的 Quart 最近点思想，二维版本。
 	/// 以边界为中心，左右各 fuzzRadius 范围作为过渡单元。
 	/// 单元的四个角点各有一个随机偏移，查询点距离哪个角点近就属于该侧。
 	/// </summary>

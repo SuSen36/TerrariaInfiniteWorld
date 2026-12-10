@@ -1,5 +1,4 @@
 using System;
-using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -12,7 +11,8 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   最后在水下从 UnderworldLayer 往上扫：沙(53)（2/3 概率）或 549 → GrowCheckSeaweed。
 ///
 /// 无限世界：逐列处理本 chunk；荷叶/香蒲/海草按上述 tile 直接落格，
-/// 竹子的多节生长依赖 `GetWaterDepth` 与相邻节计数，暂不移植（注释标注）。
+/// 竹子的多节生长由 RegionalWaterPlantsVersion 的区域批次 PlaceBamboo/CheckBamboo 实现
+/// （见 RegionalTerrain.WaterPlants），按水深与相邻节计数逐节生长。
 /// 原版的「已有植物就不重复放」通过落格前的空格检查近似。
 /// </summary>
 public sealed class WaterPlantsPass : ChunkGenPass

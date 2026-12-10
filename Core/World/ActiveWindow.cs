@@ -83,6 +83,38 @@ public sealed class ActiveWindow
         return slot * ChunkWidth + ChunkGeometry.FloorMod(globalX, ChunkWidth);
     }
 
+    internal bool ContainsGlobalRange(long left, long right)
+    {
+        bool mapped = left <= right && ContainsGlobal(left, 0) && ContainsGlobal(right, 0);
+        if (mapped)
+        {
+            int localLeft = ToLocalX(left);
+            int localRight = ToLocalX(right);
+            mapped = TryGetLocalSegment(localLeft, out _, out int end) &&
+                localRight >= localLeft && localRight < end;
+        }
+        return mapped;
+    }
+
+    internal bool TryGetLocalSegment(int localX, out int start, out int end)
+    {
+        start = 0;
+        end = Width;
+        bool mapped = ContainsLocal(localX, 0);
+        if (mapped && !IsContiguous)
+        {
+            int first = localX / ChunkWidth;
+            int last = first;
+            while (first > 0 && _columns[first - 1].HasValue)
+                first--;
+            while (last + 1 < _columns.Length && _columns[last + 1].HasValue)
+                last++;
+            start = first * ChunkWidth;
+            end = (last + 1) * ChunkWidth;
+        }
+        return mapped;
+    }
+
     public bool ContainsLocal(int localX, int localY)
     {
         return (uint)localX < Width && (uint)localY < Height && _columns[localX / ChunkWidth].HasValue;

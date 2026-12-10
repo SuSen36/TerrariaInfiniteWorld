@@ -10,7 +10,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 再在它下面一行写 3 格 226 LihzahrdBrick 当基座。
 ///
 /// 为什么锚点取"已存在的 237 占位"而不是结构起源：
-///   本项目 JungleTemplePass 在神庙内部已经写下了一个单格 237 占位（它自己的注释里也写明多格 frame 未写），
+///   旧存档路径中 JungleTemplePass.ApplyLegacy 在神庙内部只写一个单格 237 占位，
 ///   这一格就是 lAltarX/Y 的等价物，而且它落在哪个 chunk 就由哪个 chunk 扩成 3×2——
 ///   既不依赖 OriginRegistry 是否已登记（邻 chunk 先生成时注册表可能还是空的），也不需要全局单例。
 ///

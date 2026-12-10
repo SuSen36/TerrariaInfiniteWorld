@@ -7,24 +7,24 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// <summary>
 /// 丛林神庙放置器。对应原版 "Jungle Temple"（WorldGen.cs L11932-12022 → makeTemple L26739）。
 ///
-/// 为什么不再是"世界唯一"：
+/// 两条路径按 _regionalVersion 分流：
+///   - 新世界（GeneratorVersion=115）在管线里注册两次：版本 56 走 RegionalTerrain.GenerateJungleTemple
+///     建外壳、房间与地表入口竖井，版本 76 走 FurnishTemple 放宝箱、压力板/飞镖机关、雕像与家具。
+///     丛林蜥蜴砖门、3×2 祭坛 frame 与被洞穴打穿后的破口修补（CleanTempleBrick）都在区域实现里。
+///     神庙实体（丛林蜥蜴、飞蛇、石巨人）按原版语义在运行时刷怪，生成期只经 TempleState → GenVars
+///     传递结构范围，不放置 NPC。
+///   - 旧存档走 ApplyLegacy 的简化实现：固定三层房间 + 一条错位竖直走廊，只在顶层房间侧壁留门洞，
+///     祭坛单格占位；不建竖井、砖门、宝箱机关与多格 frame。
+///
+/// legacy 为什么不再是"世界唯一"：
 ///   原版这个 Pass 全世界只跑一次：按 dungeonSide 取反侧、在岩层与 Main.maxTilesY-500 之间
 ///   随机挑一点（L11941-L11948），要求候选列是丛林草（L11991）才 makeTemple，且带 2M 次重试
 ///   与失败兜底（L12011-12019）。无限世界既没有"世界宽度"可以按比例定位，也没有"只剩一座"的
-///   语义，所以把唯一坐标换成**等间距候选锚点**：每 AnchorSpacingTiles（8400 格）有一个候选
+///   语义，所以 legacy 把唯一坐标换成**等间距候选锚点**：每 AnchorSpacingTiles（8400 格）有一个候选
 ///   chunk，锚点列落在丛林群系才生成——候选不等于必然生成。
 ///   8400 格约等于原版大世界宽度的一半，保证地平线之外才可能撞见下一座，密度观感接近原版。
 ///
-/// 与原版的差异（规模刻意简化，行为可预期优先）：
-///   - makeTemple 的随机房间游走（10..16 间、每间 25..50 × 20..35、逐间重叠回溯 + 挖通道）
-///     改成固定的三层房间 + 一条错位竖直走廊；
-///   - 地表竖直入口竖井（原版从地表一路凿到神庙顶）未实现，只在顶层房间侧壁留一个门洞；
-///   - 丛林蜥蜴砖门（ClosedDoor / OpenDoor 及其 frameX/Y 编号）未实现；
-///   - 神庙宝箱与战利品表、丛林蜥蜴压力板 / 飞镖机关 / 尖刺陷阱未实现；
-///   - 祭坛只写单格占位（LihzahrdAltar 的多格 frame 编号未写）；
-///   - 神庙内实体（丛林蜥蜴、飞蛇、石巨人）与"神庙墙被洞穴打穿后的破口修补"未实现。
-///
-/// 跨 chunk 规则：起源只由锚点 chunk 创建并登记；邻 chunk 一律重放（注册表命中、或按锚点坐标
+/// legacy 跨 chunk 规则：起源只由锚点 chunk 创建并登记；邻 chunk 一律重放（注册表命中、或按锚点坐标
 ///   重新推导），所有写入都裁剪到 [chunkMinX, chunkMaxX)，不做跨 chunk 直写。
 /// </summary>
 public sealed class JungleTemplePass : StructurePass

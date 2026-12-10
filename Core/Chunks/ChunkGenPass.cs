@@ -1,11 +1,9 @@
 using TerrariaInfiniteWorld.Core.Biomes;
-using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
 /// Pass 主要职责分类。仅用于审计生成职责、规划恢复批次，不用于排序或合并 Pass。
-/// 参考 Minecraft 1.20.1 架构文档第 11 节。
 /// </summary>
 public enum PassCategory
 {
@@ -136,7 +134,7 @@ public abstract class BiomePass : ChunkGenPass
 /// 例如：PyramidPass, DungeonPass, JungleTemplePass, HivesPass 等。
 ///
 /// 结构 Pass 的职责：
-///   - 确定结构位置（基于确定性哈希，参考 TerraCraft GetRandomAreas）
+///   - 确定结构位置（基于确定性哈希）
 ///   - 检查放置条件（空间/群系/深度）
 ///   - 放置结构图格（直接写入 ChunkData）
 ///   - 标记已占用区域（防止后续 Pass 覆盖）
@@ -146,7 +144,7 @@ public abstract class BiomePass : ChunkGenPass
 ///   "Floating Islands", "Living Trees", "Spider Caves",
 ///   "Gem Caves", "Statues", "Traps" 等
 ///
-/// 参考 TerraCraft ChunkGenerator:generateBuildings：
+/// 结构生成流程：
 ///   - pendingBuildingList 按大小降序排列
 ///   - 大建筑优先放置
 ///   - CreateBuilding 放置后 ApplyBuildings 批量写入
@@ -156,12 +154,11 @@ public abstract class StructurePass : ChunkGenPass
 	/// <summary>此 Pass 处理的结构类型。</summary>
 	public StructureType StructureType { get; }
 
-	/// <summary>结构的优先级（越大越先放置，参考 TerraCraft sizeAsSortKey）。</summary>
+	/// <summary>结构的优先级（越大越先放置）。</summary>
 	public int Priority { get; }
 
 	/// <summary>
 	/// 以当前 Chunk 为起源，放置结构并记录 StructureOrigin。
-	/// 对应 MC StructureStart 的创建 + placeInChunk。
 	///
 	/// 使用方式：在 StructurePass.Apply() 中，确定结构位置后调用此方法。
 	///   PlaceAsOrigin(ctx, originX, originY, width, height, seedHash, (ctx, origin, minX, maxX) => {
@@ -175,7 +172,7 @@ public abstract class StructurePass : ChunkGenPass
 	{
 		var origin = new StructureOrigin(StructureType, originX, originY, width, height, seedHash);
 		ctx.Chunk.StructureOrigins.Add(origin);
-		// 注册到全局注册表，使相邻 Chunk 也能发现此结构（对应 MC StructureManager）
+		// 注册到全局注册表，使相邻 Chunk 也能发现此结构
 		ctx.OriginRegistry.Register(origin);
 		StructurePlacer.PlaceIntoChunk(ctx, origin, placer);
 	}
@@ -199,7 +196,6 @@ public abstract class StructurePass : ChunkGenPass
 
 	/// <summary>
 	/// 从起源 Chunk 的结构放置到当前 Chunk。
-	/// 对应 MC 的"遍历相邻 Chunk 的 StructureStart，相交则放置"。
 	///
 	/// 使用方式：在 StructurePass.Apply() 中，遍历 ctx.Chunk.StructureReferences，
 	///   找到对应的 StructureOrigin，调用此方法放置。

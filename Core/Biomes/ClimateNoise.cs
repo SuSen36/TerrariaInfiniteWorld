@@ -5,7 +5,6 @@ namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
 /// 1D 气候噪声生成器。
-/// 对应 Minecraft 的 Climate / MultiNoise 系统的 2D 版本（水平方向）。
 ///
 /// 提供三个独立的 1D value noise：
 ///   - Temperature：温度（0=冷，1=热）

@@ -35,13 +35,18 @@ public sealed class TwldChunkStore : IChunkStore
 
     public void Save(ChunkData chunk)
     {
-        ChunkData stored = chunk.CloneClean();
-        stored.Dirty = false;
+        SaveOwnedChunk(chunk.CloneClean());
+        chunk.Dirty = false;
+    }
+
+    // 提交后，调用方移交区块所有权。后续写入必须从 Load 取得独立副本。
+    internal void SaveOwnedChunk(ChunkData chunk)
+    {
+        chunk.Dirty = false;
         lock (_sync)
         {
-            _chunks[stored.Coord] = stored;
+            _chunks[chunk.Coord] = chunk;
         }
-        chunk.Dirty = false;
     }
 
     public void Remove(IReadOnlySet<ChunkCoord> coords)
@@ -99,14 +104,23 @@ public sealed class TwldChunkStore : IChunkStore
         SaveWorldData(tag, excludedCoords: null);
     }
 
-    public void SaveWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords)
+    public void SaveWorldData(TagCompound tag, IReadOnlySet<ChunkCoord>? excludedCoords,
+        IReadOnlyList<ChunkData>? completedChunks = null)
     {
-        // Save 始终替换整个区块快照；导出只在取引用时持锁，序列化期间仍可接收新区块。
+        // 在存储快照中合并尚未提交的预取结果，以存储中的快照为准。
         ChunkData[] snapshot;
         lock (_sync)
         {
-            snapshot = new ChunkData[_chunks.Count];
-            _chunks.Values.CopyTo(snapshot, 0);
+            List<ChunkData> chunksToSave = new(_chunks.Values);
+            if (completedChunks != null)
+            {
+                foreach (ChunkData chunk in completedChunks)
+                {
+                    if (chunk.Generated && !_chunks.ContainsKey(chunk.Coord))
+                        chunksToSave.Add(chunk);
+                }
+            }
+            snapshot = chunksToSave.ToArray();
         }
 
         List<TagCompound> chunks = new(snapshot.Length);

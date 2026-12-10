@@ -3,6 +3,7 @@ using Terraria;
 using Terraria.DataStructures;
 using Terraria.ID;
 using Terraria.ModLoader;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -18,7 +19,7 @@ public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 
 	private bool _hasSpawnPosition;
 	private long _spawnGlobalTileX;
-	private bool _wasActiveBeforeAI;
+	private bool _wasActiveBeforeAi;
 
 	public override bool InstancePerEntity => true;
 
@@ -30,13 +31,15 @@ public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 	public override bool PreAI(NPC npc)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (system == null || !system.TryGetWindowOrigin(out long originX))
+		if (system == null || !system.TryGetCurrentLayout(out ActiveWindow window))
 		{
 			return true;
 		}
 
 		int localTileX = (int)(npc.Center.X / 16f);
-		long globalTileX = originX + localTileX;
+		if (!window.ContainsLocal(localTileX, 0))
+			return true;
+		long globalTileX = window.ToGlobalX(localTileX);
 
 		if (!_hasSpawnPosition)
 		{
@@ -44,9 +47,9 @@ public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 			_hasSpawnPosition = true;
 		}
 
-		_wasActiveBeforeAI = npc.active;
+		_wasActiveBeforeAi = npc.active;
 
-		long distanceTiles = Math.Abs(globalTileX - _spawnGlobalTileX);
+		decimal distanceTiles = Math.Abs((decimal)globalTileX - _spawnGlobalTileX);
 		if (distanceTiles >= MaxMovementTiles)
 		{
 			KillWallOfFlesh(npc);
@@ -63,7 +66,7 @@ public sealed class InfiniteWorldWallOfFlesh : GlobalNPC
 			return;
 		}
 
-		if (_wasActiveBeforeAI && !npc.active)
+		if (_wasActiveBeforeAi && !npc.active)
 		{
 			npc.active = true;
 		}

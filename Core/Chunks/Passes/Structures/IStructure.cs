@@ -2,7 +2,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
 /// 结构构建接口。负责纯方块放置，不关心概率、群系、间距等放置逻辑。
-/// 对应 Minecraft StructurePiece.postProcess() 的 2D 版本。
+/// 结构放置回调，由结构类型实现具体放置逻辑。
 /// </summary>
 public interface IStructure
 {

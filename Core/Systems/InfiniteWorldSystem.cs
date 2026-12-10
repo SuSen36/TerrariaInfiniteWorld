@@ -37,7 +37,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 {
 	private const int DataVersion = 3;
 	private const string SaveMagic = "TIW";
-	private const int SaveFormatVersion = 3;
+	private const int RespawnWindowPaddingTiles = 10;
 	private const string TerrainVersionKey = "terrainGeneratorVersion";
 	private static readonly RegionalStructureAdapter StructureAdapter = new();
 	private TerrainRegionSettings? _regionSettings;
@@ -65,10 +65,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private readonly HashSet<ChunkCoord> _generatedChunks = new();
 	private readonly HashSet<long> _requestedColumns = new();
 	private int _preloadCountdown;
-	private bool _boundaryCoverageCached;
-	private long _boundaryCoverageOriginX;
-	private int _boundaryCoverageWidth;
-	private int _boundaryCoverageHeight;
+	private ActiveWindow? _boundaryCoverageLayout;
 	private bool _initialized;
 	private bool _initialDecorationPublished;
 	private bool _leftEdgeGenerated;
@@ -366,33 +363,40 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			GenPass reset = tasks.Single(pass => pass.Name == "Reset");
 			GenPass spawn = tasks.Single(pass => pass.Name == "Spawn Point");
 			int version = _terrainVersion;
-			List<GenPass> initial = new() { reset, new PassLegacy("InfiniteWorld Initial Terrain", (progress, _) => FillInitialWindowTerrain(progress), 0.8) };
-			if (version >= ChunkGenerator.RegionalSpawnPointVersion)
-			{
-				bool generateGrassWall = version >= ChunkGenerator.RegionalGrassWallVersion;
-				double spawnWeight = spawn.Weight;
-				if (generateGrassWall) spawnWeight += tasks.Single(pass => pass.Name == "Grass Wall").Weight;
-				initial.Add(new PassLegacy(spawn.Name, (progress, _) =>
-				{
-					if (_generator is not ChunkGenerator generator || generator.InitialRegion.SpawnCandidate is not GlobalTilePosition candidate || _window == null || !_window.ContainsGlobal(candidate.X, candidate.Y))
-						throw new InvalidOperationException("Missing initial spawn in the active window.");
-					if (generator.InitialRegion.Settings.Anniversary && !generator.InitialRegion.Settings.Remix) WorldGen.genRand.Next(2);
-					for (int attempt = 0; attempt < generator.InitialRegion.SpawnAttempts; attempt++) WorldGen.genRand.Next(-5 - attempt, 6 + attempt);
-					_worldSpawnGlobalX = candidate.X;
-					_worldSpawnTileY = candidate.Y;
-					_hasWorldSpawn = true;
-					Main.spawnTileX = _window.ToLocalX(candidate.X);
-					Main.spawnTileY = candidate.Y;
-					if (generateGrassWall) AdvanceInitialWindow(ChunkGenerationStage.ResourceAndObject, progress);
-					else progress.Set(1.0);
-				}, spawnWeight));
-				if (version >= ChunkGenerator.RegionalGuideVersion)
-					initial.Add(new PassLegacy("Guide", (progress, _) => PlaceInitialTownNpcs(progress), tasks.Single(pass => pass.Name == "Guide").Weight));
-				initial.Add(new PassLegacy("InfiniteWorld Initial Decoration", (progress, _) => AdvanceInitialWindow(ChunkGenerationStage.Complete, progress), 0.2));
-			}
-			else initial.Add(spawn);
+			bool initializeSpawn = version >= ChunkGenerator.RegionalSpawnPointVersion;
+			bool initializeGuide = version >= ChunkGenerator.RegionalGuideVersion;
+			GenPass? guide = initializeGuide ? tasks.Single(pass => pass.Name == "Guide") : null;
+			const double terrainWeight = 0.8;
+			const double decorationWeight = 0.2;
+			VanillaPersistenceAdapter.InitialWaveQueueOrder? waveQueue = null;
 			tasks.Clear();
-			tasks.AddRange(initial);
+			tasks.Add(reset);
+			tasks.Add(new PassLegacy("InfiniteWorld Initial Generation", (progress, _) =>
+				waveQueue = FillInitialWindowTerrain(progress, 1.0), terrainWeight));
+			if (initializeSpawn)
+			{
+				double spawnWeight = spawn.Weight + (initializeGuide ? 0 : decorationWeight);
+				tasks.Add(new PassLegacy(spawn.Name, (progress, _) =>
+				{
+					PlaceInitialSpawn();
+					if (version >= ChunkGenerator.RegionalGrassWallVersion)
+						PublishInitialGrassWalls(waveQueue!);
+					waveQueue = null;
+					progress.Set(spawn.Weight / spawnWeight);
+					if (!initializeGuide) AdvanceInitialWindow(ChunkGenerationStage.Complete, progress, 1.0);
+				}, spawnWeight));
+			}
+			else tasks.Add(spawn);
+
+			if (guide != null)
+			{
+				double guideWeight = guide.Weight + decorationWeight;
+				tasks.Add(new PassLegacy(guide.Name, (progress, _) =>
+				{
+					PlaceInitialTownNpcs(progress, guide.Weight / guideWeight);
+					AdvanceInitialWindow(ChunkGenerationStage.Complete, progress, 1.0);
+				}, guideWeight));
+			}
 			totalWeight = tasks.Sum(pass => pass.Weight);
 		}
 	}
@@ -462,11 +466,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		};
 	}
 
-	private void FillInitialWindowTerrain(GenerationProgress progress)
+	private VanillaPersistenceAdapter.InitialWaveQueueOrder FillInitialWindowTerrain(GenerationProgress progress, double endProgress)
 	{
 		long stageStart = Stopwatch.GetTimestamp();
-		const string label = "Mods.TerrariaInfiniteWorld.UI.InitialTerrain";
-		progress.Message = Language.GetTextValue(label);
 		WorldGenSettings settings = CaptureInitialWorldSettingsForVersion(_terrainVersion);
 		_regionSettings = settings.Regions;
 		_terrainVersion = settings.GeneratorVersion;
@@ -488,24 +490,28 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		EnsureRuntime();
 		VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue = new(_window!, Main.maxTilesX);
 		List<ChunkCoord> coords = new(EnumerateActiveChunks());
-		string terrainLabel = progress.Message;
-		generator.InitialPassStarting = name => progress.Message = $"{terrainLabel} · {name}";
+		generator.InitialPassStarting = name => progress.Message = name;
 		List<StructureOrigin> initialIslands = new();
 		Stopwatch clock = Stopwatch.StartNew();
 		long setupMs = (long)Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 		long firstChunkMs = 0, secondChunkMs = 0, previousChunkEnd = 0, maxRemainingMs = 0;
 		ChunkCoord slowestOwner = default;
+		ChunkGenerationStage target = settings.GeneratorVersion >= ChunkGenerator.RegionalSpawnPointVersion ? ChunkGenerationStage.StructureAndMacro : ChunkGenerationStage.Complete;
 		for (int i = 0; i < coords.Count; i++)
 		{
-			ChunkGenerationStage target = settings.GeneratorVersion >= ChunkGenerator.RegionalSpawnPointVersion ? ChunkGenerationStage.StructureAndMacro : ChunkGenerationStage.Complete;
-			ChunkData chunk = generator.GenerateUpToStage(coords[i], _geometry, target);
-			if (i == 0) generator.InitialPassStarting = null;
-			progress.Message = $"{terrainLabel} · {i + 1}/{coords.Count}";
+			ChunkData chunk;
+			if (i == 0)
+			{
+				try { chunk = generator.GenerateUpToStage(coords[i], _geometry, target); }
+				finally { generator.InitialPassStarting = null; }
+			}
+			else chunk = generator.GenerateUpToStage(coords[i], _geometry, target);
+			progress.Message = $"{i + 1}/{coords.Count}";
 			ApplyChunk(chunk);
 			waveQueue.Include(chunk);
 			if (settings.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion)
 				initialIslands.AddRange(chunk.StructureOrigins.Where(origin => origin.Type == StructureType.FloatingIsland));
-			SaveChunk(chunk);
+			SaveChunk(chunk, transferOwnership: true);
 			long chunkEnd = clock.ElapsedMilliseconds;
 			if (i == 0) firstChunkMs = chunkEnd;
 			else if (i == 1 || chunkEnd - previousChunkEnd > maxRemainingMs)
@@ -515,7 +521,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				if (i == 1) secondChunkMs = maxRemainingMs;
 			}
 			previousChunkEnd = chunkEnd;
-			progress.Set((double)(i + 1) / coords.Count);
+			progress.Set(endProgress * (i + 1) / coords.Count);
 		}
 		long chunksMs = clock.ElapsedMilliseconds;
 		waveQueue.Apply();
@@ -660,6 +666,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		for (int version = ChunkGenerator.RegionalJungleChestsVersion; version <= Math.Min(settings.GeneratorVersion, ChunkGenerator.RegionalJunglePlantsVersion); version++)
 			foreach ((ushort type, bool solid) in generator.InitialRegion.SolidityChanges(version)) Main.tileSolid[type] = solid;
 		Mod.Logger.Info($"Initial terrain v{generator.ActiveVersion}, {coords.Count} chunks: first={firstChunkMs}ms, remaining={chunksMs - firstChunkMs}ms, publish={clock.ElapsedMilliseconds - chunksMs}ms, setup={setupMs}ms, firstReady={setupMs + firstChunkMs}ms, second={secondChunkMs}ms, maxRemaining={maxRemainingMs}ms, owner={slowestOwner}");
+		return waveQueue;
 	}
 
 	internal static void PublishInitialCrackedBricks(RegionalTerrain region, ActiveWindow window)
@@ -759,7 +766,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		bool hasInfiniteWorldMarker = HasInfiniteWorldSaveDataVersion(tag) || HasInfiniteWorldHeaderTag(tag);
+		bool hasInfiniteWorldMarker = WindowLayoutSaveData.HasLayoutData(tag) || HasInfiniteWorldHeaderTag(tag);
 		bool hasLegacyData = HasLegacyInfiniteWorldData(tag);
 		if (!hasInfiniteWorldMarker && !hasLegacyData)
 		{
@@ -774,10 +781,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		if (hasInfiniteWorldMarker && tag.GetInt("saveFormatVersion") != SaveFormatVersion)
-		{
-			throw new InvalidDataException($"Unsupported TerrariaInfiniteWorld save format version {tag.GetInt("saveFormatVersion")}.");
-		}
+		ActiveWindow savedLayout = WindowLayoutSaveData.Read(tag, (Main.maxTilesX, Main.maxTilesY));
 
 		int savedTerrainVersion = tag.ContainsKey(TerrainVersionKey) ? tag.GetInt(TerrainVersionKey) : ChunkGenerator.LegacyVersion;
 		if (savedTerrainVersion < ChunkGenerator.LegacyVersion || savedTerrainVersion > ChunkGenerator.GeneratorVersion)
@@ -795,8 +799,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		_initialized = tag.GetBool("initialized");
-		long originX = tag.ContainsKey("originX") ? AlignWindowOriginToChunk(tag.GetLong("originX")) : 0L;
-		_window = CreateActiveWindow(originX, Main.maxTilesX, Main.maxTilesY);
+		_window = savedLayout;
 		_lastSyncedLayout = _window;
 		_store = loadedStore;
 		// 版本8已落盘的完整区块继续读取快照，缺失区块使用统一算法。
@@ -850,7 +853,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			TryCaptureWorldSpawnTruthFromMain();
 		}
 
-		tag["saveFormatVersion"] = SaveFormatVersion;
 		tag[TerrainVersionKey] = _terrainVersion;
 		if (_regionSettings != null)
 		{
@@ -862,7 +864,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
-		tag["originX"] = AlignWindowOriginToChunk(_window?.OriginX ?? 0L);
+		WindowLayoutSaveData.Write(tag, _window!);
 		if (_hasWorldSpawn)
 		{
 			tag[WorldSpawnGlobalXKey] = _worldSpawnGlobalX;
@@ -874,7 +876,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			// 活动窗口已由原版 .wld/.twld 存档持久化。
 			// 保持运行时 chunk 状态不变，仅在导出时筛选活动 chunk。
 			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
-			twldStore.SaveWorldData(tag, activeChunks);
+			twldStore.SaveWorldData(tag, activeChunks, _chunkPump?.CompletedSnapshot);
 		}
 	}
 
@@ -895,15 +897,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			&& tag.GetString("saveKind") == "InfiniteWorld";
 	}
 
-	private static bool HasInfiniteWorldSaveDataVersion(TagCompound tag)
-	{
-		return tag.ContainsKey("saveFormatVersion");
-	}
-
 	private static bool HasLegacyInfiniteWorldData(TagCompound tag)
 	{
 		return tag.ContainsKey("initialized")
-			|| tag.ContainsKey("originX")
 			|| tag.ContainsKey("chunks");
 	}
 
@@ -962,7 +958,17 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			FlushActiveWindow();
 		}
 
+		_chunkPump?.Dispose();
+		_chunkPump = null;
 		_boundaries.RestoreFinite();
+	}
+
+	public override bool HijackGetData(ref byte messageType, ref BinaryReader reader, int playerNumber)
+	{
+		// 原版移动包只有局部坐标。客户端确认重投影之前，在途的旧坐标不能覆盖服务端锚点。
+		return Main.netMode == NetmodeID.Server && messageType == MessageID.PlayerControls &&
+			(uint)playerNumber < Main.maxPlayers && IsInfiniteWorld &&
+			Main.player[playerNumber].GetModPlayer<InfiniteWorldPlayer>().PendingLayoutRevision.HasValue;
 	}
 
 	public override void PreUpdatePlayers()
@@ -973,6 +979,13 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		UpdateDynamicWorldBounds();
+		KeepPlayersInsideMappedSegments();
+	}
+
+	public override void PostUpdatePlayers()
+	{
+		if (IsInfiniteWorld)
+			KeepPlayersInsideMappedSegments();
 	}
 
 	public override void ModifyScreenPosition()
@@ -994,7 +1007,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		_boundaries.RestoreFinite();
 		CompletePendingLoadedWorldChunking();
-		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates();
+		VanillaPersistenceAdapter.RemoveUnsafeLiquidUpdates(_window);
 	}
 
 	public override void PostUpdateWorld()
@@ -1097,7 +1110,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private bool ApplyPumpedChunk(ChunkData chunk)
 	{
 		// 请求排队后可能已捕获到更新的快照，迟到的生成结果不能覆盖它。
-		if (_window == null || _store == null || _store.Exists(chunk.Coord))
+		if (!chunk.Generated || _window == null || _store == null || _store.Exists(chunk.Coord))
 		{
 			return false;
 		}
@@ -1218,7 +1231,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		long globalTileX = (long)Math.Floor(globalPixelX / 16d);
-		if (!MoveWindowToContain(globalTileX, player))
+		long rightTileX = (long)Math.Ceiling((globalPixelX + player.width) / 16d) - 1;
+		if (rightTileX < globalTileX || !TryCoverRelocationRange(new GlobalRange(globalTileX, rightTileX), player))
 		{
 			return false;
 		}
@@ -1259,9 +1273,15 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return true;
 		}
 
-		int safePadding = Math.Max(100, _config.RecenterThresholdTiles + 16);
-		int startX = Math.Max(5, safePadding);
-		int endExclusive = Math.Min(_window!.Width - 5, _window.Width - safePadding);
+		int playerX = (int)Math.Floor(player.Center.X / 16d);
+		if (!_window!.TryGetLocalSegment(playerX, out int segmentStart, out int segmentEnd))
+			return false;
+
+		int safePadding = Math.Clamp(_config.RecenterThresholdTiles + 16, 100, Math.Max(100, (segmentEnd - segmentStart) / 4));
+		if (_window.IsContiguous)
+			safePadding = Math.Max(100, _config.RecenterThresholdTiles + 16);
+		int startX = segmentStart + safePadding;
+		int endExclusive = segmentEnd - safePadding;
 		if (endExclusive <= startX)
 		{
 			return false;
@@ -1278,49 +1298,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			attemptsBeforeGivingUp = 1000
 		});
 		TeleportPlayer(player, canSpawn ? target : player.position, TeleportationStyleID.TeleportationPotion, !canSpawn);
-		return true;
-	}
-
-	private bool TryProjectWorldSpawnIntoWindow(Player player, ref int floorX, ref int floorY, out bool foundSafeSpawnArea)
-	{
-		foundSafeSpawnArea = false;
-		if (!IsInfiniteWorld || !_initialized || _window == null || Main.gameMenu)
-		{
-			return false;
-		}
-
-		if (!_hasWorldSpawn && !TryCaptureWorldSpawnTruthFromMain())
-		{
-			return false;
-		}
-
-		long globalSpawnX = _worldSpawnGlobalX;
-		if (!MoveWindowToContain(globalSpawnX, player))
-		{
-			return false;
-		}
-
-		int localSpawnX = _window.ToLocalX(globalSpawnX);
-		int resolvedFloorY = _worldSpawnTileY;
-		if (!IsWorldSpawnAreaClear(localSpawnX, resolvedFloorY))
-		{
-			for (int offsetY = 0; offsetY < 30; offsetY++)
-			{
-				if (IsWorldSpawnAreaClear(localSpawnX, resolvedFloorY - offsetY))
-				{
-					resolvedFloorY -= offsetY;
-					foundSafeSpawnArea = true;
-					break;
-				}
-			}
-		}
-		else
-		{
-			resolvedFloorY = DescendFromDefaultSpawnSpace(localSpawnX, resolvedFloorY);
-		}
-
-		floorX = localSpawnX;
-		floorY = resolvedFloorY;
 		return true;
 	}
 
@@ -1462,99 +1439,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private static int FindWorldSpawnFloorY(int floorX, int floorY)
-	{
-		if (!IsWorldSpawnAreaClear(floorX, floorY))
-		{
-			for (int offsetY = 0; offsetY < 30; offsetY++)
-			{
-				if (IsWorldSpawnAreaClear(floorX, floorY - offsetY))
-				{
-					return floorY - offsetY;
-				}
-			}
-
-			return floorY;
-		}
-
-		return DescendFromDefaultSpawnSpace(floorX, floorY);
-	}
-
-	private static int DescendFromDefaultSpawnSpace(int x, int y)
-	{
-		for (int offsetY = 0; offsetY < 50; offsetY++)
-		{
-			for (int offsetX = -1; offsetX <= 1; offsetX++)
-			{
-				if (IsSolidSpawnTile(x + offsetX, y + offsetY))
-				{
-					return y + offsetY;
-				}
-			}
-		}
-
-		return y;
-	}
-
-	private static bool IsWorldSpawnAreaClear(int floorX, int floorY)
-	{
-		for (int x = floorX - 1; x < floorX + 2; x++)
-		{
-			for (int y = floorY - 3; y < floorY; y++)
-			{
-				if (!WorldGen.InWorld(x, y, 0))
-				{
-					return false;
-				}
-
-				Tile tile = Main.tile[x, y];
-				if ((tile.HasTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType]) || tile.LiquidAmount > 0)
-				{
-					return false;
-				}
-			}
-		}
-
-		return true;
-	}
-
-	private static bool IsSolidSpawnTile(int x, int y)
-	{
-		if (!WorldGen.InWorld(x, y, 0))
-		{
-			return false;
-		}
-
-		Tile tile = Main.tile[x, y];
-		return tile.HasTile && (Main.tileSolid[tile.TileType] || !Main.tileSolidTop[tile.TileType]);
-	}
-
-	private static void ForceClearSpawnArea(int floorX, int floorY)
-	{
-		for (int x = floorX - 1; x < floorX + 2; x++)
-		{
-			for (int y = floorY - 3; y < floorY; y++)
-			{
-				if (!WorldGen.InWorld(x, y, 0))
-				{
-					continue;
-				}
-
-				Tile tile = Main.tile[x, y];
-				if (tile.HasTile && Main.tileSolid[tile.TileType] && !Main.tileSolidTop[tile.TileType])
-				{
-					WorldGen.KillTile(x, y);
-				}
-
-				if (tile.LiquidAmount > 0)
-				{
-					tile.LiquidAmount = 0;
-					WorldGen.SquareTileFrame(x, y);
-				}
-			}
-		}
-	}
-
 	private static void GrowCactusDetour(GrowCactusOrig orig, int i, int j)
 	{
 		if (!ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
@@ -1606,17 +1490,64 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private static bool SpawnGetPositionAtWorldSpawnDetour(SpawnGetPositionAtWorldSpawnOrig orig, Player self, ref int floorX, ref int floorY)
 	{
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.IsInfiniteWorld)
+		RespawnDestination? prepared = _spawnContextDepth > 0 && _currentSpawnContext == PlayerSpawnContext.ReviveFromDeath
+			&& _currentSpawningPlayer == self.whoAmI ? self.GetModPlayer<InfiniteWorldPlayer>().PreparedRespawn : null;
+		bool projected = system.IsInfiniteWorld && system._initialized && !Main.gameMenu && system._hasWorldSpawn
+			&& (system._window!.ContainsGlobal(system._worldSpawnGlobalX, system._worldSpawnTileY)
+				|| (Main.netMode == NetmodeID.SinglePlayer && system.MoveWindowToContain(system._worldSpawnGlobalX, self)));
+		bool foundSafeSpawn = false;
+		if (projected && prepared is { IsBed: false } destination)
 		{
-			return orig(self, ref floorX, ref floorY);
+			floorX = system._window!.ToLocalX(destination.Tile.X);
+			floorY = destination.Tile.Y;
 		}
-
-		if (!system.TryProjectWorldSpawnIntoWindow(self, ref floorX, ref floorY, out bool foundSafeSpawnArea))
+		else if (projected)
 		{
-			return orig(self, ref floorX, ref floorY);
-		}
+			int previousX = Main.spawnTileX;
+			int previousY = Main.spawnTileY;
+			try
+			{
+				// 原版从 Main 取搜索起点。找不到净空时，原版继续用传入的地板坐标。
+				floorX = Main.spawnTileX = system._window!.ToLocalX(system._worldSpawnGlobalX);
+				floorY = Main.spawnTileY = system._worldSpawnTileY;
+				if (floorX > 0 && floorX < Main.maxTilesX - 1 && floorY >= WorldSpawnSearchUp + WorldSpawnClearance
+					&& floorY <= Main.maxTilesY - WorldSpawnSearchDown)
+					foundSafeSpawn = orig(self, ref floorX, ref floorY);
+			}
+			finally
+			{
+				Main.spawnTileX = previousX;
+				Main.spawnTileY = previousY;
+			}
 
-		return foundSafeSpawnArea;
+			int clearFloor = floorX > 0 && floorX < Main.maxTilesX - 1 ? FindClearWorldSpawnFloor(floorX, floorY) : -1;
+			if (clearFloor < 0 && system._window!.TryGetLocalSegment(floorX, out int start, out int end))
+			{
+				for (int offset = 1; offset < RespawnWindowPaddingTiles && clearFloor < 0; offset++)
+				{
+					int candidate = floorX - offset;
+					if (candidate > start)
+						clearFloor = FindClearWorldSpawnFloor(candidate, floorY);
+					if (clearFloor < 0 && floorX + offset < end - 1)
+					{
+						candidate = floorX + offset;
+						clearFloor = FindClearWorldSpawnFloor(candidate, floorY);
+					}
+					if (clearFloor >= 0)
+						floorX = candidate;
+				}
+			}
+			if (clearFloor >= 0 && clearFloor != floorY)
+			{
+				floorY = clearFloor;
+				foundSafeSpawn = true;
+			}
+		}
+		else
+		{
+			foundSafeSpawn = orig(self, ref floorX, ref floorY);
+		}
+		return foundSafeSpawn;
 	}
 
 	private static void SpawnDetour(SpawnOrig orig, Player self, PlayerSpawnContext context)
@@ -1628,6 +1559,17 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		InfiniteWorldPlayer infinitePlayer = self.GetModPlayer<InfiniteWorldPlayer>();
+		bool reviving = context == PlayerSpawnContext.ReviveFromDeath;
+		if (reviving && UsesRemoteWindowState && self.whoAmI == Main.myPlayer && !system.IsClientRespawnReady(infinitePlayer))
+			return;
+
+		if (reviving && Main.netMode == NetmodeID.Server && infinitePlayer.PreparedRespawn is RespawnDestination destination)
+		{
+			self.SpawnX = system._window!.ToLocalX(destination.Tile.X);
+			self.SpawnY = destination.Tile.Y;
+		}
+
 		int previousDepth = _spawnContextDepth;
 		PlayerSpawnContext previousContext = _currentSpawnContext;
 		int previousPlayer = _currentSpawningPlayer;
@@ -1637,6 +1579,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		try
 		{
 			orig(self, context);
+			if (reviving)
+			{
+				infinitePlayer.PreparedRespawn = null;
+				infinitePlayer.AwaitingRespawn = false;
+				infinitePlayer.NextRespawnRequest = 0;
+			}
 			if (context == PlayerSpawnContext.SpawningIntoWorld)
 			{
 				self.GetModPlayer<InfiniteWorldPlayer>().TryRestoreSavedSpawnPlacement(system);
@@ -1657,6 +1605,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 		if (!system.IsInfiniteWorld)
 		{
+			return;
+		}
+
+		if (_spawnContextDepth > 0 && _currentSpawningPlayer == self.whoAmI && _currentSpawnContext == PlayerSpawnContext.ReviveFromDeath
+			&& self.GetModPlayer<InfiniteWorldPlayer>().PreparedRespawn is RespawnDestination destination)
+		{
+			self.SpawnX = destination.IsBed ? system._window!.ToLocalX(destination.Tile.X) : -1;
+			self.SpawnY = destination.IsBed ? destination.Tile.Y : -1;
 			return;
 		}
 
@@ -1843,7 +1799,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void CaptureOutboundLiquidFlow(Liquid liquid)
 	{
-		if (_window == null || _store == null || liquid == null || !IsLiquidCrossViewEdgeLocation(liquid.x, liquid.y))
+		if (_window == null || _store == null || liquid == null || !_window.ContainsLocal(liquid.x, liquid.y) ||
+			!_window.TryGetLocalSegment(liquid.x, out int start, out int end))
 		{
 			return;
 		}
@@ -1854,14 +1811,16 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		if (liquid.x < LiquidCrossViewEdgePadding)
+		long first = _window.ToGlobalX(start);
+		long last = _window.ToGlobalX(end - 1);
+		if (liquid.x - start < LiquidCrossViewEdgePadding && first > long.MinValue && !_window.ContainsGlobal(first - 1, liquid.y))
 		{
-			TryCaptureOutboundLiquidUpdate(sourceTile, _window.OriginX - 1L, liquid.y);
+			TryCaptureOutboundLiquidUpdate(sourceTile, first - 1, liquid.y);
 		}
 
-		if (liquid.x >= Main.maxTilesX - LiquidCrossViewEdgePadding)
+		if (end - 1 - liquid.x < LiquidCrossViewEdgePadding && last < long.MaxValue && !_window.ContainsGlobal(last + 1, liquid.y))
 		{
-			TryCaptureOutboundLiquidUpdate(sourceTile, _window.RightExclusive, liquid.y);
+			TryCaptureOutboundLiquidUpdate(sourceTile, last + 1, liquid.y);
 		}
 	}
 
@@ -1902,14 +1861,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		SaveChunk(chunk);
 	}
 
-	private static bool IsLiquidCrossViewEdgeLocation(int x, int y)
-	{
-		return x < LiquidCrossViewEdgePadding
-			|| x >= Main.maxTilesX - LiquidCrossViewEdgePadding
-			|| y < LiquidCrossViewEdgePadding
-			|| y >= Main.maxTilesY - LiquidCrossViewEdgePadding;
-	}
-
 	private static void WOFTongueDetour(WOFTongueOrig orig, Player self)
 	{
 		InfiniteWorldSystem? system = ModContent.GetInstance<InfiniteWorldSystem>();
@@ -1925,9 +1876,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		NPC wof = Main.npc[Main.wofNPCIndex];
+		int playerX = (int)Math.Floor(self.Center.X / 16d);
+		int wofX = (int)Math.Floor(wof.Center.X / 16d);
+		if (!system._window.TryGetLocalSegment(playerX, out int start, out int end) || wofX < start || wofX >= end)
+			return;
+
 		float savedX = wof.position.X;
-		float safeMin = 700f;
-		float safeMax = (Main.maxTilesX - 40) * 16f;
+		float safeMin = start * 16f + 700f;
+		float safeMax = (end - 40) * 16f;
 
 		if (wof.position.X < safeMin)
 		{
@@ -2033,7 +1989,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		for (int i = 0; i < Main.npc.Length; i++)
 		{
 			NPC npc = Main.npc[i];
-			if (!CountsTowardSpawnLimit(npc) || !IsNpcInCurrentSpawnLimitView(i) || !activeRange.Intersects(npc.Hitbox))
+			if (!CountsTowardSpawnLimit(npc) || !activeRange.Intersects(npc.Hitbox) || !IsNpcInCurrentSpawnLimitView(i, player))
 			{
 				continue;
 			}
@@ -2056,10 +2012,21 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return npc != null && npc.active && !npc.townNPC && npc.type != NPCID.BoundGoblin && npc.type != NPCID.BoundWizard && npc.type != NPCID.BoundMechanic && npc.releaseOwner == byte.MaxValue && npc.lifeMax > 0;
 	}
 
-	private bool IsNpcInCurrentSpawnLimitView(int npcIndex)
+	private bool IsNpcInCurrentSpawnLimitView(int npcIndex, Player player)
 	{
-		long originX = npcIndex >= 0 && npcIndex < _npcSpawnLimitViewOrigins.Length ? _npcSpawnLimitViewOrigins[npcIndex] : UnassignedNpcSpawnLimitView;
-		return originX == UnassignedNpcSpawnLimitView || (_window != null && originX == _window.OriginX);
+		bool nearby;
+		if (_window is { IsContiguous: false } segmented)
+		{
+			int playerX = (int)Math.Floor(player.Center.X / 16d);
+			int npcX = (int)Math.Floor(Main.npc[npcIndex].Center.X / 16d);
+			nearby = segmented.TryGetLocalSegment(playerX, out int start, out int end) && npcX >= start && npcX < end;
+		}
+		else
+		{
+			long originX = npcIndex < _npcSpawnLimitViewOrigins.Length ? _npcSpawnLimitViewOrigins[npcIndex] : UnassignedNpcSpawnLimitView;
+			nearby = originX == UnassignedNpcSpawnLimitView || (_window != null && originX == _window.OriginX);
+		}
+		return nearby;
 	}
 
 	private static float GetNpcSpawnSlots(NPC npc)
@@ -2131,6 +2098,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 	}
 
+	internal bool TryGetCurrentLayout(out ActiveWindow window)
+	{
+		window = _window!;
+		return IsInfiniteWorld && window != null;
+	}
+
 	internal bool TryGetWindowOrigin(out long originX)
 	{
 		if (!IsInfiniteWorld)
@@ -2197,7 +2170,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void UpdateDynamicWorldBounds()
 	{
-		bool generated = _initialized && (Main.netMode == NetmodeID.MultiplayerClient || _store != null);
+		bool generated = _window?.IsContiguous == true && _initialized && (Main.netMode == NetmodeID.MultiplayerClient || _store != null);
 		bool leftOpen = generated && _leftEdgeGenerated && GetSafeRecenterShift(-1) != 0;
 		bool rightOpen = generated && _rightEdgeGenerated && GetSafeRecenterShift(1) != 0;
 		_boundaries.Apply(_window, generated, leftOpen, rightOpen);
@@ -2218,26 +2191,29 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		if (_boundaryCoverageCached &&
-			_boundaryCoverageOriginX == _window.OriginX &&
-			_boundaryCoverageWidth == _window.Width &&
-			_boundaryCoverageHeight == _window.Height)
-		{
+		if (_boundaryCoverageLayout == _window)
 			return;
-		}
 
-		_leftEdgeGenerated = TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
-		_rightEdgeGenerated = TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
-		_boundaryCoverageOriginX = _window.OriginX;
-		_boundaryCoverageWidth = _window.Width;
-		_boundaryCoverageHeight = _window.Height;
-		_boundaryCoverageCached = true;
+		_leftEdgeGenerated = _window.IsContiguous && TryEnsureRecenterTargetWindowReady(-1, generateMissing: false);
+		_rightEdgeGenerated = _window.IsContiguous && TryEnsureRecenterTargetWindowReady(1, generateMissing: false);
+		_boundaryCoverageLayout = _window;
 	}
 
 	private void PrepareNearbyRecenterTargetWindows()
 	{
 		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
 		{
+			return;
+		}
+
+		if (!_window.IsContiguous)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				Player player = Main.player[i];
+				if (player.active && !player.dead)
+					TryRecenterAroundSegment(player, preloadOnly: true);
+			}
 			return;
 		}
 
@@ -2338,7 +2314,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private bool TryEnsureRecenterTargetWindowReady(int direction, bool generateMissing)
 	{
-		if (_window == null || _store == null)
+		if (_window?.IsContiguous != true || _store == null)
 		{
 			return false;
 		}
@@ -2353,7 +2329,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		long pastLastColumn = firstColumn + _window.Width / _geometry.Width;
 		int count = shiftTiles / _geometry.Width;
 		long start = direction < 0 ? firstColumn - count : pastLastColumn;
-		int lastRow = ChunkGeometry.FloorDiv(_window.Height - 1, _geometry.Height);
+		return TryEnsureRecenterColumnsReady(start, count, generateMissing);
+	}
+
+	private bool TryEnsureRecenterColumnsReady(long start, int count, bool generateMissing)
+	{
+		int lastRow = ChunkGeometry.FloorDiv(_window!.Height - 1, _geometry.Height);
 		bool ready = true;
 		for (long column = start; column < start + count; column++)
 		{
@@ -2364,7 +2345,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					continue;
 
 				ready = false;
-				if (generateMissing && !_store.Exists(coord))
+				if (generateMissing && _store?.Exists(coord) == false)
 					_chunkPump?.Request(coord, ChunkGenPriority.Predictive);
 			}
 		}
@@ -2462,6 +2443,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			if (transition != null)
 			{
+				VanillaPersistenceAdapter.RemapWindowObjects(previous!, next);
 				ShiftEntities(previous!, next);
 				RemapLocalTiles(transition);
 				RemapClientSectionState(transition);
@@ -2543,6 +2525,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		// 先让客户端拿到新 origin 并完成本地平移，再补发 section 数据；
 		// 反过来的话客户端会用旧窗口解释新坐标。
+		if (transition != null)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				if (Main.player[i].active && Netplay.Clients[i].State == 10)
+					Main.player[i].GetModPlayer<InfiniteWorldPlayer>().PendingLayoutRevision = state.Revision;
+			}
+		}
 		InfiniteWorldNet.SendWindowState(state);
 		if (transition != null)
 		{
@@ -2675,9 +2665,11 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private int GetScreenCenterBackgroundSourceX()
 	{
-		// 确定性生成模式下不存在 segment 映射，直接使用局部 X 坐标。
-		int localX = (int)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f);
-		return Math.Clamp(localX, 0, Main.maxTilesX - 1);
+		int localX = Math.Clamp((int)((Main.screenPosition.X + Main.screenWidth / 2f) / 16f), 0, Main.maxTilesX - 1);
+		int playerX = (int)Math.Floor(Main.LocalPlayer.Center.X / 16d);
+		if (_window is { IsContiguous: false } window && window.TryGetLocalSegment(playerX, out int start, out int end))
+			localX = Math.Clamp(localX, start, end - 1);
+		return localX;
 	}
 
 	private static int GetOceanSurfaceBackgroundStyle()
@@ -2741,40 +2733,130 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return sourceX > Main.caveBackX[2] ? Main.caveBackStyle[3] + 3 : Main.caveBackStyle[2] + 3;
 	}
 
-	private bool CanMoveSharedWindow(long newOriginX, Player? relocatingPlayer = null)
+	internal bool TryPrepareRespawnWindow(long globalTileX, Player player)
 	{
-		bool allowed = true;
-		if (Main.netMode == NetmodeID.Server && _window != null)
+		bool ready = false;
+		if (Main.netMode == NetmodeID.Server && IsInfiniteWorld && _initialized &&
+			_window != null && player.active && globalTileX >= long.MinValue + RespawnWindowPaddingTiles &&
+			globalTileX <= long.MaxValue - RespawnWindowPaddingTiles)
 		{
-			long shift = newOriginX - _window.OriginX;
-			for (int i = 0; i < Main.maxPlayers; i++)
+			GlobalRange target = new(globalTileX - RespawnWindowPaddingTiles, globalTileX + RespawnWindowPaddingTiles);
+			ready = TryCoverRelocationRange(target, player);
+		}
+		return ready;
+	}
+
+	private bool TryCoverRelocationRange(GlobalRange target, Player player)
+	{
+		bool ready = _window!.ContainsGlobalRange(target.LeftInclusive, target.RightInclusive);
+		if (!ready && !UsesRemoteWindowState)
+		{
+			ActiveWindow? next = PlanSharedWindow(target, player);
+			ready = next != null && ExecuteChunkAlignedWindowMove(next, player);
+		}
+		return ready;
+	}
+
+	private ActiveWindow? PlanSharedWindow(GlobalRange target, Player? relocatingPlayer)
+	{
+		ActiveWindow window = _window!;
+		List<GlobalRange> required = new() { target };
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (!player.active)
+				continue;
+
+			if (Main.netMode == NetmodeID.Server && TryGetPendingRespawnTarget(player, out long pendingX))
+				required.Add(new GlobalRange(pendingX - RespawnWindowPaddingTiles, pendingX + RespawnWindowPaddingTiles));
+			if (!player.dead && player != relocatingPlayer && TryGetPlayerWindowRange(player, out GlobalRange occupied))
 			{
-				RemoteClient client = Netplay.Clients[i];
-				// 入场时原版已发送旧布局的 section，但玩家还不能接收常规窗口广播。
-				if (client != null && client.IsActive && client.State >= 3 && client.State < 10)
-				{
-					allowed = false;
-					break;
-				}
-
-				Player player = Main.player[i];
-				if (!player.active || player.dead || player == relocatingPlayer)
-				{
-					continue;
-				}
-
-				double projectedLeft = player.position.X / 16d - shift;
-				double projectedRight = projectedLeft + player.width / 16d;
-				if ((shift > 0 && projectedLeft < _config.RecenterThresholdTiles) ||
-					(shift < 0 && projectedRight > _window.Width - _config.RecenterThresholdTiles))
-				{
-					allowed = false;
-					break;
-				}
+				int localX = window.ToLocalX(occupied.LeftInclusive);
+				window.TryGetLocalSegment(localX, out int start, out int end);
+				int left = Math.Max(start, localX - RespawnWindowPaddingTiles);
+				int right = Math.Min(end - 1, window.ToLocalX(occupied.RightInclusive) + RespawnWindowPaddingTiles);
+				required.Add(new GlobalRange(window.ToGlobalX(left), window.ToGlobalX(right)));
 			}
 		}
 
+		long center = target.LeftInclusive + (target.RightInclusive - target.LeftInclusive) / 2;
+		GlobalRange preferred = _geometry.GetPreloadColumns(center, window.Width);
+		int marginColumns = relocatingPlayer == null
+			? Math.Min(_config.RecenterThresholdTiles / window.ChunkWidth + 1, window.Columns.Length / 4) : 0;
+		return SharedWindowLayoutPlanner.Plan(window, required, preferred, marginColumns);
+	}
+
+	private bool TryGetPlayerWindowRange(Player player, out GlobalRange range)
+	{
+		ActiveWindow window = _window!;
+		int left = (int)Math.Floor(player.position.X / 16d);
+		int right = (int)Math.Ceiling(((double)player.position.X + player.width) / 16d) - 1;
+		bool mapped = window.TryGetLocalSegment(left, out _, out int end) && right >= left && right < end;
+		range = mapped ? new GlobalRange(window.ToGlobalX(left), window.ToGlobalX(right)) : default;
+		return mapped;
+	}
+
+	private bool CanApplySharedLayout(ActiveWindow next, Player? relocatingPlayer)
+	{
+		bool allowed = true;
+		for (int i = 0; Main.netMode == NetmodeID.Server && i < Main.maxPlayers; i++)
+		{
+			RemoteClient client = Netplay.Clients[i];
+			// 入场时原版已发送旧布局的 section，但玩家此时不能接收常规布局广播。
+			if (client != null && client.IsActive && client.State >= 3 && client.State < 10)
+			{
+				allowed = false;
+				break;
+			}
+
+			Player player = Main.player[i];
+			if (!player.active)
+				continue;
+
+			if (TryGetPendingRespawnTarget(player, out long pendingX) &&
+				!next.ContainsGlobalRange(pendingX - RespawnWindowPaddingTiles, pendingX + RespawnWindowPaddingTiles))
+			{
+				allowed = false;
+				break;
+			}
+			if (!player.dead && player != relocatingPlayer &&
+				(!TryGetPlayerWindowRange(player, out GlobalRange occupied) ||
+				!next.ContainsGlobalRange(occupied.LeftInclusive, occupied.RightInclusive)))
+			{
+				allowed = false;
+				break;
+			}
+		}
 		return allowed;
+	}
+
+	private void KeepPlayersInsideMappedSegments()
+	{
+		if (_window is { IsContiguous: false } window && _initialized && !Main.gameMenu)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				Player player = Main.player[i];
+				if (!player.active || player.dead || (UsesRemoteWindowState && player.whoAmI != Main.myPlayer))
+					continue;
+
+				int tileX = (int)Math.Floor(player.Center.X / 16d);
+				int oldTileX = (int)Math.Floor((player.oldPosition.X + player.width * 0.5d) / 16d);
+				if (!window.TryGetLocalSegment(tileX, out int start, out int end) &&
+					!window.TryGetLocalSegment(oldTileX, out start, out end))
+					continue;
+
+				float left = start * 16f;
+				float right = end * 16f - player.width;
+				float x = Math.Clamp(player.position.X, left, right);
+				if (x != player.position.X)
+				{
+					player.position.X = x;
+					player.oldPosition.X = x;
+					player.velocity.X = 0f;
+				}
+			}
+		}
 	}
 
 	private void TryRecenterAroundPlayers()
@@ -2784,6 +2866,18 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		if (!_window.IsContiguous)
+		{
+			for (int i = 0; i < Main.maxPlayers; i++)
+			{
+				Player player = Main.player[i];
+				if (player.active && !player.dead && TryRecenterAroundSegment(player, preloadOnly: false))
+					break;
+			}
+			return;
+		}
+
+		Player? edgePlayer = null;
 		bool needsLeft = false;
 		bool needsRight = false;
 		for (int i = 0; i < Main.maxPlayers; i++)
@@ -2794,11 +2888,16 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 			int x = (int)(player.Center.X / 16f);
 			int direction = GetRecenterDirection(x, x);
+			if (direction != 0)
+				edgePlayer ??= player;
 			needsLeft |= direction < 0;
 			needsRight |= direction > 0;
 		}
-		if (needsLeft != needsRight)
-			TryRecenterInDirection(needsLeft ? -1 : 1);
+		int shiftDirection = needsLeft ? -1 : 1;
+		if (needsLeft != needsRight && GetSafeRecenterShift(shiftDirection) != 0)
+			TryRecenterInDirection(shiftDirection);
+		else if (edgePlayer != null)
+			TryRecenterAroundSegment(edgePlayer, preloadOnly: false);
 	}
 
 	private bool TryRecenterAroundPlayer(Player player)
@@ -2814,12 +2913,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		int playerTileX = (int)(player.Center.X / 16f);
-		return TryRecenterInDirection(GetRecenterDirection(playerTileX, playerTileX));
+		return _window.IsContiguous
+			? TryRecenterInDirection(GetRecenterDirection(playerTileX, playerTileX))
+			: TryRecenterAroundSegment(player, preloadOnly: false);
 	}
 
 	private bool TryRecenterAroundScreen()
 	{
-		if (_window == null || Main.gameMenu || UsesRemoteWindowState)
+		if (_window?.IsContiguous != true || Main.gameMenu || UsesRemoteWindowState)
 		{
 			return false;
 		}
@@ -2827,6 +2928,93 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		int screenLeftTile = (int)(Main.screenPosition.X / 16f);
 		int screenRightTile = (int)((Main.screenPosition.X + Main.screenWidth) / 16f);
 		return TryRecenterInDirection(GetRecenterDirection(screenLeftTile, screenRightTile));
+	}
+
+	private bool TryRecenterAroundSegment(Player player, bool preloadOnly)
+	{
+		ActiveWindow window = _window!;
+		int x = (int)Math.Floor(player.Center.X / 16d);
+		bool moved = false;
+		if (window.TryGetLocalSegment(x, out int start, out int end))
+		{
+			int width = end - start;
+			int threshold = Math.Min(_config.RecenterThresholdTiles, width / 4);
+			int trigger = preloadOnly ? Math.Clamp(GetRecenterPreloadThresholdTiles(), threshold, width / 3) : threshold;
+			int direction = x - start < trigger ? -1 : end - 1 - x < trigger ? 1 : 0;
+			if (direction != 0)
+			{
+				int steps = Math.Max(1, Math.Min(GetRecenterShiftTiles(), width / 3) / window.ChunkWidth);
+				long globalX = window.ToGlobalX(x);
+				long firstTile = long.MinValue / window.ChunkWidth * window.ChunkWidth;
+				long lastTile = (long.MaxValue - window.ChunkWidth + 1) / window.ChunkWidth * window.ChunkWidth + (window.ChunkWidth - 1);
+				long targetX = (long)Math.Clamp((decimal)globalX + direction * (long)window.ChunkWidth, firstTile, lastTile);
+				ActiveWindow? shared = PlanSharedWindow(new GlobalRange(Math.Min(globalX, targetX), Math.Max(globalX, targetX)), null);
+				ActiveWindow? next = window.IsContiguous || shared?.IsContiguous == true ? shared :
+					PlanSegmentRecenter(new GlobalRange(start, end - 1), (direction * steps, threshold));
+				if (next == null && !window.ContainsGlobalRange(Math.Min(globalX, targetX), Math.Max(globalX, targetX)))
+					next = shared;
+				if (next != null && !window.Columns.SequenceEqual(next.Columns) && CanApplySharedLayout(next, null))
+				{
+					bool ready = true;
+					foreach (long? column in next.Columns)
+					{
+						if (column is long entering && !window.ContainsGlobal(_geometry.GetChunkStartX(new ChunkCoord(entering, 0)), 0))
+							ready &= TryEnsureRecenterColumnsReady(entering, 1, generateMissing: true);
+					}
+					moved = !preloadOnly && ready && ExecuteChunkAlignedWindowMove(next);
+				}
+			}
+		}
+		return moved;
+	}
+
+	private ActiveWindow? PlanSegmentRecenter(GlobalRange localSegment, (int Steps, int Threshold) shift)
+	{
+		ActiveWindow window = _window!;
+		int width = window.ChunkWidth;
+		int start = (int)localSegment.LeftInclusive;
+		int end = (int)localSegment.RightInclusive + 1;
+		int direction = Math.Sign(shift.Steps);
+		int steps = Math.Abs(shift.Steps);
+		for (int i = 0; i < Main.maxPlayers; i++)
+		{
+			Player player = Main.player[i];
+			if (!player.active || player.dead || player.Center.X < start * 16f || player.Center.X >= end * 16f)
+				continue;
+
+			double clearance = direction > 0 ? player.position.X / 16d - start : end - ((double)player.position.X + player.width) / 16d;
+			steps = (int)Math.Clamp(Math.Floor((clearance - shift.Threshold) / width), 0d, steps);
+		}
+
+		ActiveWindow? next = null;
+		int firstSlot = start / width;
+		int lastSlot = end / width - 1;
+		long first = window.Columns[firstSlot].Value;
+		long last = window.Columns[lastSlot].Value;
+		for (int step = steps; step > 0 && next == null; step--)
+		{
+			long firstColumn = first + direction * step;
+			long lastColumn = last + direction * step;
+			if (firstColumn < long.MinValue / width || lastColumn > (long.MaxValue - (width - 1)) / width)
+				continue;
+
+			bool overlaps = false;
+			for (int slot = 0; slot < window.Columns.Length; slot++)
+			{
+				if ((slot < firstSlot || slot > lastSlot) && window.Columns[slot] is long column && column >= firstColumn && column <= lastColumn)
+					overlaps = true;
+			}
+			if (overlaps)
+				continue;
+
+			long?[] columns = window.Columns.ToArray();
+			for (int slot = firstSlot; slot <= lastSlot; slot++)
+				columns[slot] = firstColumn + (slot - firstSlot);
+			ActiveWindow candidate = new(columns, window.Height, width);
+			if (CanApplySharedLayout(candidate, null))
+				next = candidate;
+		}
+		return next;
 	}
 
 	private int GetRecenterDirection(int leftTile, int rightTile)
@@ -2841,7 +3029,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private int GetSafeRecenterShift(int direction)
 	{
-		int limit = GetRecenterShiftTiles();
+		int limit = _window?.IsContiguous == true ? GetRecenterShiftTiles() : 0;
 		if (Main.netMode == NetmodeID.Server)
 		{
 			for (int i = 0; i < Main.maxPlayers; i++)
@@ -2854,7 +3042,16 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				}
 
 				Player player = Main.player[i];
-				if (!player.active || player.dead)
+				if (!player.active || limit == 0)
+					continue;
+
+				if (TryGetPendingRespawnTarget(player, out long pendingX) && _window!.ContainsGlobal(pendingX, 0))
+				{
+					int x = _window.ToLocalX(pendingX);
+					int pendingClearance = direction > 0 ? x : _window.Width - 1 - x;
+					limit = Math.Clamp(pendingClearance - RespawnWindowPaddingTiles, 0, limit);
+				}
+				if (player.dead)
 					continue;
 
 				double clearance = direction > 0 ? player.position.X / 16d
@@ -2880,36 +3077,17 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private bool MoveWindowToContain(long globalTileX, Player relocatingPlayer)
 	{
-		if (UsesRemoteWindowState)
-		{
-			return _window?.ContainsGlobal(globalTileX, 0) == true;
-		}
-
-		if (_window == null)
-		{
-			return false;
-		}
-
-		if (_window.ContainsGlobal(globalTileX, 0))
-		{
-			return true;
-		}
-
-		long desiredOriginX = globalTileX - _window.Width / 2L;
-		long newOriginX = AlignWindowOriginToChunk(desiredOriginX);
-		if (CanMoveSharedWindow(newOriginX, relocatingPlayer))
-		{
-			ExecuteChunkAlignedWindowMove(CreateActiveWindow(newOriginX, _window.Width, _window.Height));
-		}
-		return _window.ContainsGlobal(globalTileX, 0);
+		return _window != null && TryCoverRelocationRange(new GlobalRange(globalTileX, globalTileX), relocatingPlayer);
 	}
 
-	private bool ExecuteChunkAlignedWindowMove(ActiveWindow next)
+	private bool ExecuteChunkAlignedWindowMove(ActiveWindow next, Player? relocatingPlayer = null)
 	{
+		if (!CanApplySharedLayout(next, relocatingPlayer))
+			return false;
+
 		ActiveWindow previous = _window!;
 		WindowColumnTransition transition = new(previous, next);
 		List<ChunkCoord> leavingChunks = new();
-		List<ChunkCoord> overlapChunks = new();
 		List<ChunkCoord> enteringChunks = new();
 		int rows = ChunkGeometry.FloorDiv(next.Height - 1, _geometry.Height) + 1;
 		for (int slot = 0; slot < transition.SourceSlots.Length; slot++)
@@ -2924,24 +3102,24 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				for (int row = 0; row < rows; row++)
 					leavingChunks.Add(new ChunkCoord(oldColumn.Value, row));
 			}
-			if (newColumn.HasValue)
+			if (newColumn.HasValue && transition.SourceSlots[slot] < 0)
 			{
-				List<ChunkCoord> targets = transition.SourceSlots[slot] < 0 ? enteringChunks : overlapChunks;
 				for (int row = 0; row < rows; row++)
-					targets.Add(new ChunkCoord(newColumn.Value, row));
+					enteringChunks.Add(new ChunkCoord(newColumn.Value, row));
 			}
 		}
 
-		PlayerAnchor[] playerAnchors = CapturePlayerAnchors();
+		PlayerAnchor[] playerAnchors = CapturePlayerAnchors(previous);
 		long revision = checked(_layoutRevision + 1);
-		_chunkPump?.Invalidate();
 		if (_chunkPump?.WaitForIdle() == false)
 		{
 			Mod.Logger.Warn("Postponed window change while chunk generation is still running.");
 			return false;
 		}
+		// 全球坐标下的生成结果在窗口重定位后依然有效。
+		_chunkPump?.Pump(ApplyPumpedChunk, drain: true);
+		_chunkPump?.Invalidate();
 
-		HashSet<NpcPersistenceKey> carriedNpcs = VanillaPersistenceAdapter.CaptureActiveNpcKeys(_window!);
 		MarkActiveNpcAreasDirty();
 
 		Dictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData = new(enteringChunks.Count);
@@ -2979,6 +3157,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					return false;
 				}
 
+				// 后续坐标生成失败时，重试仍能从存储读取本区块。
+				SaveChunk(chunk);
 				enteringChunkData[coord] = (chunk, LoadedFromStore: false);
 			}
 		}
@@ -2986,25 +3166,21 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
 		FlushWindowChunks(leavingChunks);
 
-		Dictionary<ChunkCoord, ChunkData> overlapChunkData = CaptureOrLoadOverlapChunks(overlapChunks);
-
+		VanillaPersistenceAdapter.RemapWindowObjects(previous, next);
 		_window = next;
 		_layoutRevision = revision;
 		ShiftEntities(previous, _window);
+		if (!previous.IsContiguous && next.IsContiguous)
+			ResetNpcSpawnLimitViews();
 		RemapLocalTiles(transition);
 
-		RestoreWindowMoveChunks(overlapChunkData, enteringChunks, enteringChunkData, carriedNpcs);
+		RestoreWindowMoveChunks(enteringChunks, enteringChunkData);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
-		RestorePlayerAnchors(playerAnchors);
+		RestorePlayerAnchors(playerAnchors, next);
 		SyncWindowStateIfNeeded(force: true, transition);
 		return true;
-	}
-
-	private long AlignWindowOriginToChunk(long originX)
-	{
-		return ChunkGeometry.FloorDiv(originX, _geometry.Width) * _geometry.Width;
 	}
 
 	private ActiveWindow CreateActiveWindow(long originX, int width, int height)
@@ -3074,9 +3250,13 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void RestoreActiveWindow(IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null)
 	{
-		// 世界正在重建：作废在途结果并独占生成器。
+		if (_chunkPump?.WaitForIdle() == false)
+		{
+			Mod.Logger.Warn("Skipped restoring the active window while chunk generation is still running.");
+			return;
+		}
+		_chunkPump?.Pump(ApplyPumpedChunk, drain: true);
 		_chunkPump?.Invalidate();
-		_chunkPump?.WaitForIdle();
 
 		int loadedChunkCount = 0;
 		int generatedChunkCount = 0;
@@ -3118,6 +3298,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			{
 				chunk = _generator.Generate(coord, _geometry);
 			}
+			if (!loadedFromStore)
+			{
+				if (!chunk.Generated)
+					throw new InvalidOperationException($"Generator did not complete active chunk {coord}.");
+
+				SaveChunk(chunk);
+			}
+
 			ApplyChunk(chunk, carriedNpcs);
 			if (loadedFromStore)
 			{
@@ -3128,16 +3316,13 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				generatedChunkCount++;
 			}
 
-			if (chunk.Dirty)
+			if (!loadedFromStore || (chunk.Dirty && _dirtyChunks.IsDirty(coord)))
 			{
-				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
-				{
-					chunksToCapture.Add(coord);
-				}
-				else
-				{
-					chunksToSave[coord] = chunk;
-				}
+				chunksToCapture.Add(coord);
+			}
+			else if (chunk.Dirty)
+			{
+				chunksToSave[coord] = chunk;
 			}
 			else
 			{
@@ -3149,12 +3334,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			// 对齐原版 section 管线：图格载入局部地图后，将局部 section 标记为已加载，
 			// 并按 section 而非零散 chunk 加帧。
-			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
+			Main.sectionManager?.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
 			bool skippedFullSectionFrame = generatedChunkCount == 0;
 			if (!skippedFullSectionFrame)
-			{
-				WorldGen.SectionTileFrame(0, 0, Netplay.GetSectionX(Main.maxTilesX - 1), Netplay.GetSectionY(Main.maxTilesY - 1));
-			}
+				FrameChunkRange(activeChunks);
 		}
 
 		foreach (ChunkCoord coord in chunksToCapture)
@@ -3173,24 +3356,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		RefreshDynamicBoundaryCoverage();
 		UpdateDynamicWorldBounds();
 		RequestMapRedraw();
-	}
-
-	private Dictionary<ChunkCoord, ChunkData> CaptureOrLoadOverlapChunks(IReadOnlyCollection<ChunkCoord> overlapChunks)
-	{
-		Dictionary<ChunkCoord, ChunkData> overlapChunkData = new(overlapChunks.Count);
-		foreach (ChunkCoord coord in overlapChunks)
-		{
-			bool captureLiveChunk = _dirtyChunks.IsDirty(coord) || _store?.Exists(coord) != true;
-			ChunkData? chunk = captureLiveChunk
-				? CaptureChunk(coord)
-				: LoadStoredChunk(coord);
-			if (chunk != null)
-			{
-				overlapChunkData[coord] = chunk;
-			}
-		}
-
-		return overlapChunkData;
 	}
 
 	private void FlushWindowChunks(IReadOnlyCollection<ChunkCoord> coords)
@@ -3214,10 +3379,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	}
 
 	private void RestoreWindowMoveChunks(
-		IReadOnlyDictionary<ChunkCoord, ChunkData> overlapChunkData,
 		IReadOnlyCollection<ChunkCoord> enteringChunks,
-		IReadOnlyDictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData,
-		IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
+		IReadOnlyDictionary<ChunkCoord, (ChunkData Chunk, bool LoadedFromStore)> enteringChunkData)
 	{
 		if (_window == null)
 		{
@@ -3230,22 +3393,19 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		foreach (ChunkCoord coord in enteringChunks)
 		{
 			(ChunkData chunk, bool loadedFromStore) = enteringChunkData[coord];
-			ApplyChunk(chunk, carriedNpcs);
+			ApplyChunk(chunk);
 			if (!loadedFromStore)
 			{
 				generatedAnyEnteringChunk = true;
 			}
 
-			if (chunk.Dirty)
+			if (!loadedFromStore || (chunk.Dirty && _dirtyChunks.IsDirty(coord)))
 			{
-				if (!loadedFromStore || _dirtyChunks.IsDirty(coord))
-				{
-					chunksToCapture.Add(coord);
-				}
-				else
-				{
-					chunksToSave[coord] = chunk;
-				}
+				chunksToCapture.Add(coord);
+			}
+			else if (chunk.Dirty)
+			{
+				chunksToSave[coord] = chunk;
 			}
 			else
 			{
@@ -3253,14 +3413,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 		}
 
-		foreach (ChunkData overlapChunk in overlapChunkData.Values)
+		if (enteringChunks.Count > 0)
 		{
-			ApplyChunk(overlapChunk, carriedNpcs, applyTiles: false);
-		}
-
-		if (overlapChunkData.Count > 0 || enteringChunks.Count > 0)
-		{
-			Main.sectionManager.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
+			Main.sectionManager?.SetTilesLoaded(0, 0, Main.maxTilesX - 1, Main.maxTilesY - 1);
 			if (generatedAnyEnteringChunk)
 			{
 				FrameChunkRange(enteringChunks);
@@ -3418,9 +3573,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		return chunk;
 	}
 
-	private void SaveChunk(ChunkData chunk)
+	private void SaveChunk(ChunkData chunk, bool transferOwnership = false)
 	{
-		_store!.Save(chunk);
+		if (transferOwnership && _store is TwldChunkStore store) store.SaveOwnedChunk(chunk);
+		else _store!.Save(chunk);
 		if (chunk.Generated && _generatedChunks.Add(chunk.Coord))
 		{
 			InvalidateBoundaryCoverage();
@@ -3431,7 +3587,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void InvalidateBoundaryCoverage()
 	{
-		_boundaryCoverageCached = false;
+		_boundaryCoverageLayout = null;
 	}
 
 	private void ApplyChunk(ChunkData chunk, IReadOnlySet<NpcPersistenceKey>? carriedNpcs = null, bool applyTiles = true)
@@ -3482,23 +3638,55 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private void AdvanceInitialWindow(ChunkGenerationStage target, GenerationProgress progress)
+	private void PublishInitialGrassWalls(VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue)
+	{
+		long started = Stopwatch.GetTimestamp();
+		// Grass Wall 的随机流从原版步骤入口重新开始。
+		WorldGen._genRand = new UnifiedRandom(WorldGen._lastSeed);
+		Main.rand = new UnifiedRandom(WorldGen._lastSeed);
+		ChunkCoord first = EnumerateActiveChunks().First();
+		ChunkGenerator generator = (ChunkGenerator)_generator!;
+		ChunkData previous = _store!.Load(first) ?? throw new InvalidOperationException($"Missing initial chunk {first}.");
+		ChunkData chunk = generator.GenerateUpToStage(first, _geometry, ChunkGenerationStage.ResourceAndObject, previous);
+		long preparedMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+		RegionalTerrain region = generator.InitialRegion;
+		IReadOnlyDictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> changes = region.InitialGrassWallChanges;
+		ActiveWindow window = _window!;
+		// Guide 需要看到全窗的草墙。其余区块在推进到 Complete 时应用同一层。
+		foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in changes)
+		{
+			long ownerX = _geometry.GetChunkStartX(owner);
+			int ownerY = _geometry.GetChunkStartY(owner);
+			foreach ((int offset, TileSnapshot tile) in edits)
+			{
+				int x = window.ToLocalX(checked(ownerX + offset / _geometry.Height));
+				TileSnapshotAdapter.Apply(Main.tile[x, ownerY + offset % _geometry.Height], tile);
+			}
+		}
+		SaveChunk(chunk, transferOwnership: true);
+		waveQueue.Apply();
+		if (region.GrassWallCount is { } count)
+		{
+			WorldGen.numTileCount = count.Count;
+			WorldGen.maxTileCount = count.Limit;
+		}
+		Mod.Logger.Info($"Initial Grass Wall publication v{generator.ActiveVersion}, {changes.Count} changed owners, prepare={preparedMs}ms, total={(long)Stopwatch.GetElapsedTime(started).TotalMilliseconds}ms");
+	}
+
+	private void AdvanceInitialWindow(ChunkGenerationStage target, GenerationProgress progress, double endProgress)
 	{
 		long stageStart = Stopwatch.GetTimestamp();
-		if (target == ChunkGenerationStage.ResourceAndObject)
-		{
-			// Grass Wall 与出生点共用外层任务，仍沿用 WorldGenerator 在原步骤入口重建的两条随机流。
-			WorldGen._genRand = new UnifiedRandom(WorldGen._lastSeed);
-			Main.rand = new UnifiedRandom(WorldGen._lastSeed);
-		}
 		ChunkGenerator generator = (ChunkGenerator)_generator!;
 		bool complete = target == ChunkGenerationStage.Complete;
 		if (complete && _initialDecorationPublished) return;
+		// 装饰在 Spawn Point 或 Guide 的回调末尾，仍沿用原步骤入口的随机流。
+		WorldGen._genRand = new UnifiedRandom(WorldGen._lastSeed);
+		Main.rand = new UnifiedRandom(WorldGen._lastSeed);
 		bool replaceLiquids = complete && generator.ActiveVersion >= ChunkGenerator.RegionalSettleLiquidsAgainVersion;
 		Dictionary<(long, int), StoredChest>? chests = complete && generator.ActiveVersion >= ChunkGenerator.RegionalMicroBiomesVersion ? new() : null;
 		List<ChunkCoord> coords = new(EnumerateActiveChunks());
-		string phase = Language.GetTextValue(complete ? "Mods.TerrariaInfiniteWorld.UI.InitialDecoration" : "Mods.TerrariaInfiniteWorld.UI.InitialGrassWalls");
-		progress.Message = $"{phase} · 0/{coords.Count}";
+		progress.Message = $"0/{coords.Count}";
+		double startProgress = progress.Value;
 		Stopwatch clock = Stopwatch.StartNew();
 		long setupMs = (long)Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 		long firstChunkMs = 0, secondChunkMs = 0, previousChunkEnd = 0, maxRemainingMs = 0;
@@ -3513,29 +3701,19 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			ChunkData chunk;
 			if (index == 0)
 			{
-				generator.InitialPassStarting = name => progress.Message = $"{phase} · {name}";
+				generator.InitialPassStarting = name => progress.Message = name;
 				try { chunk = generator.GenerateUpToStage(coord, _geometry, target, previous); }
 				finally { generator.InitialPassStarting = null; }
 			}
 			else chunk = generator.GenerateUpToStage(coord, _geometry, target, previous);
-			if (target == ChunkGenerationStage.ResourceAndObject)
-			{
-				long ownerX = _geometry.GetChunkStartX(coord);
-				int ownerY = _geometry.GetChunkStartY(coord);
-				foreach ((int offset, TileSnapshot tile) in generator.InitialRegion.InitialGrassWallChanges(coord))
-				{
-					int x = _window!.ToLocalX(checked(ownerX + offset / _geometry.Height));
-					TileSnapshotAdapter.Apply(Main.tile[x, ownerY + offset % _geometry.Height], tile);
-				}
-			}
-			else ProjectChunkTiles(chunk);
+			ProjectChunkTiles(chunk);
 			if (replaceLiquids && index == 0) Liquid.numLiquid = LiquidBuffer.numLiquidBuffer = 0;
 			if (chests != null)
 				foreach (StoredChest chest in chunk.Chests) chests.Add((chest.GlobalX, chest.Y), chest);
 			VanillaPersistenceAdapter.RestoreLiquids(chunk, _window!, activeBefore);
 			VanillaPersistenceAdapter.RestoreLiquidBuffers(chunk, _window!, bufferedBefore);
 			waveQueue.Include(chunk);
-			SaveChunk(chunk);
+			SaveChunk(chunk, transferOwnership: true);
 			long chunkEnd = clock.ElapsedMilliseconds;
 			if (index == 0) firstChunkMs = chunkEnd;
 			else if (index == 1 || chunkEnd - previousChunkEnd > maxRemainingMs)
@@ -3545,16 +3723,11 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				if (index == 1) secondChunkMs = maxRemainingMs;
 			}
 			previousChunkEnd = chunkEnd;
-			progress.Message = $"{phase} · {index + 1}/{coords.Count}";
-			progress.Set((double)(index + 1) / coords.Count);
+			progress.Message = $"{index + 1}/{coords.Count}";
+			progress.Set(startProgress + (endProgress - startProgress) * (index + 1) / coords.Count);
 		}
 		long chunksMs = clock.ElapsedMilliseconds;
 		waveQueue.Apply();
-		if (target == ChunkGenerationStage.ResourceAndObject && generator.InitialRegion.GrassWallCount is { } count)
-		{
-			WorldGen.numTileCount = count.Count;
-			WorldGen.maxTileCount = count.Limit;
-		}
 		if (target == ChunkGenerationStage.Complete && generator.ActiveVersion >= ChunkGenerator.RegionalFlowersVersion)
 		{
 			(int x, int y) = generator.InitialRegion.InitialFallenLog;
@@ -3645,13 +3818,32 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			maxSectionY = Math.Max(maxSectionY, sectionY);
 		}
 
-		WorldGen.SectionTileFrame(minSectionX, minSectionY, maxSectionX, maxSectionY);
+		if (Main.sectionManager != null)
+		{
+			WorldGen.SectionTileFrame(minSectionX, minSectionY, maxSectionX, maxSectionY);
+		}
+		else
+		{
+			WorldGen.GetSectionBounds(minSectionX, minSectionY, maxSectionX, maxSectionY, out int left, out int top, out int right, out int bottom);
+			// 专用服务器没有客户端 section 管理器，仍需对新投影的图格加帧。
+			for (int x = left - 1; x <= right; x++)
+			{
+				for (int y = top - 1; y <= bottom; y++)
+					WorldGen.Reframe(x, y, resetFrame: true);
+			}
+		}
 	}
 
 	private static void ShiftEntities(ActiveWindow previous, ActiveWindow next)
 	{
 		bool contiguous = previous.IsContiguous && next.IsContiguous;
 		double uniformShift = contiguous ? (double)((decimal)previous.OriginX - next.OriginX) : 0d;
+		bool StaysMapped(float pixelX)
+		{
+			int x = (int)Math.Floor(pixelX / 16d);
+			return previous.ContainsLocal(x, 0) && next.ContainsGlobal(previous.ToGlobalX(x), 0);
+		}
+
 		Vector2 OffsetAt(float pixelX)
 		{
 			int localX = (int)Math.Floor(pixelX / 16d);
@@ -3667,6 +3859,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return new Vector2((float)(shift * 16d), 0f);
 		}
 
+		Vector2 screenOffset = OffsetAt(Main.screenPosition.X);
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
@@ -3676,6 +3869,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 
 			Vector2 offset = OffsetAt(player.position.X);
+			if (!contiguous && i == Main.myPlayer)
+				screenOffset = offset;
 			player.position += offset;
 			player.oldPosition += offset;
 		}
@@ -3687,10 +3882,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			// 已保存的 NPC 属于 chunk 持久化，应随新窗口恢复，
-			// 不应被窗口重定位的位移带到另一个全局位置。
-			if (NPCLoader.SavesAndLoads(npc))
+			if (!StaysMapped(npc.position.X))
 			{
+				npc.active = false;
 				continue;
 			}
 
@@ -3706,7 +3900,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
-			item.position += OffsetAt(item.position.X);
+			if (StaysMapped(item.position.X))
+				item.position += OffsetAt(item.position.X);
+			else
+				item.active = false;
 		}
 
 		foreach (Projectile projectile in Main.projectile)
@@ -3716,45 +3913,54 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				continue;
 			}
 
+			if (!StaysMapped(projectile.position.X))
+			{
+				projectile.active = false;
+				continue;
+			}
+
 			Vector2 offset = OffsetAt(projectile.position.X);
 			projectile.position += offset;
 			projectile.oldPosition += offset;
 		}
 
-		Main.screenPosition += OffsetAt(Main.screenPosition.X);
+		Main.screenPosition += screenOffset;
 	}
 
-	private readonly record struct PlayerAnchor(int WhoAmI, float LocalY, float OldLocalY);
+	private readonly record struct PlayerAnchor(int WhoAmI, long? GlobalTileX, float PixelOffsetX, float LocalY, float OldLocalY);
 
-	private static PlayerAnchor[] CapturePlayerAnchors()
+	private static PlayerAnchor[] CapturePlayerAnchors(ActiveWindow window)
 	{
 		List<PlayerAnchor> anchors = new();
 		for (int i = 0; i < Main.maxPlayers; i++)
 		{
 			Player player = Main.player[i];
 			if (player == null || !player.active)
-			{
 				continue;
-			}
 
-			anchors.Add(new PlayerAnchor(i, player.position.Y, player.oldPosition.Y));
+			int x = (int)Math.Floor(player.position.X / 16d);
+			long? globalX = window.ContainsLocal(x, 0) ? window.ToGlobalX(x) : null;
+			anchors.Add(new PlayerAnchor(i, globalX, player.position.X - x * 16, player.position.Y, player.oldPosition.Y));
 		}
-
 		return anchors.ToArray();
 	}
 
-	private static void RestorePlayerAnchors(PlayerAnchor[] anchors)
+	private static void RestorePlayerAnchors(PlayerAnchor[] anchors, ActiveWindow window)
 	{
 		foreach (PlayerAnchor anchor in anchors)
 		{
 			Player player = Main.player[anchor.WhoAmI];
 			if (player == null || !player.active)
-			{
 				continue;
-			}
 
-			player.position = new Vector2(player.position.X, anchor.LocalY);
-			player.oldPosition = new Vector2(player.oldPosition.X, anchor.OldLocalY);
+			if (anchor.GlobalTileX is long globalX && window.ContainsGlobal(globalX, 0))
+			{
+				float x = window.ToLocalX(globalX) * 16 + anchor.PixelOffsetX;
+				player.oldPosition.X += x - player.position.X;
+				player.position.X = x;
+			}
+			player.position.Y = anchor.LocalY;
+			player.oldPosition.Y = anchor.OldLocalY;
 			player.fallStart = (int)(player.position.Y / 16f);
 			player.fallStart2 = player.fallStart;
 		}

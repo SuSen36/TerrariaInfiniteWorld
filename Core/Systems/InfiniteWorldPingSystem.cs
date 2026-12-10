@@ -8,6 +8,7 @@ using Terraria.ID;
 using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.UI;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -71,14 +72,17 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 	private static void TriggerPingDetour(On_Main.orig_TriggerPing orig, Vector2 localTilePosition)
 	{
 		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!world.TryGetWindowOrigin(out long originX))
+		if (!world.TryGetCurrentLayout(out ActiveWindow window))
 		{
 			orig(localTilePosition);
 			return;
 		}
 
-		// 原版输入提供当前窗口 local X；在写入前提升为全局 X，窗口移动不会改变其身份。
-		double globalTileX = originX + localTilePosition.X;
+		int localX = (int)Math.Floor(localTilePosition.X);
+		if (!window.ContainsLocal(localX, (int)Math.Floor(localTilePosition.Y)))
+			return;
+
+		double globalTileX = window.ToGlobalX(localX) + ((double)localTilePosition.X - localX);
 		InfiniteWorldPingSystem system = ModContent.GetInstance<InfiniteWorldPingSystem>();
 		system.ReceiveGlobalPing(globalTileX, localTilePosition.Y);
 		if (Main.netMode == NetmodeID.MultiplayerClient)
@@ -90,7 +94,7 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 	private void PingMapLayerDrawDetour(On_PingMapLayer.orig_Draw orig, PingMapLayer self, ref MapOverlayDrawContext context, ref string text)
 	{
 		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!world.TryGetWindowOrigin(out long originX))
+		if (!world.TryGetCurrentLayout(out ActiveWindow window))
 		{
 			orig(self, ref context, ref text);
 			return;
@@ -108,9 +112,13 @@ public sealed class InfiniteWorldPingSystem : ModSystem
 				continue;
 			}
 
+			long globalX = (long)Math.Floor(ping.GlobalTileX);
+			if (!window.ContainsGlobal(globalX, (int)Math.Floor(ping.TileY)))
+				continue;
+
 			frame.CurrentRow = (byte)((int)(elapsedSeconds * PingFrameRate) % frame.RowCount);
 			// 原版 MapOverlayDrawContext 仍使用当前窗口 local tile X，故仅在绘制边界投影
-			context.Draw(TextureAssets.MapPing.Value, new Vector2((float)(ping.GlobalTileX - originX), ping.TileY), frame, Alignment.Center);
+			context.Draw(TextureAssets.MapPing.Value, new Vector2((float)(window.ToLocalX(globalX) + (ping.GlobalTileX - globalX)), ping.TileY), frame, Alignment.Center);
 		}
 	}
 

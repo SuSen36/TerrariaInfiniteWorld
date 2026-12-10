@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
@@ -11,7 +11,6 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// 区块生成管线。管理所有 ChunkGenPass 的注册、插入、替换和执行。
 ///
 /// 阶段顺序由 ChunkGenerationStages 的 parent 链表声明式定义，
-/// 对应 Minecraft ChunkStatus 的 parent 链设计。
 /// 其他 Mod 可通过 InsertBefore/InsertAfter 在中间插入自定义 Pass。
 /// </summary>
 public class ChunkGenPipeline
@@ -65,7 +64,6 @@ public class ChunkGenPipeline
 	/// <summary>
 	/// 执行从 fromStage（不含）到 toStage（含）之间的所有 Pass。
 	/// 使用 ChunkGenerationStages 的 parent 链表声明式阶段顺序，
-	/// 对应 MC ChunkStatus 的 parent 链 + getStatusList() 设计。
 	/// 在关键阶段边界自动刷新高度图。
 	/// </summary>
 	public void ExecuteUpToCategory(ChunkGenContext ctx,
@@ -76,7 +74,7 @@ public class ChunkGenPipeline
 
 		foreach (var stage in ChunkGenerationStages.GetStagesBetween(fromStage, toStage))
 		{
-			// 对应 MC applyBiomeDecoration: 在 StructureAndMacro 阶段开始前，
+			// 在 StructureAndMacro 阶段开始前，
 			// 从全局注册表查询跨 Chunk 结构并回放放置
 			if (stage == ChunkGenerationStage.StructureAndMacro)
 			{
@@ -104,7 +102,7 @@ public class ChunkGenPipeline
 	}
 
 	/// <summary>
-	/// 从全局注册表注入跨 Chunk 结构。对应 MC StructureManager.startsForStructure() + StructureStart.placeInChunk()。
+	/// 从全局注册表注入跨 Chunk 结构。
 	/// 遍历相邻 Chunk 中注册的结构起源，若与当前 Chunk 相交则回放构建。
 	/// </summary>
 	private void InjectCrossChunkStructures(ChunkGenContext ctx)

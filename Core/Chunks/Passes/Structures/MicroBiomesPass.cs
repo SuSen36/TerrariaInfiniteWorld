@@ -1,5 +1,3 @@
-using System;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
@@ -9,10 +7,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 先按世界尺寸算出配额，再在整张地图上找满足条件的空腔并登记，
 /// 最后统一把空腔边缘刷成对应材质。整套流程依赖「整张地图的空腔清单」这一全局状态。
 ///
-/// 区块版不做：微型群系的每一种在原版里都已经有独立的区块实现
-/// （MossPass 的苔藓斑块、HivesPass 的蜂巢、SpiderCavesPass 的蜘蛛洞、
-/// GranitePass/MarblePass 的花岗岩与大理石团），
-/// 再保留一个全局登记层只会与它们抢同一批格子并破坏确定性。
+/// 区块版由 RegionalMicroBiomesVersion 的区域批次实现（见 RegionalTerrain.MicroBiomes）：
+/// 按配额放置死亡宝箱、薄冰斑块、剑冢等微型群系，并避开已由 Hives/Shimmer/宝箱批次占用的结构。
+/// 苔藓、蜘蛛洞、花岗岩/大理石团仍由各自独立 Pass 承担；低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
 public sealed class MicroBiomesPass : StructurePass
 {

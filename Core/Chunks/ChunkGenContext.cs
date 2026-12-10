@@ -23,7 +23,7 @@ public sealed class ChunkGenContext
 	public BiomeStream BiomeStream { get; }
 
 	/// <summary>
-	/// 可选的地表后处理修正器链。对应 MC 的 DensityFunction 组合管线。
+	/// 可选的地表后处理修正器链。
 	/// 在 TerrainPass 计算完基础地表高度后，按顺序应用此链中的每个修正器。
 	/// 其他 Mod 可通过此属性注入自定义地形修正。
 	/// </summary>
@@ -73,18 +73,18 @@ public sealed class ChunkGenContext
 	/// <summary>岩浆线 Y（对应原版 WorldGen.lavaLine）。</summary>
 	public int LavaLine { get; }
 
-	// --- 世界级服务（对应 MC NoiseRouter / BlendedNoise）---
-	/// <summary>地形轮廓服务。对应 MC NoiseRouter + DensityFunction 管线。</summary>
+	// --- 世界级服务 ---
+	/// <summary>地形轮廓服务。</summary>
 	public TerrainProfile TerrainProfile { get; }
 
-	/// <summary>群系混合器。对应 MC BlendedNoise。</summary>
+	/// <summary>群系混合器。</summary>
 	public BiomeBlender BiomeBlender { get; }
 
-	/// <summary>每区块确定性随机状态。对应 MC RandomState。</summary>
+	/// <summary>每区块确定性随机状态。</summary>
 	public ChunkRandomState RandomState { get; }
 
 	/// <summary>
-	/// 全局结构起源注册表。对应 MC StructureManager。
+	/// 全局结构起源注册表。
 	/// 所有 Chunk 生成过程中注册的结构起源统一存储于此。
 	/// </summary>
 	public StructureOriginRegistry OriginRegistry { get; }
@@ -203,7 +203,7 @@ public sealed class ChunkGenContext
 	/// <summary>
 	/// 在目标 chunk 的局部坐标写入 tile，带边界检查。
 	/// 越界会抛 ArgumentOutOfRangeException，用于在开发阶段发现意外的越界写入。
-	/// 对应 Minecraft WorldGenRegion 的 writeRadiusCutoff 守卫。
+	/// 写入范围裁剪守卫，避免跨出本 Chunk 的写入半径。
 	/// </summary>
 	public void SetTile(int localX, int localY, TileSnapshot tile)
 	{
@@ -234,7 +234,7 @@ public sealed class ChunkGenContext
 	/// <summary>
 	/// 尝试在局部坐标写入 tile，越界返回 false 而不抛异常。
 	/// 用于来源事件裁剪模式：计算来源 Chunk 的事件，只写落在目标 Chunk 内的部分。
-	/// 对应 Minecraft Carver 的 "carve within mask" 行为。
+	/// 在有效掩码范围内雕刻，不越界写入。
 	/// </summary>
 	public bool TrySetTile(int localX, int localY, TileSnapshot tile)
 	{
@@ -283,7 +283,7 @@ public sealed class ChunkGenContext
 	/// - 若坐标在当前 chunk 内：直接返回 Chunk.BiomeMap 的值（BIOMES 阶段物化结果）
 	/// - 若坐标在当前 chunk 外：通过 BiomeStream.GetBiomeAt 带扰动边界查询
 	///
-	/// 对应 Minecraft BiomeManager.getBiome(BlockPos) 的角色。
+	/// 按全局坐标查询群系。
 	/// </summary>
 	public BiomeType GetBiomeAt(int localX, int localY)
 	{

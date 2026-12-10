@@ -1,5 +1,3 @@
-using System;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>
@@ -9,9 +7,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 沿电线做连通遍历，把「连不到压力板/机关」的孤立线路整段删掉。
 /// 这是全局图遍历，天然跨 chunk，且结果取决于整张地图的线路拓扑。
 ///
-/// 区块版不做：陷阱在生成时由 Traps pass 直接成组放置，
-/// 不会产生跨 chunk 的残缺线路；运行时的 WorldGen/ClearBrokenTraps 也不会作用于已生成世界。
-/// 若将来出现残缺线路，应在运行时用一次性的世界级修复处理，而不是塞进 chunk 生成。
+/// 区块版由 RegionalRemoveBrokenTrapsVersion 的区域批次实现：按最终 pass 索引的导线位图做连通遍历，
+/// 删除连不到压力板/机关的孤立线路（见 RegionalTerrain.RemoveBrokenTraps）。
+/// 遍历受 chunk 边界约束，跨 chunk 的线路在各自批次内判定；低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
 public sealed class RemoveBrokenTrapsPass : ChunkGenPass
 {

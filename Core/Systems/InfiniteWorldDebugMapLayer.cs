@@ -12,149 +12,72 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 public sealed class InfiniteWorldDebugMapLayer : ModMapLayer
 {
-	private static readonly Color ChunkColor = Color.White;
+	private ActiveWindow? _layout;
+	private readonly List<int> _vertical = new();
+	private readonly List<int> _horizontal = new();
+	private int _threshold;
 
 	public override void Draw(ref MapOverlayDrawContext context, ref string text)
 	{
-		if (!InfiniteWorldDebugOverlaySystem.ShouldDrawOverlay())
-		{
-			return;
-		}
-
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.TryGetDebugViewSnapshot(out var window, out var activeChunks, out int chunkWidth, out int chunkHeight, out int recenterThresholdTiles))
-		{
+		if (!InfiniteWorldDebugOverlaySystem.ShouldDrawOverlay() || !system.TryGetCurrentLayout(out ActiveWindow window))
 			return;
+
+		if (_layout != window && system.TryGetDebugViewSnapshot(out _, out _, out int width, out int height, out _threshold))
+		{
+			_layout = window;
+			_vertical.Clear();
+			_horizontal.Clear();
+			for (int slot = 0; slot <= window.Columns.Length; slot++)
+			{
+				if ((slot > 0 && window.Columns[slot - 1].HasValue) || (slot < window.Columns.Length && window.Columns[slot].HasValue))
+					_vertical.Add(slot * width);
+			}
+			for (int y = 0; y < window.Height; y += height)
+				_horizontal.Add(y);
+			_horizontal.Add(window.Height);
 		}
 
+		Vector2 origin = context.MapOffset - context.MapPosition * context.MapScale;
+		Vector2 extent = origin + new Vector2(window.Width, window.Height) * context.MapScale;
+		float half = Math.Max(1f, context.MapScale) * 0.5f;
+		Rectangle clip = context.ClippingRectangle ?? new Rectangle(0, 0, Main.screenWidth, Main.screenHeight);
 		Texture2D pixel = TextureAssets.MagicPixel.Value;
-		float lineThickness = context.MapScale > 1f ? context.MapScale : 1f;
-		int leftThresholdLocalX = recenterThresholdTiles;
-		int rightThresholdLocalX = window.Width - recenterThresholdTiles;
-		Color thresholdColor = new(255, 215, 0, 220);
-		HashSet<int> verticalBoundaries = [];
-		HashSet<int> horizontalBoundaries = [];
-
-		for (int i = 0; i < activeChunks.Length; i++)
+		foreach (int boundary in _vertical)
 		{
-			ChunkCoord coord = activeChunks[i];
-			long globalStartX = coord.X * chunkWidth;
-			int localStartX = window.ToLocalX(globalStartX);
-			int localStartY = coord.Y * chunkHeight;
-			int localEndX = localStartX + chunkWidth;
-			int localEndY = localStartY + chunkHeight;
-			int clippedLeft = Math.Max(0, localStartX);
-			int clippedTop = Math.Max(0, localStartY);
-			int clippedRight = Math.Min(window.Width, localEndX);
-			int clippedBottom = Math.Min(window.Height, localEndY);
-			if (clippedLeft >= clippedRight || clippedTop >= clippedBottom)
-			{
-				continue;
-			}
-
-			verticalBoundaries.Add(clippedLeft);
-			verticalBoundaries.Add(clippedRight);
-			horizontalBoundaries.Add(clippedTop);
-			horizontalBoundaries.Add(clippedBottom);
+			float x = origin.X + boundary * context.MapScale;
+			Color color = boundary == _threshold || boundary == window.Width - _threshold ? new Color(255, 215, 0, 220) : Color.White;
+			DrawLine(new Vector4(x - half, origin.Y, x + half, extent.Y), color);
+		}
+		foreach (int boundary in _horizontal)
+		{
+			float y = origin.Y + boundary * context.MapScale;
+			DrawLine(new Vector4(origin.X, y - half, extent.X, y + half), Color.White);
 		}
 
-		List<int> sortedVerticalBoundaries = new(verticalBoundaries);
-		List<int> sortedHorizontalBoundaries = new(horizontalBoundaries);
-		sortedVerticalBoundaries.Sort();
-		sortedHorizontalBoundaries.Sort();
-
-		float mappedTop = (0f - context.MapPosition.Y) * context.MapScale + context.MapOffset.Y;
-		float mappedBottom = (window.Height - context.MapPosition.Y) * context.MapScale + context.MapOffset.Y;
-		float mappedLeft = (0f - context.MapPosition.X) * context.MapScale + context.MapOffset.X;
-		float mappedRight = (window.Width - context.MapPosition.X) * context.MapScale + context.MapOffset.X;
-		int fullPixelTop = (int)Math.Floor(Math.Min(mappedTop, mappedBottom));
-		int fullPixelBottom = (int)Math.Ceiling(Math.Max(mappedTop, mappedBottom));
-		int fullPixelLeft = (int)Math.Floor(Math.Min(mappedLeft, mappedRight));
-		int fullPixelRight = (int)Math.Ceiling(Math.Max(mappedLeft, mappedRight));
-		if (fullPixelBottom <= fullPixelTop || fullPixelRight <= fullPixelLeft)
+		// 整像素区域合并成矩形，仅边缘像素需要单独计算覆盖率。
+		void DrawLine(Vector4 bounds, Color color)
 		{
-			return;
-		}
-
-		foreach (int boundaryX in sortedVerticalBoundaries)
-		{
-			Color color = (boundaryX == leftThresholdLocalX || boundaryX == rightThresholdLocalX) ? thresholdColor : ChunkColor;
-			float centerX = (boundaryX - context.MapPosition.X) * context.MapScale + context.MapOffset.X;
-			float lineLeft = centerX - lineThickness * 0.5f;
-			float lineRight = centerX + lineThickness * 0.5f;
-			int pixelLeft = (int)Math.Floor(lineLeft);
-			int pixelRight = (int)Math.Ceiling(lineRight);
-			int drawLeft = pixelLeft;
-			int drawRight = pixelRight;
-			int drawTop = fullPixelTop;
-			int drawBottom = fullPixelBottom;
-			if (context.ClippingRectangle.HasValue)
+			float left = Math.Max(clip.Left, bounds.X);
+			float top = Math.Max(clip.Top, bounds.Y);
+			float right = Math.Min(clip.Right, bounds.Z);
+			float bottom = Math.Min(clip.Bottom, bounds.W);
+			if (left < right && top < bottom)
 			{
-				Rectangle clippingRectangle = context.ClippingRectangle.Value;
-				drawLeft = Math.Max(drawLeft, clippingRectangle.Left);
-				drawRight = Math.Min(drawRight, clippingRectangle.Right);
-				drawTop = Math.Max(drawTop, clippingRectangle.Top);
-				drawBottom = Math.Min(drawBottom, clippingRectangle.Bottom);
-			}
-
-			for (int pixelX = drawLeft; pixelX < drawRight; pixelX++)
-			{
-				float coverage = Math.Min(lineRight, pixelX + 1f) - Math.Max(lineLeft, pixelX);
-				if (coverage <= 0f)
+				int endX = (int)Math.Ceiling(right);
+				int endY = (int)Math.Ceiling(bottom);
+				for (int x = (int)Math.Floor(left); x < endX;)
 				{
-					continue;
-				}
-
-				for (int pixelY = drawTop; pixelY < drawBottom; pixelY++)
-				{
-					float heightCoverage = Math.Min(Math.Max(mappedTop, mappedBottom), pixelY + 1f) - Math.Max(Math.Min(mappedTop, mappedBottom), pixelY);
-					if (heightCoverage <= 0f)
+					int w = x < left ? 1 : Math.Max(1, (int)right - x);
+					float coverageX = Math.Min(right, x + w) - Math.Max(left, x);
+					for (int y = (int)Math.Floor(top); y < endY;)
 					{
-						continue;
+						int h = y < top ? 1 : Math.Max(1, (int)bottom - y);
+						float coverageY = Math.Min(bottom, y + h) - Math.Max(top, y);
+						Main.spriteBatch.Draw(pixel, new Rectangle(x, y, w, h), color * ((coverageX / w) * (coverageY / h)));
+						y += h;
 					}
-
-					Main.spriteBatch.Draw(pixel, new Rectangle(pixelX, pixelY, 1, 1), color * (coverage * heightCoverage));
-				}
-			}
-		}
-
-		foreach (int boundaryY in sortedHorizontalBoundaries)
-		{
-			float centerY = (boundaryY - context.MapPosition.Y) * context.MapScale + context.MapOffset.Y;
-			float lineTop = centerY - lineThickness * 0.5f;
-			float lineBottom = centerY + lineThickness * 0.5f;
-			int pixelTop = (int)Math.Floor(lineTop);
-			int pixelBottom = (int)Math.Ceiling(lineBottom);
-			int drawLeft = fullPixelLeft;
-			int drawRight = fullPixelRight;
-			int drawTop = pixelTop;
-			int drawBottom = pixelBottom;
-			if (context.ClippingRectangle.HasValue)
-			{
-				Rectangle clippingRectangle = context.ClippingRectangle.Value;
-				drawLeft = Math.Max(drawLeft, clippingRectangle.Left);
-				drawRight = Math.Min(drawRight, clippingRectangle.Right);
-				drawTop = Math.Max(drawTop, clippingRectangle.Top);
-				drawBottom = Math.Min(drawBottom, clippingRectangle.Bottom);
-			}
-
-			for (int pixelY = drawTop; pixelY < drawBottom; pixelY++)
-			{
-				float coverage = Math.Min(lineBottom, pixelY + 1f) - Math.Max(lineTop, pixelY);
-				if (coverage <= 0f)
-				{
-					continue;
-				}
-
-				for (int pixelX = drawLeft; pixelX < drawRight; pixelX++)
-				{
-					float widthCoverage = Math.Min(Math.Max(mappedLeft, mappedRight), pixelX + 1f) - Math.Max(Math.Min(mappedLeft, mappedRight), pixelX);
-					if (widthCoverage <= 0f)
-					{
-						continue;
-					}
-
-					Main.spriteBatch.Draw(pixel, new Rectangle(pixelX, pixelY, 1, 1), ChunkColor * (coverage * widthCoverage));
+					x += w;
 				}
 			}
 		}

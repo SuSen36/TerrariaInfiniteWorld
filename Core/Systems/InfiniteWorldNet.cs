@@ -16,7 +16,10 @@ internal enum InfiniteWorldPacketType : byte
 	PlayerRestorePosition,
 	TownNpcHomeTruth,
 	GlobalPingRequest,
-	GlobalPingBroadcast
+	GlobalPingBroadcast,
+	PrepareRespawn,
+	RespawnPrepared,
+	LayoutAcknowledged
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -132,6 +135,25 @@ internal static class InfiniteWorldNet
 		InfiniteWorldPacketType type = (InfiniteWorldPacketType)reader.ReadByte();
 		switch (type)
 		{
+			case InfiniteWorldPacketType.PrepareRespawn when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				GlobalTilePosition? bed = reader.ReadBoolean() ? new GlobalTilePosition(reader.ReadInt64(), reader.ReadInt32()) : null;
+				ModContent.GetInstance<InfiniteWorldSystem>().PrepareNetworkRespawn(Main.player[whoAmI], bed);
+				break;
+			case InfiniteWorldPacketType.RespawnPrepared when Main.netMode == NetmodeID.MultiplayerClient:
+				InfiniteWorldPlayer player = Main.LocalPlayer.GetModPlayer<InfiniteWorldPlayer>();
+				RespawnDestination? destination = reader.ReadBoolean() ? new RespawnDestination(new GlobalTilePosition(reader.ReadInt64(), reader.ReadInt32()), reader.ReadBoolean(), reader.ReadInt64()) : null;
+				if (Main.LocalPlayer.dead && player.AwaitingRespawn)
+				{
+					player.PreparedRespawn = destination;
+					player.AwaitingRespawn = false;
+				}
+				break;
+			case InfiniteWorldPacketType.LayoutAcknowledged when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				long revision = reader.ReadInt64();
+				InfiniteWorldPlayer sender = Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>();
+				if (sender.PendingLayoutRevision == revision)
+					sender.PendingLayoutRevision = null;
+				break;
 			case InfiniteWorldPacketType.WindowState:
 				ReceiveWindowState(reader);
 				break;
@@ -159,6 +181,13 @@ internal static class InfiniteWorldNet
 		{
 			InfiniteWorldWindowSyncState state = InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
 			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
+			if (state.IsInfiniteWorld && state.Initialized)
+			{
+				ModPacket ack = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
+				ack.Write((byte)InfiniteWorldPacketType.LayoutAcknowledged);
+				ack.Write(state.Revision);
+				ack.Send();
+			}
 		}
 	}
 

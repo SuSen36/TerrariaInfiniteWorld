@@ -33,11 +33,8 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    internal ReadOnlySpan<(int Index, TileSnapshot Tile)> InitialGrassWallChanges(ChunkCoord owner)
-    {
-        BatchField field = _batch[ChunkGenerator.RegionalGrassWallVersion - ChunkGenerator.RegionalMarbleVersion] ?? throw new InvalidOperationException("Missing grass wall layer.");
-        return field.Changes.TryGetValue(owner, out (int Index, TileSnapshot Tile)[]? changes) ? changes : ReadOnlySpan<(int, TileSnapshot)>.Empty;
-    }
+    internal IReadOnlyDictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> InitialGrassWallChanges =>
+        _batch[ChunkGenerator.RegionalGrassWallVersion - ChunkGenerator.RegionalMarbleVersion]?.Changes ?? throw new InvalidOperationException("Missing grass wall layer.");
 
     internal void ApplyBatch(ChunkGenContext ctx, int version)
     {

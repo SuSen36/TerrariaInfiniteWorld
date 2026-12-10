@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
-using TerrariaInfiniteWorld.Core.Biomes;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 /// <summary>
-/// 地形修正器静态工厂。对应 Minecraft DensityFunctions，提供所有组合算子。
+/// 地形修正器静态工厂，提供所有组合算子。
 ///
 /// 使用方式（组合式声明）：
 ///   ITerrainModifier surface = TerrainModifiers.Add(
@@ -14,7 +13,6 @@ namespace TerrariaInfiniteWorld.Core.World;
 ///   );
 ///   double h = surface.Compute(new TerrainContext(globalX: 500, y: 0));
 ///
-/// 对应 MC: net.minecraft.world.level.levelgen.DensityFunctions
 /// </summary>
 public static class TerrainModifiers
 {
@@ -26,48 +24,46 @@ public static class TerrainModifiers
 
 	// --- 常量 ---
 
-	/// <summary>常量修正器。对应 MC DensityFunctions.constant()。</summary>
+	/// <summary>常量修正器。</summary>
 	public static ITerrainModifier Constant(double value) => new ConstantModifier(value);
 
-	/// <summary>零常量。对应 MC DensityFunctions.zero()。</summary>
+	/// <summary>零常量。</summary>
 	public static readonly ITerrainModifier Zero = new ConstantModifier(0.0);
 
 	// --- 噪声 ---
 
 	/// <summary>
 	/// 确定性哈希噪声。以 (globalX, y, salt) 为种子，返回 [-amplitude, +amplitude] 范围内的值。
-	/// 对应 MC DensityFunctions.noise() + mappedNoise()。
 	/// </summary>
 	public static ITerrainModifier Noise(int seed, double amplitude, double xScale, double yScale, int salt = 0)
 		=> new NoiseModifier(seed, amplitude, xScale, yScale, salt);
 
 	// --- 二元组合 ---
 
-	/// <summary>加法。对应 MC DensityFunctions.add()。</summary>
+	/// <summary>加法。</summary>
 	public static ITerrainModifier Add(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Add, a, b);
 
-	/// <summary>乘法。对应 MC DensityFunctions.mul()。</summary>
+	/// <summary>乘法。</summary>
 	public static ITerrainModifier Mul(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Mul, a, b);
 
-	/// <summary>取最小值。对应 MC DensityFunctions.min()。</summary>
+	/// <summary>取最小值。</summary>
 	public static ITerrainModifier Min(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Min, a, b);
 
-	/// <summary>取最大值。对应 MC DensityFunctions.max()。</summary>
+	/// <summary>取最大值。</summary>
 	public static ITerrainModifier Max(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Max, a, b);
 
 	// --- 一元变换 ---
 
-	/// <summary>夹紧。对应 MC DensityFunctions.Clamp。</summary>
+	/// <summary>夹紧。</summary>
 	public static ITerrainModifier Clamp(ITerrainModifier input, double min, double max) => new ClampModifier(input, min, max);
 
-	/// <summary>一元映射。对应 MC DensityFunctions.Mapped。</summary>
+	/// <summary>一元映射。</summary>
 	public static ITerrainModifier Map(ITerrainModifier input, MappedType type) => new MappedModifier(input, type);
 
 	// --- 条件分支 ---
 
 	/// <summary>
 	/// 范围选择。input 在 [minInclusive, maxExclusive) 内时返回 whenInRange，否则返回 whenOutOfRange。
-	/// 对应 MC DensityFunctions.rangeChoice()。
 	/// </summary>
 	public static ITerrainModifier RangeChoice(
 		ITerrainModifier input, double minInclusive, double maxExclusive,
@@ -76,7 +72,7 @@ public static class TerrainModifiers
 
 	// --- 插值 ---
 
-	/// <summary>线性插值。t 应为 [0, 1] 范围。对应 MC DensityFunctions.lerp()。</summary>
+	/// <summary>线性插值。t 应为 [0, 1] 范围。</summary>
 	public static ITerrainModifier Lerp(ITerrainModifier a, ITerrainModifier t, ITerrainModifier b)
 		=> Add(Mul(a, Add(Constant(1.0), Mul(t, Constant(-1.0)))), Mul(b, t));
 
@@ -84,7 +80,6 @@ public static class TerrainModifiers
 
 	/// <summary>
 	/// Y 轴梯度。在 [fromY, toY] 范围内从 fromValue 线性过渡到 toValue。
-	/// 对应 MC DensityFunctions.yClampedGradient()。
 	/// </summary>
 	public static ITerrainModifier YGradient(int fromY, int toY, double fromValue, double toValue)
 		=> new YGradientModifier(fromY, toY, fromValue, toValue);
@@ -93,7 +88,6 @@ public static class TerrainModifiers
 
 	/// <summary>
 	/// 2D 缓存装饰器。以 columnWidth 为粒度缓存 Compute 结果。
-	/// 对应 MC DensityFunctions.cache2d()。
 	/// </summary>
 	public static ITerrainModifier Cache2D(ITerrainModifier inner, int columnWidth = 200)
 		=> new Cache2DModifier(inner, columnWidth);

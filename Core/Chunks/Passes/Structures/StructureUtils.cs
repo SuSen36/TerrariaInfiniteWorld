@@ -9,7 +9,7 @@ internal static class StructureUtils
 {
 	/// <summary>
 	/// 结构构建器注册表。映射 StructureType → IStructure，用于跨 Chunk 结构回放。
-	/// 对应 MC 的 Structure.Piece 注册。
+	/// 注册结构部件。
 	/// </summary>
 	private static readonly Dictionary<StructureType, IStructure> _builders = new();
 
@@ -20,7 +20,7 @@ internal static class StructureUtils
 
 	/// <summary>
 	/// 回放结构构建。用于跨 Chunk 放置已在其他 Chunk 注册的结构。
-	/// 对应 MC StructureStart.placeInChunk() → StructurePiece.postProcess()。
+	/// 在目标 Chunk 中放置结构并执行后处理。
 	/// </summary>
 	internal static bool TryReplayBuild(StructureType type, ChunkGenContext ctx, long originX, int originY, int seed, long chunkMinX, long chunkMaxX)
 	{

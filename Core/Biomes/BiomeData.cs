@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
-/// 群系数据定义。参考 TerraCraft BiomeData + surfaces/*.json。
+/// 群系数据定义。
 /// 定义群系的所有可配置属性，全部用 C# 代码定义（不使用 JSON）。
 /// 结算时遍历 chunk 中每个 Tile，按群系查表替换。
 /// </summary>
@@ -12,7 +12,7 @@ public class BiomeData
 	public BiomeType Type { get; }
 	public string Name { get; }
 
-	/// <summary>群系分类：Surface / Underground / Underworld。参考 TerraCraft biomeType。</summary>
+	/// <summary>群系分类：Surface / Underground / Underworld。</summary>
 	public BiomeCategory Category { get; set; } = BiomeCategory.Surface;
 
 	public double Temperature { get; set; }
@@ -33,7 +33,7 @@ public class BiomeData
 	/// <summary>地形类型权重：峡谷的相对概率。</summary>
 	public int ValleyWeight { get; set; } = 20;
 
-	// --- 图格替换表（对应 Minecraft SurfaceRules，2D 版本）---
+	// --- 图格替换表 ---
 	// 从上到下分层：ON_FLOOR → 泥土层 → 岩层顶部（sub-surface）→ 岩层深处
 	// 每层有 tile 和 wall 两种替换
 
@@ -46,7 +46,7 @@ public class BiomeData
 	/// <summary>泥土层方块替换（地表以下、岩层以上）。</summary>
 	public Dictionary<ushort, ushort> DirtLayerTileReplacements { get; } = new();
 
-	/// <summary>岩层顶部过渡层厚度（石头深度）。对应 Minecraft stone_depth 阈值。</summary>
+	/// <summary>岩层顶部过渡层厚度（石头深度）。</summary>
 	public int SubSurfaceDepth { get; set; } = 5;
 
 	/// <summary>岩层顶部过渡层方块替换（stone_depth &lt; SubSurfaceDepth）。</summary>
@@ -57,19 +57,16 @@ public class BiomeData
 
 	/// <summary>
 	/// 深层渐变起始深度（从岩层顶部往下多少格开始渐变）。
-	/// 对应 Minecraft verticalGradient 的"下层"锚点，2D 版本。
 	/// </summary>
 	public int DeepGradientStartDepth { get; set; } = 40;
 
 	/// <summary>
 	/// 深层渐变结束深度（从岩层顶部往下多少格完成渐变）。
-	/// 对应 Minecraft verticalGradient 的"上层"锚点，2D 版本。
 	/// </summary>
 	public int DeepGradientEndDepth { get; set; } = 80;
 
 	/// <summary>
 	/// 深层方块替换（在渐变带内按概率替换，越深概率越高）。
-	/// 对应 Minecraft deepslate 垂直渐变思想，2D 版本。
 	/// </summary>
 	public Dictionary<ushort, ushort> DeepLayerTileReplacements { get; } = new();
 
@@ -78,25 +75,25 @@ public class BiomeData
 	public Dictionary<ushort, ushort> SubSurfaceWallReplacements { get; } = new();
 	public Dictionary<ushort, ushort> RockLayerWallReplacements { get; } = new();
 
-	// --- 地形参数（参考 TerraCraft terrains）---
+	// --- 地形参数 ---
 	public List<BiomeTerrainInfo> Terrains { get; } = new();
 
-	// --- 树木信息（参考 TerraCraft treeInfo: styles + density）---
+	// --- 树木信息 ---
 	public BiomeTreeInfo TreeInfo { get; set; } = new();
 
-	// --- 蘑菇信息（参考 TerraCraft mushroomInfo: styles + density）---
+	// --- 蘑菇信息 ---
 	public BiomeMushroomInfo MushroomInfo { get; set; } = new();
 
-	// --- 建筑信息（参考 TerraCraft buildingInfo: buildingId + density）---
+	// --- 建筑信息 ---
 	public List<BiomeBuildingInfo> Buildings { get; } = new();
 
-	// --- 矿物组名（参考 TerraCraft oreGroupName）---
+	// --- 矿物组名 ---
 	public string OreGroupName { get; set; } = "default";
 
-	// --- 子群系（参考 TerraCraft subBiomes）---
+	// --- 子群系 ---
 	public List<BiomeSubBiomeInfo> SubBiomes { get; } = new();
 
-	// --- 液体信息（参考 TerraCraft liquidInfo）---
+	// --- 液体信息 ---
 	public BiomeLiquidInfo LiquidInfo { get; set; } = new();
 
 	// --- 装饰密度（兼容旧字段）---
@@ -104,7 +101,7 @@ public class BiomeData
 	public double FlowerDensity { get; set; }
 	public double VineDensity { get; set; }
 
-	// --- 草地覆盖（参考 TerraCraft grass: 0/1）---
+	// --- 草地覆盖 ---
 	public bool HasGrassCover { get; set; } = true;
 
 	public BiomeData(BiomeType type, string name)
@@ -114,7 +111,7 @@ public class BiomeData
 	}
 }
 
-/// <summary>群系分类。参考 TerraCraft biomeType 字段。</summary>
+/// <summary>群系分类。</summary>
 public enum BiomeCategory
 {
 	Surface,
@@ -123,7 +120,7 @@ public enum BiomeCategory
 }
 
 /// <summary>
-/// 地形修改信息。参考 TerraCraft BiomeTerrain。
+/// 地形修改信息。
 /// </summary>
 public class BiomeTerrainInfo
 {
@@ -134,7 +131,7 @@ public class BiomeTerrainInfo
 }
 
 /// <summary>
-/// 树木信息。参考 TerraCraft BiomeTreeInfo (styles + density)。
+/// 树木信息。
 /// styles: 树干方块 ID 列表（如 oak, birch, jungle 等）。
 /// density: 生成密度 [0, 1]。
 /// </summary>
@@ -145,7 +142,7 @@ public class BiomeTreeInfo
 }
 
 /// <summary>
-/// 蘑菇信息。参考 TerraCraft BiomeMushroomInfo (styles + density)。
+/// 蘑菇信息。
 /// capStyles: 蘑菇帽方块 ID 列表。
 /// stemStyle: 蘑菇柄方块 ID。
 /// density: 生成密度 [0, 1]。
@@ -158,7 +155,7 @@ public class BiomeMushroomInfo
 }
 
 /// <summary>
-/// 建筑信息。参考 TerraCraft buildingInfo。
+/// 建筑信息。
 /// 每个 BiomeBuildingInfo 描述一种建筑及其在该群系中的生成参数。
 /// </summary>
 public class BiomeBuildingInfo
@@ -166,10 +163,10 @@ public class BiomeBuildingInfo
 	/// <summary>建筑类型标识（对应 StructureType 枚举）。</summary>
 	public StructureType StructureType { get; set; }
 
-	/// <summary>生成密度（参考 TerraCraft density）。</summary>
+	/// <summary>生成密度。</summary>
 	public double Density { get; set; }
 
-	/// <summary>是否修正到地表线（参考 TerraCraft fixSurfaceLine）。</summary>
+	/// <summary>是否修正到地表线。</summary>
 	public bool FixSurfaceLine { get; set; } = true;
 
 	/// <summary>建筑在 chunk 内的 X 起始范围（局部坐标）。</summary>
@@ -180,7 +177,7 @@ public class BiomeBuildingInfo
 }
 
 /// <summary>
-/// 子群系信息。参考 TerraCraft subBiomes。
+/// 子群系信息。
 /// 在主群系内嵌入子群系区域（如丛林内的沙漠、雪地内的冰窟等）。
 /// </summary>
 public class BiomeSubBiomeInfo
@@ -205,7 +202,7 @@ public class BiomeSubBiomeInfo
 }
 
 /// <summary>
-/// 液体信息。参考 TerraCraft liquidInfo。
+/// 液体信息。
 /// </summary>
 public class BiomeLiquidInfo
 {
@@ -218,7 +215,6 @@ public class BiomeLiquidInfo
 
 /// <summary>
 /// 自然结构类型枚举。对应原版 Terraria 的各类自然生成结构。
-/// 参考 TerraCraft buildings/ 目录下的 20 个建筑模板。
 /// </summary>
 public enum StructureType
 {
