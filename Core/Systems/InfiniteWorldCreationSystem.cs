@@ -15,6 +15,7 @@ using Terraria.Map;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using Terraria.UI;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -28,6 +29,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	private static GroupOptionButton<InfiniteWorldSizeId>[] _sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
 	private static InfiniteWorldSizeId _sizeChoice = InfiniteWorldSizeId.Infinite;
 	private static bool _creatingInfiniteWorld;
+	internal static bool CreatingBothEvils { get; private set; }
 	private static bool _limitsExtended;
 
 	private static MethodInfo? _assignRandomWorldNameMethod;
@@ -107,6 +109,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 	internal static void ClearPendingInfiniteWorldCreation()
 	{
 		_creatingInfiniteWorld = false;
+		CreatingBothEvils = false;
 	}
 
 	public override void Load()
@@ -149,6 +152,7 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		_sizeButtons = Array.Empty<GroupOptionButton<InfiniteWorldSizeId>>();
 		_sizeChoice = InfiniteWorldSizeId.Infinite;
 		_creatingInfiniteWorld = false;
+		CreatingBothEvils = false;
 		_limitsExtended = false;
 		_assignRandomWorldNameMethod = null;
 		_assignRandomWorldSeedMethod = null;
@@ -417,7 +421,8 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 		}
 
 		int sizeValue = 4;
-		int evilValue = self.HasCorruption ? 1 : self.HasCrimson ? 2 : 0;
+		bool bothEvils = self.TryGetHeaderData<InfiniteWorldSystem>(out TagCompound header) && header.GetBool(nameof(TerrainRegionSettings.BothEvils));
+		int evilValue = bothEvils ? 0 : self.HasCorruption ? 1 : self.HasCrimson ? 2 : 0;
 		int difficultyValue = self.GameMode + 1;
 		string seedText = self.SeedText;
 		if (allowCropping)
@@ -438,8 +443,10 @@ public sealed class InfiniteWorldCreationSystem : ModSystem
 			return;
 		}
 
-		cursor.EmitDelegate(() =>
+		cursor.EmitLdarg0();
+		cursor.EmitDelegate((UIWorldCreation creation) =>
 		{
+			CreatingBothEvils = _sizeChoice == InfiniteWorldSizeId.Infinite && GetCurrentEvilChoice(creation) == 0;
 			if (_sizeChoice != InfiniteWorldSizeId.Infinite)
 			{
 				_creatingInfiniteWorld = false;

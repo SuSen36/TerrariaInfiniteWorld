@@ -397,6 +397,9 @@ public sealed class BiomeStream
 		if (cont < OceanContinentalnessThreshold) return BiomeType.Ocean;
 		if (cont < BeachContinentalnessThreshold) return BiomeType.Beach;
 
+		bool crimson = _crimson;
+		if (SnowTerrain?.Regions is { BothEvils: true } regions)
+			crimson = regions.CrimsonLeft == (ChunkGeometry.FloorMod(centerX, regions.Width) < regions.Width / 2);
 		BiomeType best = BiomeType.Forest;
 		double bestDist = double.MaxValue;
 
@@ -404,7 +407,7 @@ public sealed class BiomeStream
 		{
 			if (candidate == BiomeType.Snow && SnowTerrain != null) continue;
 			BiomeType resolved = candidate == BiomeType.Corruption
-				? (_crimson ? BiomeType.Crimson : BiomeType.Corruption)
+				? (crimson ? BiomeType.Crimson : BiomeType.Corruption)
 				: candidate;
 			BiomeData data = BiomeRegistry.Get(resolved);
 

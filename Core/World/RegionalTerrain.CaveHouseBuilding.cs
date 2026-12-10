@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -164,11 +165,11 @@ internal sealed partial class RegionalTerrain
         private void PlaceHouseWall(Point at, ushort wall)
         {
             Cell(at.X, at.Y, true).WallType = wall;
-            SquareWallFrame(at.X, at.Y);
-            SquareWallFrame(at.X + 1, at.Y);
-            SquareWallFrame(at.X - 1, at.Y);
-            SquareWallFrame(at.X, at.Y - 1);
-            SquareWallFrame(at.X, at.Y + 1);
+            FrameGenerationWall(at.X, at.Y);
+            FrameGenerationWall(at.X + 1, at.Y);
+            FrameGenerationWall(at.X - 1, at.Y);
+            FrameGenerationWall(at.X, at.Y - 1);
+            FrameGenerationWall(at.X, at.Y + 1);
         }
     }
 
@@ -179,10 +180,12 @@ internal sealed partial class RegionalTerrain
             TileSnapshot part = Cell(x, y);
             bool statue = part.TileType is 105 or 506;
             bool hanging = part.TileType == 34;
+            bool workbench = part.TileType == TileID.WorkBenches;
+            bool twoByOneFurniture = workbench || part.TileType == TileID.Anvils;
             bool door = part.TileType == 10, pile = part.TileType == 185;
             (int width, int height) = part.TileType switch
             {
-                10 => (1, 3), 34 => (3, 3), 101 => (3, 4), 105 or 506 => (2, 3), 185 => (2, 1), _ => (3, 2)
+                10 => (1, 3), 34 => (3, 3), 101 => (3, 4), 105 or 506 => (2, 3), TileID.Anvils or TileID.WorkBenches or 185 => (2, 1), _ => (3, 2)
             };
             int baseX = part.FrameX / (width * 18) * width * 18;
             int baseY = part.FrameY / (height * 18) * height * 18;
@@ -196,12 +199,15 @@ internal sealed partial class RegionalTerrain
                 bool platform = _settings.StructureRules.IsPlatform(floor.TileType);
                 if (door) valid &= floor.Slope == 0 && house.IsCaveFrameSupport(floor.TileType);
                 valid &= hanging || floor.HasTile && !floor.Inactive && !floor.HalfBlock &&
-                    (house.IsCaveFrameSupport(floor.TileType) || platform || floor.TileType is 14 or 16 or 18 or 87 or 88 or 101 or 469) &&
+                    (house.IsCaveFrameSupport(floor.TileType) || platform || workbench && _settings.StructureRules.IsSolidTop(floor.TileType) ||
+                        !twoByOneFurniture && floor.TileType is 14 or 16 or 18 or 87 or 88 or 101 or 469) &&
                     (floor.Slope is not (1 or 2) || platform && floor.FrameX / 18 is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26);
                 for (int row = top; row < top + height; row++)
                 {
                     TileSnapshot tile = Cell(col, row);
-                    valid &= tile.HasTile && tile.TileType == part.TileType && (door || tile.FrameX == baseX + (col - left) * 18 && tile.FrameY == baseY + (row - top) * 18);
+                    valid &= twoByOneFurniture
+                        ? tile.TileType == part.TileType && tile.FrameX == Cell(left, y).FrameX + (col - left) * 18
+                        : tile.HasTile && tile.TileType == part.TileType && (door || tile.FrameX == baseX + (col - left) * 18 && tile.FrameY == baseY + (row - top) * 18);
                 }
             }
             if (!valid)
@@ -222,16 +228,16 @@ internal sealed partial class RegionalTerrain
                     tile.HasTile = tile.Inactive = tile.HalfBlock = tile.InvisibleBlock = tile.FullbrightBlock = false;
                     tile.TileType = tile.TileFrameNumber = tile.TileColor = 0;
                     tile.FrameX = tile.FrameY = -1;
-                    if (_settings.StructureRules.BlocksWaterDrawing(part.TileType)) SquareWallFrame(col, row);
+                    if (_settings.StructureRules.BlocksWaterDrawing(part.TileType)) house.FrameGenerationWall(col, row);
                     for (int i = col - 1; i <= col + 1; i++)
                         for (int j = row - 1; j <= row + 1; j++) Frame(i, j, i == col && j == row);
                 }
                 _destroyObject = false;
-                if (pile)
+                if (pile || twoByOneFurniture)
                     for (int col = left; col < left + 2; col++)
                         for (int i = col - 1; i <= col + 1; i++)
                             for (int j = y - 1; j <= y + 1; j++) Frame(i, j, i == col && j == y);
-                if (!statue && !pile && !door)
+                if (!statue && !pile && !door && !twoByOneFurniture)
                     for (int i = left - 1; i < left + 4; i++)
                         for (int j = top - 1; j < top + 4; j++) Frame(i, j);
             }

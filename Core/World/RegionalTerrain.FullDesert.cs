@@ -2,9 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Terraria;
 using TerrariaInfiniteWorld.Core.Biomes;
-using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Persistence;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -75,6 +76,7 @@ internal sealed partial class RegionalTerrain
     private sealed partial class DesertField : RegionalTileField
     {
         private const int SurfaceMargin = 5, HiveMargin = 20;
+        private const int UnderworldDepth = 200;
         private readonly Dictionary<int,int> _surfaceByColumn = new();
         private int[] _heights = Array.Empty<int>();
         private int _mapStart, _mapBottom;
@@ -130,13 +132,26 @@ internal sealed partial class RegionalTerrain
         {
             int half = _settings.Width / 2, side = _settings.DungeonSide;
             int center = half - (_random.Next(half) / 8 + half / 8) * side, tries = 0, sweeps = 0;
-            double scale = _settings.Width / 4200.0;
+            double scale = (double)_settings.Width / WorldGen.WorldSizeSmallX;
+            // 混合尺寸窗口沿纵轴采用母本同高度的世界规格，横轴仍按区域宽度计算。
+            int verticalWidth = _settings.Width;
+            if (_settings.ColumnMode == TerrainColumnMode.Continuous)
+            {
+                int widthForHeight = _settings.Height switch
+                {
+                    <= WorldGen.WorldSizeSmallY => WorldGen.WorldSizeSmallX,
+                    <= WorldGen.WorldSizeMediumY => WorldGen.WorldSizeMediumX,
+                    _ => WorldGen.WorldSizeLargeX
+                };
+                verticalWidth = Math.Min(verticalWidth, widthForHeight);
+            }
+            double verticalScale = (double)verticalWidth / WorldGen.WorldSizeSmallX;
             _columns = (int)(80.0 * scale);
             int width = _columns * 4;
             while (true)
             {
-                _clusterRows = (int)((_random.NextDouble() * 0.5 + 1.5) * 170.0 * scale);
-                if (_settings.Remix) _clusterRows = (int)(340.0 * scale);
+                _clusterRows = (int)((_random.NextDouble() * 0.5 + 1.5) * 170.0 * verticalScale);
+                if (_settings.Remix) _clusterRows = (int)(340.0 * verticalScale);
                 int left = center - width / 2;
                 ReadSurface(left - SurfaceMargin, width + SurfaceMargin * 2);
                 bool valid = true;
@@ -147,7 +162,10 @@ internal sealed partial class RegionalTerrain
                 if (valid)
                 {
                     int top = (int)(_mapAverage + _mapBottom) / 2, hiveTop = top + _random.Next(40, 60);
-                    int height = _clusterRows * 2, shift = _settings.Anniversary ? (int)(20 * scale) : 0;
+                    // 地狱上沿之上保留蜂巢外圈和装饰刷新的邻格，簇布局与写入使用同一行数。
+                    if (_settings.ColumnMode == TerrainColumnMode.Continuous)
+                        _clusterRows = Math.Min(_clusterRows, (_settings.Height - UnderworldDepth - HiveMargin - 3 - hiveTop) / 2);
+                    int height = _clusterRows * 2, shift = _settings.Anniversary ? (int)(20 * verticalScale) : 0;
                     Combined = new Rectangle(left, top, width, hiveTop + height - top);
                     Hive = new Rectangle(left, hiveTop + shift, width, height - shift);
                     _sand = new Rectangle(left, top, width, hiveTop + height / 2 - top + shift);

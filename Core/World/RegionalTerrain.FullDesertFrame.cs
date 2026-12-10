@@ -31,6 +31,13 @@ internal sealed partial class RegionalTerrain
     {
         private static readonly Point[] Neighbors = { new(0,-1), new(0,1), new(-1,0), new(1,0), new(-1,-1), new(1,-1), new(-1,1), new(1,1) };
         private static readonly Edge[] Opposite = { Edge.Down, Edge.Up, Edge.Right, Edge.Left };
+        private static readonly byte[,] CaveHouseMarbleFrameVariants =
+        {
+            { 1, 3, 1 },
+            { 0, 2, 0 },
+            { 1, 1, 3 },
+            { 0, 0, 2 }
+        };
         internal readonly Dictionary<ChunkCoord, List<(int X, int Y, int Order)>> Water = new();
         internal int LiquidCount { get; set; }
         private int _reframeDepth;
@@ -41,7 +48,7 @@ internal sealed partial class RegionalTerrain
             get => _frameMerge;
             set { _frameMerge = value; LastMaterialMerge = value; }
         }
-        private bool _destroyObject;
+        protected bool _destroyObject;
         protected bool FramingStructureObjects;
         protected bool LateCaveFraming;
 
@@ -62,7 +69,7 @@ internal sealed partial class RegionalTerrain
                 {
                     QueueFrameLiquid(x, y);
                 }
-                if (this is BatchField { FramingCaveHouses: true } house && !_destroyObject && tile.HasTile && (tile.TileType is 10 or 14 or 34 or 86 or 87 or 101 or 105 or 186 or 377 or 469 or 506 || tile.TileType == 185 && tile.FrameY == 18))
+                if (this is BatchField { FramingCaveHouses: true } house && !_destroyObject && tile.HasTile && (tile.TileType is 10 or 14 or TileID.WorkBenches or 34 or 86 or 87 or 101 or 105 or 186 or 377 or 469 or 506 || tile.TileType == 185 && tile.FrameY == 18 || tile.TileType == TileID.Anvils && _settings.ColumnMode == TerrainColumnMode.VanillaReference))
                     FrameHouseFurniture(x, y, house);
                 else if (LateCaveFraming && !_destroyObject && tile.HasTile && tile.TileType is 12 or 639 && this is BatchField crystalField)
                     FrameCaveCrystal(x, y, crystalField);
@@ -198,6 +205,14 @@ internal sealed partial class RegionalTerrain
             }
             _mergeEdges = Edge.None;
             if (reset) Cell(x,y,true).TileFrameNumber = (byte)_random.Next(3);
+            bool caveHouseMarble = material is TileID.MarbleBlock or TileID.Marble &&
+                _settings.ColumnMode == TerrainColumnMode.VanillaReference && this is BatchField { FramingCaveHouses: true };
+            if (caveHouseMarble && material == TileID.MarbleBlock)
+            {
+                for (int i = 0; i < n.Length; i++)
+                    if (n[i] >= 0 && TileID.Sets.BlockMergesWithMergeAllBlock[n[i]]) n[i] = material;
+            }
+            else if (caveHouseMarble) n.Replace(TileID.MarbleBlock, TileID.Marble);
             if (material == 0)
             {
                 for (int i = 0; i < 8; i++)
@@ -274,7 +289,14 @@ internal sealed partial class RegionalTerrain
             if (material == 211) n.Replace(2,211);
             if (material == 2) n.Replace(211,2);
             for (int i=0; i<n.Length; i++) if (n[i] is 165 or 187 or 484 or 485) n[i] = -1;
-            (int fx,int fy,Edge edges) = LateFrameRules == null ? SelectFrame(n,material,tile.TileFrameNumber,((x+y)&1)!=0) : SelectLateFrame(n,material,tile.TileFrameNumber,((x+y)&1)!=0);
+            const int LargeFrameRowOffset = 90;
+            // 坐标变体只选择图集帧，保留 reset 抽样写入的 TileFrameNumber。
+            bool marbleBlock = caveHouseMarble && material == TileID.MarbleBlock;
+            int variant = marbleBlock ? CaveHouseMarbleFrameVariants[y % 4, x % 3] : tile.TileFrameNumber;
+            bool fourthMarbleFrame = marbleBlock && variant == 3;
+            if (fourthMarbleFrame) variant = 2;
+            (int fx,int fy,Edge edges) = LateFrameRules == null ? SelectFrame(n,material,variant,((x+y)&1)!=0) : SelectLateFrame(n,material,variant,((x+y)&1)!=0);
+            if (fourthMarbleFrame) fy += LargeFrameRowOffset;
             edges |= _mergeEdges;
             _mergeEdges = edges;
             if (fx != oldX || fy != oldY)

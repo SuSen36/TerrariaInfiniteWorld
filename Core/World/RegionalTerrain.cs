@@ -4,6 +4,13 @@ using TerrainFeatureType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.Gener
 
 namespace TerrariaInfiniteWorld.Core.World;
 
+public enum TerrainColumnMode { LegacyRegional, Continuous, VanillaReference }
+
+public sealed record WorldDepthLevels(int Surface, int Rock, int Water, int Lava);
+
+public readonly record struct OceanEdge(int WaterY, int SandY);
+public sealed record OceanEdges(OceanEdge Left, OceanEdge Right);
+
 public readonly record struct UnderworldChestOrder(int First, int Second, int Third, int Fourth, int Fifth);
 
 public sealed partial record TerrainRegionSettings(int Seed, int Width, int Height, int LeftBeach, int RightBeach, int Padding,
@@ -12,6 +19,10 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
     int MarbleMin = -1, int MarbleMax = -1, int GraniteMin = -1, int GraniteMax = -1,
     ushort Copper = 7, ushort Iron = 6, ushort Silver = 9, ushort Gold = 8)
 {
+    public bool BothEvils { get; init; }
+    public TerrainColumnMode ColumnMode { get; init; }
+    public WorldDepthLevels? PublishedLevels { get; init; }
+    public OceanEdges? InitialOceanEdges { get; init; }
     public int BastCount { get; init; }
     public int BastLimit { get; init; }
     public int DungeonLocation { get; init; }
@@ -34,6 +45,7 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
 internal sealed partial class RegionalTerrain
 {
     internal readonly TerrainRegionSettings Settings;
+    internal OceanEdges? BeachEdges { get; private set; }
     internal readonly double[] Surface;
     internal readonly double[] Rock;
     private readonly double _decorationSurfaceLow, _decorationRockLow;
@@ -45,7 +57,7 @@ internal sealed partial class RegionalTerrain
     private readonly int _lastSurface, _lastRock;
     private readonly Random _terrainRandom;
 
-    internal RegionalTerrain(TerrainRegionSettings settings, long region)
+    internal RegionalTerrain(TerrainRegionSettings settings, long region, TerrainProfile profile)
     {
         Settings = settings;
         StructureNoTraps = settings.NoTraps;
@@ -101,6 +113,19 @@ internal sealed partial class RegionalTerrain
         remaining = Settings.LeftBeach + padding;
         for (int i = 0; i < Settings.Width; i++)
         {
+            if (settings.ColumnMode == TerrainColumnMode.Continuous)
+            {
+                long globalX = unchecked(region * (long)settings.Width + i);
+                (surface, rock) = profile.SampleContinuousLayers(globalX);
+                Surface[i] = surface;
+                Rock[i] = rock;
+                if (i == 0) { lowestSurface = highestSurface = surface; lowestRock = highestRock = rock; }
+                lowestSurface = Math.Min(lowestSurface, surface);
+                highestSurface = Math.Max(highestSurface, surface);
+                lowestRock = Math.Min(lowestRock, rock);
+                highestRock = Math.Max(highestRock, rock);
+                continue;
+            }
             lowestSurface = Math.Min(lowestSurface, surface);
             lowestRock = Math.Min(lowestRock, rock);
             highestSurface = Math.Max(highestSurface, surface);
@@ -194,6 +219,8 @@ internal sealed partial class RegionalTerrain
         _holeWaterLine = (_rockLayer + Settings.Height) / 2 + _terrainRandom.Next(-100, 20);
         _holeLavaLine = _holeWaterLine + _terrainRandom.Next(50, 80);
         if (Settings.Remix) _holeLavaLine = (int)(_worldSurface * 4.0 + rock) / 5;
+        if (settings.ColumnMode == TerrainColumnMode.Continuous && profile.PublishedLevels is WorldDepthLevels levels)
+            (_worldSurface, _rockLayer, _holeWaterLine, _holeLavaLine) = (levels.Surface, levels.Rock, levels.Water, levels.Lava);
         // 母本固定全局层高之后，再为候选带调整地表高界与岩层低界的间隔。
         const double minimumGap = 20.0;
         if (lowestRock < highestSurface + minimumGap)

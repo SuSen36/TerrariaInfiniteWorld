@@ -77,15 +77,15 @@ internal sealed partial class RegionalTerrain
             if (p.Y < _settings.Height && Cell(p.X, p.Y).WallType != 87)
             {
                 Cell(p.X, p.Y, true).WallType = wall;
-                FrameVarietyWall(p.X, p.Y);
-                FrameVarietyWall(p.X + 1, p.Y);
-                FrameVarietyWall(p.X - 1, p.Y);
-                FrameVarietyWall(p.X, p.Y - 1);
-                FrameVarietyWall(p.X, p.Y + 1);
+                FrameGenerationWall(p.X, p.Y);
+                FrameGenerationWall(p.X + 1, p.Y);
+                FrameGenerationWall(p.X - 1, p.Y);
+                FrameGenerationWall(p.X, p.Y - 1);
+                FrameGenerationWall(p.X, p.Y + 1);
             }
         }
 
-        private void FrameVarietyWall(int x, int y)
+        internal void FrameGenerationWall(int x, int y)
         {
             for (int col = x - 1; col <= x + 1; col++)
             {

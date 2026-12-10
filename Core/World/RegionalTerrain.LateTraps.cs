@@ -1,8 +1,7 @@
-using Terraria.ID;
-using System;
-using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
@@ -13,6 +12,7 @@ internal sealed partial class RegionalTerrain
         private Point _trapShimmer;
         private int _trapLava;
         private bool _breakingTrapObject;
+        private bool _shatteringTrapFossils;
 
         private void FrameTrapNeighbors(int x, int y)
         {
@@ -20,22 +20,32 @@ internal sealed partial class RegionalTerrain
             bool previousMode = FramingStructureObjects;
             LateFrameRules = _lateInput;
             FramingStructureObjects = true;
+            bool vanillaReference = _settings.ColumnMode == TerrainColumnMode.VanillaReference;
             for (int col=x-1;col<=x+1;col++)
                 for (int row=y-1;row<=y+1;row++)
                 {
                     Frame(col, row, col == x && row == y);
                     TileSnapshot part=Cell(col,row);
-                    if (_breakingTrapObject || !part.HasTile || part.TileType is not (12 or 28 or 105 or 138 or 664)) continue;
-                    int height=part.TileType==105?3:2;
-                    int left=col-(part.FrameX/18%2), top=row-(part.FrameY/18%height);
-                    bool valid=true;
-                    for(int dx=0;dx<2;dx++)
+                    if (!part.HasTile) continue;
+                    if (vanillaReference && part.TileType == TileID.PressurePlates)
                     {
-                        if (!TileID.Sets.Boulders[part.TileType]) valid &= LateSupport(left+dx, top+height);
+                        if (!TrapSolidTop(col, row + 1)) KillTrapTile(col, row);
+                        continue;
+                    }
+                    bool altar = vanillaReference && part.TileType == TileID.DemonAltar;
+                    if (_breakingTrapObject || !altar && part.TileType is not (12 or 28 or 105 or 138 or 664)) continue;
+                    int width = altar ? 3 : 2;
+                    int height=part.TileType==105?3:2;
+                    int left=col-(part.FrameX/18%width), top=row-(part.FrameY/18%height);
+                    bool valid=true;
+                    for(int dx=0;dx<width;dx++)
+                    {
+                        if (altar) valid &= TrapSolidTop(left + dx, top + height) && !TileID.Sets.Boulders[Cell(left + dx, top + height).TileType];
+                        else if (!TileID.Sets.Boulders[part.TileType]) valid &= LateSupport(left+dx, top+height);
                         for(int dy=0;dy<height;dy++)
                         {
                             TileSnapshot tile=Cell(left+dx,top+dy);
-                            valid &= tile.HasTile && tile.TileType==part.TileType && tile.FrameX/18%2==dx && tile.FrameY/18%height==dy;
+                            valid &= tile.HasTile && tile.TileType==part.TileType && tile.FrameX/18%width==dx && tile.FrameY/18%height==dy;
                         }
                     }
                     if (TileID.Sets.Boulders[part.TileType])
@@ -51,7 +61,7 @@ internal sealed partial class RegionalTerrain
                     }
                     if(valid) continue;
                     _breakingTrapObject=true;
-                    for(int dx=0;dx<2;dx++)
+                    for(int dx=0;dx<width;dx++)
                         for(int dy=0;dy<height;dy++)
                         {
                             TileSnapshot tile=Cell(left+dx,top+dy);
@@ -70,6 +80,18 @@ internal sealed partial class RegionalTerrain
             FramingStructureObjects = previousMode;
             LateFrameRules = previousRules;
         }
+        private bool TrapSolidTop(int x, int y)
+        {
+            TileSnapshot floor = Cell(x, y);
+            bool supported = floor.HasTile && !floor.Inactive && !floor.HalfBlock &&
+                (LateSolid(floor.TileType) || _settings.StructureRules.IsSolidTop(floor.TileType));
+            if (supported && floor.Slope is 1 or 2)
+            {
+                int frame = floor.FrameX / 18;
+                supported = _settings.StructureRules.IsPlatform(floor.TileType) && frame is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26;
+            }
+            return supported;
+        }
         private void ClearTrapTile(int x,int y)
         {
             ref TileSnapshot tile=ref Cell(x,y,true);
@@ -81,6 +103,22 @@ internal sealed partial class RegionalTerrain
             TileSnapshot above = Cell(x,y-1);
             bool protectedSupport = current.HasTile && LateSolid(current.TileType) && above.HasTile && above.TileType != current.TileType && (TileID.Sets.PreventsTileRemovalIfOnTopOfIt[above.TileType] || above.TileType == 77 || _lateInput.BasicChest[above.TileType]);
             if (protectedSupport && TileID.Sets.IsATreeTrunk[above.TileType]) protectedSupport = !(above.FrameX == 66 && above.FrameY is >= 0 and <= 44 || above.FrameX == 88 && above.FrameY is >= 66 and <= 110 || above.FrameY >= 198);
+            if (_settings.ColumnMode == TerrainColumnMode.VanillaReference && current.HasTile && current.TileType == TileID.DesertFossil && !_shatteringTrapFossils)
+            {
+                _shatteringTrapFossils = true;
+                for (int col = x - 1; col <= x + 1; col++)
+                    for (int row = y - 1; row <= y + 1; row++)
+                    {
+                        TileSnapshot fossil = Cell(col, row);
+                        if (col == x && row == y || !fossil.HasTile || fossil.TileType != TileID.DesertFossil) continue;
+                        TileSnapshot floor = Cell(col, row + 1);
+                        bool solid = floor.HasTile && !floor.Inactive && !floor.HalfBlock && floor.Slope == 0 &&
+                            LateSolid(floor.TileType) && !_settings.StructureRules.IsSolidTop(floor.TileType);
+                        int chance = !solid || col == x && row == y - 1 && !protectedSupport ? 4 : 15;
+                        if (_random.Next(chance) == 0) KillTrapTile(col, row);
+                    }
+                _shatteringTrapFossils = false;
+            }
             if(current.HasTile && !protectedSupport)
             {
                 // 每一颗碎屑均由建图 RNG 选择材质，专服也会消耗。

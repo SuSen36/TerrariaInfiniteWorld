@@ -11,6 +11,7 @@ using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.GameContent.Generation;
+using Terraria.GameContent.NetModules;
 using Terraria.ID;
 using Terraria.IO;
 using Terraria.Localization;
@@ -123,6 +124,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private delegate void HardUpdateWorldHook(HardUpdateWorldOrig orig, int i, int j);
 	private delegate void WOFTongueOrig(Player self);
 	private delegate void WOFTongueHook(WOFTongueOrig orig, Player self);
+	private delegate void BroadcastLiquidsOrig(HashSet<int> changes);
+	private delegate void BroadcastLiquidsHook(BroadcastLiquidsOrig orig, HashSet<int> changes);
 	private delegate void LiquidUpdateOrig(Liquid self);
 	private delegate void LiquidUpdateHook(LiquidUpdateOrig orig, Liquid self);
 
@@ -266,6 +269,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			MonoModHooks.Add(wofTongue, new WOFTongueHook(WOFTongueDetour));
 		}
+
+		MethodInfo broadcastLiquids = typeof(NetLiquidModule).GetMethod(nameof(NetLiquidModule.CreateAndBroadcastByChunk), new[] { typeof(HashSet<int>) })!;
+		MonoModHooks.Add(broadcastLiquids, new BroadcastLiquidsHook(BroadcastLiquidsDetour));
 
 		MethodInfo liquidUpdate = typeof(Liquid).GetMethod(nameof(Liquid.Update), BindingFlags.Public | BindingFlags.Instance);
 		if (liquidUpdate == null)
@@ -438,16 +444,21 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public static WorldGenSettings CaptureInitialWorldSettings() => CaptureInitialWorldSettingsForVersion(ChunkGenerator.DefaultWorldVersion);
 
-	public static WorldGenSettings CaptureInitialWorldSettingsForVersion(int generatorVersion)
+	public static WorldGenSettings CaptureInitialWorldSettingsForVersion(int generatorVersion) => CaptureWorldSettings(generatorVersion, TerrainColumnMode.Continuous);
+
+	public static WorldGenSettings CaptureParityWorldSettings(int generatorVersion) => CaptureWorldSettings(generatorVersion, TerrainColumnMode.VanillaReference);
+
+	private static WorldGenSettings CaptureWorldSettings(int generatorVersion, TerrainColumnMode mode)
 	{
 		int height = Main.maxTilesY;
 		int surface = (int)(height * 0.3);
 		int rock = (int)(surface + height * 0.2);
 		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
+		bool bothEvils = mode == TerrainColumnMode.Continuous && InfiniteWorldCreationSystem.CreatingBothEvils;
 		return new WorldGenSettings(seed, surface, rock, height, WorldGen.crimson, generatorVersion)
 		{
-			Regions = generatorVersion >= ChunkGenerator.RegionalJungleTreesVersion ? CaptureTerrainRegionSettings() with { ResetSolidity = (bool[])Main.tileSolid.Clone() }
-				: generatorVersion >= ChunkGenerator.RegionalTerrainVersion ? CaptureTerrainRegionSettings() : null
+			Regions = generatorVersion >= ChunkGenerator.RegionalJungleTreesVersion ? CaptureTerrainRegionSettings() with { BothEvils = bothEvils, ColumnMode = mode, ResetSolidity = (bool[])Main.tileSolid.Clone() }
+				: generatorVersion >= ChunkGenerator.RegionalTerrainVersion ? CaptureTerrainRegionSettings() with { BothEvils = bothEvils, ColumnMode = mode } : null
 		};
 	}
 
@@ -462,6 +473,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_chunkPump?.Dispose();
 		_chunkPump = null;
 		ChunkGenerator generator = new(settings);
+		if (_regionSettings != null && generator.PublishedLevels is WorldDepthLevels levels)
+			_regionSettings = _regionSettings with { PublishedLevels = levels };
 		_generator = generator;
 		if (settings.Regions != null)
 		{
@@ -839,7 +852,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		tag["saveFormatVersion"] = SaveFormatVersion;
 		tag[TerrainVersionKey] = _terrainVersion;
-		if (_regionSettings != null) tag[RegionSettingsKey] = JsonSerializer.Serialize(_regionSettings);
+		if (_regionSettings != null)
+		{
+			if (_regionSettings.PublishedLevels == null && _generator is ChunkGenerator { PublishedLevels: WorldDepthLevels levels })
+				_regionSettings = _regionSettings with { PublishedLevels = levels };
+			if (_regionSettings.InitialOceanEdges == null && _generator is ChunkGenerator { InitialOceanEdges: OceanEdges oceanEdges })
+				_regionSettings = _regionSettings with { InitialOceanEdges = oceanEdges };
+			tag[RegionSettingsKey] = JsonSerializer.Serialize(_regionSettings);
+		}
 		tag["version"] = DataVersion;
 		tag["initialized"] = _initialized;
 		tag["originX"] = AlignWindowOriginToChunk(_window?.OriginX ?? 0L);
@@ -866,6 +886,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		tag["saveKind"] = "InfiniteWorld";
+		if (_regionSettings?.BothEvils == true) tag[nameof(TerrainRegionSettings.BothEvils)] = true;
 	}
 
 	internal static bool HasInfiniteWorldHeaderTag(TagCompound tag)
@@ -1782,6 +1803,28 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		// 确定性生成模式下，群系蔓延伸用原版的全局范围判定。
 		orig(i, j);
+	}
+
+	private static void BroadcastLiquidsDetour(BroadcastLiquidsOrig orig, HashSet<int> changes)
+	{
+		// NetPacket 的 16 位长度包含 5 字节头、2 字节计数和每格 6 字节数据。
+		const int maxChanges = (ushort.MaxValue - 5 - sizeof(ushort)) / (sizeof(int) + 2 * sizeof(byte));
+		if (changes.Count <= maxChanges || !ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
+		{
+			orig(changes);
+		}
+		else
+		{
+			HashSet<int> batch = new(maxChanges);
+			foreach (int coordinate in changes)
+			{
+				batch.Add(coordinate);
+				if (batch.Count < maxChanges) continue;
+				orig(batch);
+				batch.Clear();
+			}
+			if (batch.Count != 0) orig(batch);
+		}
 	}
 
 	private static void LiquidUpdateDetour(LiquidUpdateOrig orig, Liquid self)

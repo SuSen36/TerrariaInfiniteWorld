@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -12,6 +13,7 @@ public sealed class TerrainProfile
 	private readonly CoordinateNoise _rockNoise;
 	private readonly int _seed;
 	internal TerrainRegionSettings? Regions { get; init; }
+	internal WorldDepthLevels? PublishedLevels { get; set; }
 	private readonly Dictionary<long, RegionalTerrain> _regions = new();
 
 	internal RegionalTerrain RegionAt(long globalX)
@@ -23,12 +25,32 @@ public sealed class TerrainProfile
 			if (!_regions.TryGetValue(index, out RegionalTerrain? region))
 			{
 				if (_regions.Count >= 8) _regions.Clear();
-				region = new RegionalTerrain(settings, index);
+				region = new RegionalTerrain(settings, index, this);
 				_regions.Add(index, region);
 			}
 			return region;
 		}
 	}
+	internal volatile OceanEdges? InitialOceanEdges;
+
+	internal OceanEdges ReadInitialOceanEdges(ChunkGenContext ctx)
+	{
+		OceanEdges? edges = InitialOceanEdges ?? Regions!.InitialOceanEdges;
+		if (edges == null)
+		{
+			// 旧存档或先请求远块时，从同一生产阶段取得基准岸线。常规建图已在生成海滩时保存它。
+			RegionalTerrain origin = RegionAt(0L);
+			ChunkCoord coord = new(0, 0);
+			ChunkData chunk = new(coord, ctx.Geometry.Width, ctx.Geometry.Height) { GeneratorVersion = ctx.Chunk.GeneratorVersion };
+			ChunkGenContext originContext = new(coord, ctx.Geometry, chunk, ctx.Seed, ctx.BiomeStream, ctx.MaxTilesY,
+				ctx.WorldSurfaceBase, ctx.RockLayerBase, ctx.WaterLine, ctx.LavaLine, this, ctx.BiomeBlender, ctx.OriginRegistry);
+			origin.ApplyBatch(originContext, ChunkGenerator.RegionalBeachesVersion);
+			edges = origin.BeachEdges ?? throw new InvalidOperationException("Missing initial ocean profile.");
+			InitialOceanEdges = edges;
+		}
+		return edges;
+	}
+
 	private readonly int _maxTilesY;
 	private readonly BiomeStream _biomes;
 
@@ -49,6 +71,19 @@ public sealed class TerrainProfile
 		_biomes = biomes;
 	}
 
+	internal (double Surface, double Rock) SampleContinuousLayers(long globalX)
+	{
+		double broad = _surfaceNoise.Sample(globalX, 1024) - 0.5;
+		double hills = _surfaceNoise.Sample(globalX, 256) - 0.5;
+		double detail = _surfaceNoise.Sample(globalX, 64) - 0.5;
+		double relief = broad * 0.065 + hills * 0.035 + detail * 0.010;
+		double surface = _maxTilesY * (0.215 + relief * (Regions!.Drunk ? 1.4 : 1.0));
+		double depth = _rockNoise.Sample(globalX, 512);
+		double rock = Regions.Remix ? _maxTilesY * (0.55 + 0.1 * depth)
+			: surface + _maxTilesY * (0.14 + 0.08 * depth);
+		return (surface, rock);
+	}
+
 	public double GetSurfaceY(long globalX) => GetColumnState(globalX).Surface;
 
 	public int GetSurfaceYInt(long globalX) => Regions != null ? (int)GetColumnState(globalX).Surface : (int)Math.Round(GetColumnState(globalX).Surface);
@@ -61,7 +96,12 @@ public sealed class TerrainProfile
 	public GenerationPassShared.TerrainState GetColumnState(long globalX)
 	{
 		GenerationPassShared.TerrainState state;
-		if (Regions != null)
+		if (Regions?.ColumnMode == TerrainColumnMode.Continuous)
+		{
+			(double surface, double rock) = SampleContinuousLayers(globalX);
+			state = new GenerationPassShared.TerrainState { Surface = surface, Rock = rock };
+		}
+		else if (Regions != null)
 		{
 			RegionalTerrain region = RegionAt(globalX);
 			int column = ChunkGeometry.FloorMod(globalX, Regions.Width);

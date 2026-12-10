@@ -28,23 +28,17 @@ public sealed class DynamicWorldBoundaryController
 			return;
 		}
 
-		int paddingTiles = GetPaddingTiles();
 		float vanillaBoundaryPaddingPixels = Lighting.OffScreenTiles * TileSizeInPixels;
 		float lockedLeftWorld = Math.Max(0f, _config.RecenterThresholdTiles * TileSizeInPixels - vanillaBoundaryPaddingPixels - PlayerBoundarySlackPixels);
 		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _config.RecenterThresholdTiles) * TileSizeInPixels + vanillaBoundaryPaddingPixels + PlayerBoundarySlackPixels);
-		Main.leftWorld = leftEdgeGenerated ? -paddingTiles * TileSizeInPixels : lockedLeftWorld;
-		Main.rightWorld = rightEdgeGenerated ? (window.Width + paddingTiles) * TileSizeInPixels : lockedRightWorld;
+		// 玩家碰撞与群系查询仍以当前 Main.tile 为界，加载完相邻块后由窗口平移开放新区域。
+		Main.leftWorld = leftEdgeGenerated ? 0f : lockedLeftWorld;
+		Main.rightWorld = rightEdgeGenerated ? window.Width * TileSizeInPixels : lockedRightWorld;
 	}
 
 	public void RestoreFinite()
 	{
 		Main.leftWorld = 0f;
 		Main.rightWorld = Main.maxTilesX * TileSizeInPixels;
-	}
-
-	private int GetPaddingTiles()
-	{
-		int maxSafePadding = Math.Max(0, _config.RecenterThresholdTiles - 32);
-		return Math.Clamp(_config.DynamicBoundaryPaddingTiles, 0, maxSafePadding);
 	}
 }

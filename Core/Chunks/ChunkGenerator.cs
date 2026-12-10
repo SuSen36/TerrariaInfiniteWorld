@@ -1,5 +1,5 @@
-using System.Collections.Generic;
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
@@ -152,6 +152,8 @@ public sealed class ChunkGenerator : IChunkGenerator
 	public int ActiveVersion { get; }
 	internal (Rectangle Underground, Rectangle Hive, Rectangle Bounds, Rectangle Structure, bool Skip) InitialDesert => _terrainProfile.RegionAt(0L).DesertState;
 	internal RegionalTerrain InitialRegion => _terrainProfile.RegionAt(0L);
+	internal WorldDepthLevels? PublishedLevels => _terrainProfile.PublishedLevels;
+	internal OceanEdges? InitialOceanEdges => _terrainProfile.InitialOceanEdges;
 	internal int InitialJungleExit => _terrainProfile.RegionAt(0L).JungleExit;
 
 	public ChunkGenerator(int seed, int surfaceY, int rockY, int generatorVersion = DirectSamplingVersion)
@@ -182,6 +184,18 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 		_terrainProfile = new TerrainProfile(settings.Seed, _maxTilesY, _biomeStream) { Regions = settings.Regions };
 
+		if (settings.Regions is { ColumnMode: TerrainColumnMode.Continuous } regionSettings)
+		{
+			WorldDepthLevels? levels = regionSettings.PublishedLevels;
+			if (levels == null)
+			{
+				RegionalTerrain initial = _terrainProfile.RegionAt(0L);
+				(int surface, int rock) = initial.WorldLayers;
+				levels = new WorldDepthLevels(surface, rock, initial.TerrainPassLayers.Water, initial.TerrainPassLayers.Lava);
+			}
+			_terrainProfile.PublishedLevels = levels;
+			(_worldSurfaceBase, _rockLayerBase, _waterLine, _lavaLine) = (levels.Surface, levels.Rock, levels.Water, levels.Lava);
+		}
 		if (ActiveVersion >= RegionalSnowVersion) _biomeStream.SnowTerrain = _terrainProfile;
 		_biomeBlender = new BiomeBlender(_biomeStream);
 

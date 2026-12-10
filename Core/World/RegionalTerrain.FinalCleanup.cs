@@ -151,7 +151,7 @@ internal sealed partial class RegionalTerrain
                 foreach (int above in index.Rows(FinalMask.Wall, x, 2, _region._worldSurface - 1))
                 {
                     int y = above + 1;
-                    if (Cell(x, y).WallType != 0) continue;
+                    if (index.Has(FinalMask.Wall, x, y)) continue;
                     pending.Clear();
                     visited.Clear();
                     border.Clear();
@@ -159,14 +159,15 @@ internal sealed partial class RegionalTerrain
                     while (visited.Count < 150 && pending.TryDequeue(out Point pos))
                     {
                         if (!InsideDecorationRegion(pos.X, pos.Y, 1) || !visited.Add(pos)) continue;
-                        TileSnapshot tile = Cell(pos.X, pos.Y);
-                        if (tile.WallType != 0)
+                        if (index.Has(FinalMask.Wall, pos.X, pos.Y))
                         {
-                            border[tile.WallType] = border.GetValueOrDefault(tile.WallType) + 1;
+                            ushort wall = Cell(pos.X, pos.Y).WallType;
+                            border[wall] = border.GetValueOrDefault(wall) + 1;
                             continue;
                         }
-                        if (tile.HasTile && Cell(pos.X - 1, pos.Y).HasTile && Cell(pos.X + 1, pos.Y).HasTile &&
-                            Cell(pos.X, pos.Y - 1).HasTile && Cell(pos.X, pos.Y + 1).HasTile) continue;
+                        if (index.Has(FinalMask.Active, pos.X, pos.Y) && index.Has(FinalMask.Active, pos.X - 1, pos.Y) &&
+                            index.Has(FinalMask.Active, pos.X + 1, pos.Y) && index.Has(FinalMask.Active, pos.X, pos.Y - 1) &&
+                            index.Has(FinalMask.Active, pos.X, pos.Y + 1)) continue;
                         Enqueue(pos.X - 1, pos.Y);
                         Enqueue(pos.X + 1, pos.Y);
                         Enqueue(pos.X, pos.Y - 1);
@@ -179,7 +180,7 @@ internal sealed partial class RegionalTerrain
                         if (count > maximum) { maximum = count; fill = wall; }
                     foreach (Point pos in visited)
                     {
-                        if (Cell(pos.X, pos.Y).WallType != 0) continue;
+                        if (index.Has(FinalMask.Wall, pos.X, pos.Y)) continue;
                         ref TileSnapshot tile = ref Cell(pos.X, pos.Y, true);
                         tile.WallType = fill;
                         index.Observe(checked(left + pos.X), pos.Y, tile);
@@ -218,11 +219,15 @@ internal sealed partial class RegionalTerrain
             {
                 int count = 10;
                 for (int row = end; row < Math.Min(end + 10, _settings.Height); row++)
-                    if (Cell(x, row).HasTile && Cell(x, row).TileType == 314) { count = 0; break; }
+                {
+                    TileSnapshot candidate = Cell(x, row);
+                    if (candidate.HasTile && candidate.TileType == 314) { count = 0; break; }
+                }
                 while (!Cell(x, end).HasTile && count > 0 && end < _settings.Height - 50)
                 {
-                    Cell(x, end - 1, true).Slope = 0;
-                    Cell(x, end - 1, true).HalfBlock = false;
+                    ref TileSnapshot above = ref Cell(x, end - 1, true);
+                    above.Slope = 0;
+                    above.HalfBlock = false;
                     ref TileSnapshot fill = ref Cell(x, end, true);
                     fill.TileType = type;
                     fill.HasTile = true;
@@ -231,21 +236,25 @@ internal sealed partial class RegionalTerrain
                     end++;
                     count--;
                 }
-                if (count == 0 && !Cell(x, end).HasTile)
+                TileSnapshot last = Cell(x, end);
+                if (count == 0 && !last.HasTile)
                 {
-                    Cell(x, end, true).TileType = support;
-                    Cell(x, end, true).HasTile = true;
+                    ref TileSnapshot foundation = ref Cell(x, end, true);
+                    foundation.TileType = support;
+                    foundation.HasTile = true;
                 }
-                else if (Cell(x, end).HasTile && LateSolid(Cell(x, end).TileType) && !_settings.DecorationRules.SolidTops[Cell(x, end).TileType])
+                else if (last.HasTile && LateSolid(last.TileType) && !_settings.DecorationRules.SolidTops[last.TileType])
                 {
-                    Cell(x, end, true).Slope = 0;
-                    Cell(x, end, true).HalfBlock = false;
+                    ref TileSnapshot foundation = ref Cell(x, end, true);
+                    foundation.Slope = 0;
+                    foundation.HalfBlock = false;
                 }
             }
             else if (LateSolid(below.TileType) && !_settings.DecorationRules.SolidTops[below.TileType] && (below.Slope is 1 or 2 || below.HalfBlock))
             {
-                Cell(x, end, true).Slope = 0;
-                Cell(x, end, true).HalfBlock = false;
+                ref TileSnapshot foundation = ref Cell(x, end, true);
+                foundation.Slope = 0;
+                foundation.HalfBlock = false;
             }
             else Cell(x, y, true).TileType = support;
             return end;

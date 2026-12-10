@@ -50,8 +50,9 @@ internal sealed partial class RegionalTerrain
                     if (OceanDepths(x, y) || StalacHas(FinalMask.Active, x, y) || _random.Next(5) != 0) continue;
                     if (StalacHas(FinalMask.Typed, x, y - 1) || StalacHas(FinalMask.Typed, x, y + 1) || StalacHas(FinalMask.Typed, x, y))
                     {
-                        if (CanLevel(Cell(x, y - 1).TileType) && !Cell(x, y + 1).HasTile) Cell(x, y - 1, true).Slope = 0;
-                        if (CanLevel(Cell(x, y + 1).TileType) && !Cell(x, y - 1).HasTile) Cell(x, y + 1, true).Slope = 0;
+                        TileSnapshot above = Cell(x, y - 1), below = Cell(x, y + 1);
+                        if (CanLevel(above.TileType) && !below.HasTile) Cell(x, y - 1, true).Slope = 0;
+                        if (CanLevel(below.TileType) && !above.HasTile) Cell(x, y + 1, true).Slope = 0;
                         PlaceTight(x, y);
                     }
                     else if (!StalacHas(FinalMask.Shimmer, x, y))

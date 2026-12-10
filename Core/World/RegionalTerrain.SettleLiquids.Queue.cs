@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -49,9 +48,13 @@ internal sealed partial class RegionalTerrain
             foreach ((int x, int y) in IndexedSettleColumns())
             {
                 if (x < 1 || y < 1 || x >= _settings.Width - 1 || y >= _settings.Height - 1) continue;
-                TileSnapshot current = Cell(x, y);
+                ref TileSnapshot current = ref Cell(x, y);
                 if (current.CheckingLiquid) Cell(x, y, true).CheckingLiquid = false;
-                if (current.LiquidAmount == 0) continue;
+                if (current.LiquidAmount == 0)
+                {
+                    if (UsesSettleQueue) _settleColumns[x][y >> 6] &= ~(1UL << (y & 63));
+                    continue;
+                }
                 if (BlocksInitialLiquid(current))
                 {
                     ref TileSnapshot solid = ref Cell(x, y, true);
@@ -61,11 +64,10 @@ internal sealed partial class RegionalTerrain
                 }
                 if (current.HasTile && _settings.StructureRules.DiesInLiquid(current))
                 {
-                    if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && current.TileType == 28) KillDecorationTile(x, y);
+                    if (UsesSettleQueue && current.TileType is 12 or 28 or 34) KillSettleTile(x, y);
                     else if (current.TileType is 51 or 484) BreakLiquidContactTile(x, y);
                     else BreakSettleObject(x, y);
                     AdoptSettleFrameEvents();
-                    current = Cell(x, y);
                 }
                 TileSnapshot below = Cell(x, y + 1);
                 if (!BlocksInitialLiquid(below) && below.LiquidAmount < byte.MaxValue)
@@ -251,7 +253,65 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        internal bool UsesSettleQueue => _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && _settleActive != null;
+        internal bool IsSecondLiquidSettlement => _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && IsSettlingLiquids;
+        internal bool UsesSettleQueue => IsSecondLiquidSettlement && _settleActive != null;
+
+        internal void FrameSettleFurniture(int x, int y)
+        {
+            TileSnapshot part = Cell(x, y);
+            ushort type = part.TileType;
+            int width = type == 34 ? 3 : 2, height = type == 16 ? 1 : width;
+            int left = x - part.FrameX / 18 % width, top = y - part.FrameY / 18 % height;
+            int baseX = part.FrameX / (18 * width) * (18 * width), baseY = part.FrameY / (18 * height) * (18 * height);
+            if (!_destroyingPile)
+            {
+                bool intact = true;
+                for (int col = left; col < left + width; col++)
+                {
+                    ref TileSnapshot floor = ref Cell(col, top + height);
+                    if (type == 16)
+                        intact &= floor.HasTile && !floor.Inactive && !floor.HalfBlock &&
+                            (_suffixSolid![floor.TileType] || _settings.StructureRules.IsSolidTop(floor.TileType)) &&
+                            (floor.Slope is not (1 or 2) || _settings.StructureRules.IsPlatform(floor.TileType) && floor.FrameX / 18 is >= 12 and <= 16 or >= 25 and <= 26);
+                    for (int row = top; row < top + height; row++)
+                    {
+                        ref TileSnapshot tile = ref Cell(col, row);
+                        intact &= tile.TileType == type && tile.FrameX == baseX + (col - left) * 18 &&
+                            (type == 16 || tile.HasTile && tile.FrameY == baseY + (row - top) * 18);
+                    }
+                }
+                if (type == 34)
+                {
+                    ref TileSnapshot anchor = ref Cell(left + 1, top - 1);
+                    intact &= anchor.HasTile && !anchor.Inactive && DecorationMaterialSolid(anchor.TileType);
+                }
+                if (!intact)
+                {
+                    _destroyingPile = true;
+                    for (int col = left; col < left + width; col++)
+                        for (int row = top; row < top + height; row++)
+                            if (Cell(col, row) is { HasTile: true } tile && tile.TileType == type) KillSettleTile(col, row);
+                    _destroyingPile = false;
+                    if (type == 16)
+                        for (int col = left; col < left + width; col++) FrameDecorationSquare(col, top);
+                }
+            }
+        }
+
+        private void KillSettleTile(int x, int y)
+        {
+            ref TileSnapshot tile = ref Cell(x, y);
+            if (tile.HasTile)
+            {
+                if (tile.TileType == 34)
+                    for (int dust = 0; dust < 10; dust++) _random.Next(2);
+                Cell(x, y, true);
+                tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
+                tile.TileType = tile.TileFrameNumber = tile.TileColor = 0;
+                tile.FrameX = tile.FrameY = -1;
+                FrameDecorationSquare(x, y);
+            }
+        }
 
         internal void EnqueueSettleCell(int x, int y)
         {
@@ -292,25 +352,31 @@ internal sealed partial class RegionalTerrain
         private void UpdateSettleCell(int index)
         {
             (int x, int y, int kill) = _settleActive![index];
-            TileSnapshot source = Cell(x, y);
+            ref TileSnapshot source = ref Cell(x, y);
             int initial = source.LiquidAmount;
             if (!BlocksInitialLiquid(source) && y > _settings.Height - 200 && source.LiquidKind is LiquidKind.None or LiquidKind.Water && initial > 0)
                 Cell(x, y, true).LiquidAmount -= (byte)Math.Min(2, initial);
-            if (BlocksInitialLiquid(source) || Cell(x, y).LiquidAmount == 0) kill = 999;
+            if (BlocksInitialLiquid(source) || source.LiquidAmount == 0) kill = 999;
             else
             {
-                foreach (LiquidKind kind in ReactiveLiquids)
+                // 入队只改液体队列标记；反应可能改类型，但反应后会退出此循环。
+                Span<LiquidKind> neighborKinds = stackalloc LiquidKind[LiquidNeighbors.Length];
+                for (int reaction = 0; reaction < ReactiveLiquids.Length; reaction++)
                 {
+                    LiquidKind kind = ReactiveLiquids[reaction];
                     if (source.LiquidKind == kind)
                     {
                         MergeUnderworldAt((x, y), kind);
                         AdoptSettleFrameEvents();
                         break;
                     }
-                    foreach ((int dx, int dy) in LiquidNeighbors)
-                        if (Cell(x + dx, y + dy).LiquidKind == kind) EnqueueSettleCell(x + dx, y + dy);
+                    for (int neighbor = 0; neighbor < LiquidNeighbors.Length; neighbor++)
+                    {
+                        (int dx, int dy) = LiquidNeighbors[neighbor];
+                        if (reaction == 0) neighborKinds[neighbor] = Cell(x + dx, y + dy).LiquidKind;
+                        if (neighborKinds[neighbor] == kind) EnqueueSettleCell(x + dx, y + dy);
+                    }
                 }
-                source = Cell(x, y);
                 // 反应耗尽源格后，母本仍以液体类型0继续向下检查，即使移动量为零也会唤醒下格。
                 LiquidKind flowKind = source.LiquidKind == LiquidKind.None ? LiquidKind.Water : source.LiquidKind;
                 TileSnapshot below = Cell(x, y + 1);
@@ -327,16 +393,16 @@ internal sealed partial class RegionalTerrain
                     // 下格入队可能清位，因此两格都要在 AddWater 之后置位。
                     dest.SkipLiquid = true;
                     Cell(x, y, true).SkipLiquid = true;
-                    if (Cell(x, y).LiquidAmount > 250) Cell(x, y, true).LiquidAmount = byte.MaxValue;
+                    if (source.LiquidAmount > 250) Cell(x, y, true).LiquidAmount = byte.MaxValue;
                     else if (!topUp) { EnqueueSettleCell(x - 1, y); EnqueueSettleCell(x + 1, y); }
                 }
-                if (Cell(x, y).LiquidAmount > 0) LevelSettleRow(x, y);
-                int amount = Cell(x, y).LiquidAmount;
+                if (source.LiquidAmount > 0) LevelSettleRow(x, y);
+                int amount = source.LiquidAmount;
                 if (amount == initial) kill++;
                 else if (amount == 254 && initial == byte.MaxValue) { Cell(x, y, true).LiquidAmount = byte.MaxValue; kill++; }
                 else { EnqueueSettleCell(x, y - 1); kill = 0; }
             }
-            if (Cell(x, y).SkipLiquid) Cell(x, y, true).SkipLiquid = false;
+            if (source.SkipLiquid) Cell(x, y, true).SkipLiquid = false;
             _settleActive[index] = (x, y, kill);
         }
 

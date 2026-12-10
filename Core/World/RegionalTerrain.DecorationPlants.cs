@@ -97,9 +97,18 @@ internal sealed partial class RegionalTerrain
             {
                 int x = _random.Next(40, _settings.Width / 2 - 40);
                 if (_settings.DungeonSide < 0) x += _settings.Width / 2;
-                int y = _random.Next(_settings.Height - 300);
-                while (!Cell(x, y).HasTile && y < _settings.Height - 300) y++;
-                if (!Cell(x, y).HasTile || Cell(x, y).TileType != 60) continue;
+                int bottom = _settings.Height - 300;
+                int y = _random.Next(bottom);
+                while (y < bottom)
+                {
+                    ReadOnlySpan<TileSnapshot> column = ReadStoneColumn(x, y, bottom - y);
+                    int offset = 0;
+                    while (offset < column.Length && !column[offset].HasTile) offset++;
+                    y += offset;
+                    if (offset < column.Length) break;
+                }
+                ref readonly TileSnapshot ground = ref Cell(x, y);
+                if (!ground.HasTile || ground.TileType != 60) continue;
                 y--;
                 PlaceJunglePlant((x, y), (_random.Next(8), 0));
                 if (Cell(x, y).TileType != 233) PlaceJunglePlant((x, y), (_random.Next(12), 1));

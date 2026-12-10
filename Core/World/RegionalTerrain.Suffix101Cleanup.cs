@@ -86,7 +86,7 @@ internal sealed partial class RegionalTerrain
                     int frameCol = tile.FrameX / 18, frameRow = tile.FrameY / 18;
                     int left = x - frameCol % 2, top = y - (chest ? frameRow : frameRow % 2);
                     int styleX = frameCol / 2, styleY = chest ? 0 : frameRow / 2;
-                    if (type == 31) styleX = (_settings.Drunk ? tile.WallType == 83 : _settings.Crimson) ? 1 : 0;
+                    if (type == 31 && !_settings.BothEvils) styleX = (_settings.Drunk ? tile.WallType == 83 : _settings.Crimson) ? 1 : 0;
                     else if (chest && styles.TryGetValue((left, top), out int style)) styleX = style;
                     for (int dx = 0; dx < 2; dx++)
                     {
@@ -101,7 +101,8 @@ internal sealed partial class RegionalTerrain
                             part.FrameY = (short)(dy * 18 + styleY * 36);
                         }
                         if (type == 31) continue;
-                        // 1.4.4.9 的四处支撑写入均以物件内列 0/1 寻址。
+                        // 母本把远处物件的支撑写到第 0、1 列；不要让误写的土柱穿过开放海域。
+                        if (_settings.ColumnMode != TerrainColumnMode.VanillaReference && _region.BeachEdges is OceanEdges coast && y + 2 < coast.Left.SandY) continue;
                         ref TileSnapshot support = ref Cell(dx, y + 2, true);
                         if (!support.HasTile)
                         {
@@ -158,7 +159,7 @@ internal sealed partial class RegionalTerrain
         {
             TileSnapshot altar = Cell(x, y);
             int left = x - (altar.FrameX / 18 % 3), top = y - altar.FrameY / 18;
-            int style = (_settings.Drunk ? altar.WallType == 83 : _settings.Crimson) ? 1 : 0;
+            int style = _settings.BothEvils ? altar.FrameX / 54 : (_settings.Drunk ? altar.WallType == 83 : _settings.Crimson) ? 1 : 0;
             for (int dx = 0; dx < 3; dx++)
             {
                 for (int dy = 0; dy < 2; dy++)

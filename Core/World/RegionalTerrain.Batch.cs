@@ -199,7 +199,7 @@ internal sealed partial class RegionalTerrain
                 case ChunkGenerator.RegionalDungeonVersion: GenerateDungeon(); break;
                 case ChunkGenerator.RegionalSlushVersion: GenerateSlush(); break;
                 case ChunkGenerator.RegionalMountainCavesVersion: GenerateMountainCaves(); break;
-                case ChunkGenerator.RegionalBeachesVersion: GenerateBeaches(); break;
+                case ChunkGenerator.RegionalBeachesVersion: GenerateBeaches(ctx); break;
                 case ChunkGenerator.RegionalGemsVersion: GenerateGems(); break;
                 case ChunkGenerator.RegionalGravitatingSandVersion: GenerateGravitatingSand(); break;
                 case ChunkGenerator.RegionalOceanCavesVersion: GenerateOceanCaves(); break;

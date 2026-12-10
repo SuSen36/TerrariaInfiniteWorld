@@ -32,7 +32,7 @@ internal sealed partial class RegionalTerrain
                         if (_settings.Remix) y = _random.Next(100, (int)(height * 0.9));
                     } while ((y <= oceanLevel && (x < 380 || x > width - 380)) ||
                         (long)(x - shimmer.X) * (x - shimmer.X) + (long)(y - shimmer.Y) * (y - shimmer.Y) < 150 * 150);
-                    bool crimson = _settings.Drunk ? _settings.CrimsonLeft == (x < width / 2) : _settings.Crimson;
+                    bool crimson = (_settings.Drunk || _settings.BothEvils) ? _settings.CrimsonLeft == (x < width / 2) : _settings.Crimson;
                     if (!Cell(x, y).HasTile && Cell(x, y + 1).HasTile)
                     {
                         bool nearby = false;

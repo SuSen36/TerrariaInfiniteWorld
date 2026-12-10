@@ -1,4 +1,5 @@
 using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -220,13 +221,13 @@ internal sealed partial class RegionalTerrain
                         {
                             tile.HasTile = true;
                             tile.TileType = 32;
-                            FrameDecorationSquare(i, j);
+                            FrameGroundPlantPlacement(i, j);
                         }
                         else if (num == 201 && _random.Next(13) == 0)
                         {
                             tile.HasTile = true;
                             tile.TileType = 352;
-                            FrameDecorationSquare(i, j);
+                            FrameGroundPlantPlacement(i, j);
                         }
                         else if (Cell(i, j + 1).TileType == 78 || Cell(i, j + 1).TileType == 380 || Cell(i, j + 1).TileType == 579)
                         {
@@ -286,8 +287,32 @@ internal sealed partial class RegionalTerrain
                             }
                         }
                     }
-                    if (tile.HasTile) FrameDecorationSquare(i, j);
+                    if (tile.HasTile) FrameGroundPlantPlacement(i, j);
                 }
+
+        private void FrameGroundPlantPlacement(int x, int y)
+        {
+            for (int col = x - 1; col <= x + 1; col++)
+                for (int row = y - 1; row <= y + 1; row++)
+                {
+                    if (!InsideDecorationRegion(col, row, 6)) continue;
+                    if (_version == ChunkGenerator.RegionalWeedsVersion && Cell(col, row) is { HasTile: true, TileType: TileID.LargePiles2 })
+                    {
+                        if (_lateSolid.Length == 0)
+                        {
+                            _lateSolid = (bool[])_settings.ResetSolidity.Clone();
+                            _lateSolid[484] = _lateSolid[659] = false;
+                            for (int version = ChunkGenerator.RegionalJungleChestsVersion; version < _version; version++)
+                                foreach ((ushort type, bool solid) in _region.SolidityChanges(version)) _lateSolid[type] = solid;
+                        }
+                        // 禁止地形刷帧在 Check3x2 的拆除过程中重新校验同一物件。
+                        _destroyObject = true;
+                        CheckLargePile(col, row);
+                        _destroyObject = false;
+                    }
+                    FrameDecorationTile(col, row, col == x && row == y);
+                }
+        }
 
         private void GenerateWebsAndHoney()
         {

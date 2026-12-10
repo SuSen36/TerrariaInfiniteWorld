@@ -43,10 +43,7 @@ internal sealed partial class RegionalTerrain
                 _suffixSolid![10] = _suffixSolid[138] = _suffixSolid[190] = _suffixSolid[191] = _suffixSolid[192] = _suffixSolid[484] = _suffixSolid[546] = false;
                 _suffixSolid[379] = true;
                 SuffixCandidates suffix = _region._suffixCandidates!;
-                ulong[][] rows = suffix.LiquidRows ?? throw new InvalidOperationException("Missing post-Larva liquid index.");
-                _underworldWetRows = new ulong[rows.Length][];
-                for (int y = 0; y < rows.Length; y++)
-                    if (rows[y] != null) _underworldWetRows[y] = (ulong[])rows[y].Clone();
+                _underworldWetRows = suffix.LiquidRows ?? throw new InvalidOperationException("Missing post-Larva liquid index.");
             }
             else
             {
@@ -70,7 +67,7 @@ internal sealed partial class RegionalTerrain
             _settleColumns = new ulong[_settings.Width][];
             foreach ((int x, int y) in IndexedSettleRows((0, _settings.Height - 1), (0, _settings.Width - 1)))
             {
-                TileSnapshot tile = Cell(x, y);
+                ref TileSnapshot tile = ref Cell(x, y);
                 if (tile.LiquidAmount == 0 && tile.LiquidKind == LiquidKind.Water) Cell(x, y, true).LiquidKind = LiquidKind.None;
                 if (tile.LiquidAmount > 0 || tile.CheckingLiquid) IndexSettleColumn(x, y);
             }
@@ -83,6 +80,7 @@ internal sealed partial class RegionalTerrain
                     IndexSettleColumn(x, y);
                 }
             }
+            if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion) _region._suffixCandidates!.LiquidRows = null;
             _underworldWetRows = [];
             _settleActive = new();
             _settleBuffer = new();

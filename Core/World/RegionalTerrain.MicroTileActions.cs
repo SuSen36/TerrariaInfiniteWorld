@@ -1,6 +1,5 @@
-using System;
-using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -119,8 +118,14 @@ internal sealed partial class RegionalTerrain
                     case 12 or 639:
                         if (!_destroyingPile) FrameMicroCrystal(x, y);
                         break;
-                    case 233 or 444:
+                    case TileID.Boulder:
+                        if (!_destroyingPile) FrameMicroBoulder(x, y);
+                        break;
+                    case 233 or 444 or TileID.Campfire:
                         if (!_destroyingPile) FrameMicroFootprint(x, y);
+                        break;
+                    case 185 when Cell(x, y).FrameY == 18:
+                        if (!_destroyingPile) FrameMicroGemPile(x, y);
                         break;
                     case 141:
                         if (!CoastalSupport(x, y + 1)) ExcavateMicroTrack(x, y);
@@ -131,6 +136,40 @@ internal sealed partial class RegionalTerrain
             return handled;
         }
 
+        private void FrameMicroGemPile(int x, int y)
+        {
+            int left = x - Cell(x, y).FrameX / 18 % 2;
+            TileSnapshot first = Cell(left, y), last = Cell(left + 1, y);
+            bool valid = first.TileType == 185 && last.TileType == 185 && last.FrameX == first.FrameX + 18;
+            if (first.FrameX is >= 1368 and <= 1458 && Cell(left, y + 1).TileType is not (2 or 477 or 492) && Cell(left + 1, y + 1).TileType is not (2 or 477 or 492))
+            {
+                Cell(left, y, true).FrameX -= 1368;
+                Cell(left + 1, y, true).FrameX -= 1368;
+            }
+            int style = Cell(left, y).FrameX / 36 + (Cell(left, y).FrameY / 18 - 1) * 52;
+            for (int col = left; col <= left + 1; col++)
+            {
+                TileSnapshot floor = Cell(col, y + 1);
+                ushort type = floor.TileType;
+                valid &= floor.HasTile && !floor.Inactive && !floor.HalfBlock && (LateSolid(type) || _settings.StructureRules.IsSolidTop(type)) &&
+                    (floor.Slope is not (1 or 2) || TileID.Sets.Platforms[type] && floor.FrameX / 18 is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26);
+                if (style is >= 25 and <= 30) valid &= TileID.Sets.Snow[type] || TileID.Sets.Conversion.Ice[type] || type is 162 or 224;
+                if (style is (>= 41 and <= 46) or (>= 62 and <= 64)) valid &= TileID.Sets.Conversion.Sand[type] || TileID.Sets.Conversion.HardenedSand[type] || TileID.Sets.Conversion.Sandstone[type];
+            }
+            if (!valid)
+            {
+                int frame = Cell(left, y).HasTile ? Cell(left, y).FrameX : Cell(left + 1, y).FrameX;
+                _destroyingPile = true;
+                for (int col = left; col <= left + 1; col++)
+                    if (Cell(col, y).TileType == 185) ExcavateMicroTrack(col, y);
+                _destroyingPile = false;
+
+                // 建图抑制掉落实体时，双格宝石堆仍会抽取掉落数量。
+                if (frame is >= 684 and <= 898 && (frame - 684) % 36 <= 34) _random.Next(1, 4);
+                for (int col = left - 1; col <= left + 2; col++)
+                    for (int row = y - 1; row <= y + 1; row++) MicroFrame(col, row, row == y && (col == left || col == left + 1));
+            }
+        }
         private void FrameMicroCrystal(int x, int y)
         {
             TileSnapshot crystal = Cell(x, y);
@@ -156,17 +195,51 @@ internal sealed partial class RegionalTerrain
             }
         }
 
+        private void FrameMicroBoulder(int x, int y)
+        {
+            TileSnapshot boulder = Cell(x, y);
+            int frameOffset = boulder.FrameX / 18;
+            int styleX = frameOffset > 1 ? 36 : 0;
+            int left = x - frameOffset + styleX / 18;
+            int top = y - boulder.FrameY % 36 / 18;
+            int styleY = boulder.FrameY / 36 * 36;
+            bool intact = true, supported = false;
+            for (int col = left; col < left + 2; col++)
+            {
+                ushort above = Cell(col, top - 1).TileType;
+                supported |= CoastalSupport(col, top + 2) || _lateInput.BasicChest[above] ||
+                    TileID.Sets.BasicDresser[above] || TileID.Sets.BasicChestFake[above] || above is 470 or 475;
+                for (int row = top; row < top + 2; row++)
+                {
+                    TileSnapshot part = Cell(col, row);
+                    intact &= part.HasTile && part.TileType == TileID.Boulder &&
+                        part.FrameX == styleX + (col - left) * 18 && part.FrameY == styleY + (row - top) * 18;
+                }
+            }
+            if (!intact || !supported)
+            {
+                _destroyingPile = true;
+                for (int col = left; col < left + 2; col++)
+                    for (int row = top; row < top + 2; row++)
+                        if (Cell(col, row).TileType == TileID.Boulder) ExcavateMicroTrack(col, row);
+                _destroyingPile = false;
+                for (int col = left - 1; col < left + 3; col++)
+                    for (int row = top - 1; row < top + 3; row++) MicroFrame(col, row, false);
+            }
+        }
+
         private void FrameMicroFootprint(int x, int y)
         {
             TileSnapshot tile = Cell(x, y);
             bool hive = tile.TileType == 444;
-            int width = hive || tile.FrameY >= 36 ? 2 : 3;
+            bool campfire = tile.TileType == TileID.Campfire;
+            int width = hive || !campfire && tile.FrameY >= 36 ? 2 : 3;
             int left = x - tile.FrameX / 18 % width, top = y - tile.FrameY / 18 % 2;
             int startX = tile.FrameX / (width * 18) * width * 18, startY = tile.FrameY / 36 * 36;
             bool valid = true, flooded = false;
             for (int col = left; col < left + width; col++)
             {
-                valid &= hive ? MicroSolidTile(col, top - 1) && _settings.StructureRules.AllowsAttachment(Cell(col, top - 1).TileType) :
+                valid &= campfire ? CoastalSupport(col, top + 2) : hive ? MicroSolidTile(col, top - 1) && _settings.StructureRules.AllowsAttachment(Cell(col, top - 1).TileType) :
                     MicroSolidTile(col, top + 2) && Cell(col, top + 2).TileType == 60;
                 for (int row = top; row < top + 2; row++)
                 {
@@ -182,6 +255,9 @@ internal sealed partial class RegionalTerrain
                     for (int row = top; row < top + (width == 3 ? 3 : 2); row++)
                         if (Cell(col, row).HasTile && Cell(col, row).TileType == tile.TileType) ExcavateMicroTrack(col, row);
                 _destroyingPile = false;
+                if (campfire)
+                    for (int col = left - 1; col < left + 4; col++)
+                        for (int row = top - 1; row < top + 4; row++) MicroFrame(col, row, false);
                 if (hive && !flooded)
                 {
                     long globalX = checked(_geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0)) + left);

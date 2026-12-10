@@ -9,6 +9,8 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField
     {
+        private const int CaveHouseOriginMargin = 10;
+        private const int CaveHouseScanRadius = 25;
         private bool _placingCaveHouses;
         internal bool FramingCaveHouses => _placingCaveHouses;
 
@@ -59,11 +61,16 @@ internal sealed partial class RegionalTerrain
                     int x = band == 0 ? _random.Next(80, _settings.Width - 80) : _random.Next(hive.Left, hive.Right);
                     int y = band == 0 ? _random.Next((int)(_region._surfaceHigh + 20), _settings.Height - 230) : _random.Next(hive.Top, hive.Bottom);
                     if (band == 0 && _settings.Remix) y = _random.Next(_region._worldSurface, _settings.Height - 400);
-                    bool free = band != 0 || !OceanDepths(x, y);
-                    for (int col = x - 25; free && col <= x + 25; col++)
-                        for (int row = y - 25; row <= y + 25; row++)
+                    // 母本 CaveHouseBiome.Place 在扫描前以 InWorld(origin, 10) 拒绝候选；hive 本身不裁剪。
+                    bool free = (band != 0 || !OceanDepths(x, y)) &&
+                        x >= CaveHouseOriginMargin && x < _settings.Width - CaveHouseOriginMargin &&
+                        y >= CaveHouseOriginMargin && y < _settings.Height - CaveHouseOriginMargin;
+                    for (int col = x - CaveHouseScanRadius; free && col <= x + CaveHouseScanRadius; col++)
+                        for (int row = y - CaveHouseScanRadius; row <= y + CaveHouseScanRadius; row++)
                         {
-                            TileSnapshot tile = Cell(col, row);
+                            // 母本直接读取已清空的 8401×2401 底层图；逻辑世界外的只读光环不映射到 chunk。
+                            TileSnapshot tile = (uint)col < (uint)_settings.Width && (uint)row < (uint)_settings.Height
+                                ? Cell(col, row) : default;
                             if (tile.WireRed || tile.TileType is 21 or 467) { free = false; break; }
                         }
                     if (!free) { failures++; continue; }

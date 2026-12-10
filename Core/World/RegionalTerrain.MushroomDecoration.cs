@@ -1,4 +1,4 @@
-using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 using Point = System.Drawing.Point;
 
@@ -18,19 +18,11 @@ internal sealed partial class RegionalTerrain
                     {
                         if (j >= (int)_region._worldSurface && Cell(i, j).TileType == 70 && !Cell(i, j - 1).HasTile)
                         {
-                            GrowTree(i, j);
-                            if (!Cell(i, j - 1).HasTile)
+                            for (int attempt = 0; attempt < 3 && !Cell(i, j - 1).HasTile; attempt++)
                             {
-                                GrowTree(i, j);
-                                if (!Cell(i, j - 1).HasTile)
-                                {
-                                    GrowTree(i, j);
-                                    if (!Cell(i, j - 1).HasTile)
-                                    {
-                                        PlaceMushroomOrJunglePlant((i, j - 1), 71);
-                                    }
-                                }
+                                if (GrowTree(i, j)) FrameMushroomTreePlatforms(i, j);
                             }
+                            if (!Cell(i, j - 1).HasTile) PlaceMushroomOrJunglePlant((i, j - 1), 71);
                         }
                         if (Cell(i, j).TileType == 60 && !Cell(i, j - 1).HasTile)
                         {
@@ -39,6 +31,20 @@ internal sealed partial class RegionalTerrain
                     }
                 }
             }
+        }
+
+        private void FrameMushroomTreePlatforms(int x, int ground)
+        {
+            int firstTrunk = ground;
+            while (firstTrunk > 0 && Cell(x, firstTrunk - 1) is { HasTile: true, TileType: TileID.Trees }) firstTrunk--;
+            // GrowTree 的 RangeFrame 覆盖树冠两侧和地基下方的平台。
+            for (int col = x - 3; col <= x + 3; col++)
+                for (int row = firstTrunk - 2; row <= ground + 2; row++)
+                {
+                    if (!InsideDecorationRegion(col, row, 6)) continue;
+                    TileSnapshot tile = Cell(col, row);
+                    if (tile.HasTile && _settings.DecorationRules.Platforms[tile.TileType]) FrameHellNeighbor(col, row, 0);
+                }
         }
 
         private void PlaceMushroomOrJunglePlant((int X, int Y) anchor, ushort num)
@@ -119,7 +125,7 @@ internal sealed partial class RegionalTerrain
                             }
                         }
                     }
-                    if(tile.HasTile) FrameDecorationSquare(i,j);
+                    if (tile.HasTile) FramePlantPlacementWithPots(i, j);
         }
 
         private Point PlaceCatTail(int x, int j)

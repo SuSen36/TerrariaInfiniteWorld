@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -290,10 +291,59 @@ internal sealed partial class RegionalTerrain
             }
         }
 
+        private void CheckStoneDecoration(int x, int y)
+        {
+            TileSnapshot part = Cell(x, y);
+            bool single = part.FrameY is 72 or 90;
+            bool ceiling = part.FrameY is 72 or 18 or 0;
+            int top = part.FrameY is 18 or 54 ? y - 1 : y;
+            int height = single ? 1 : 2;
+            TileSnapshot support = Cell(x, ceiling ? top - 1 : top + height);
+            int style = support.TileType switch
+            {
+                TileID.Stone => 1, TileID.SnowBlock or TileID.IceBlock => 0,
+                TileID.Sandstone or TileID.HardenedSand => 7, TileID.Granite => 8, TileID.Marble => 9,
+                TileID.FleshIce => 12, TileID.HallowedIce => 10, TileID.CorruptIce => 11,
+                TileID.Pearlstone or TileID.HallowHardenedSand or TileID.HallowSandstone => 4,
+                TileID.Ebonstone or TileID.CorruptHardenedSand or TileID.CorruptSandstone => 5,
+                TileID.Crimstone or TileID.CrimsonHardenedSand or TileID.CrimsonSandstone => 6,
+                _ when _settings.DecorationRules.Moss[support.TileType] => 1, _ => -1
+            };
+            bool valid = support.HasTile && !support.Inactive && !support.HalfBlock && support.Slope == 0 &&
+                IsJunglePassSolid(support.TileType) && style >= 0 && part.FrameX / 54 is 0 or 1 or (>= 4 and <= 12);
+            if (!single) valid &= Cell(x, top).TileType == Cell(x, top + 1).TileType && Cell(x, top).FrameX == Cell(x, top + 1).FrameX;
+            if (valid && part.FrameX / 54 != style)
+            {
+                short frame = (short)(style * 54 + _random.Next(3) * 18);
+                for (int row = top; row < top + height; row++) Cell(x, row, true).FrameX = frame;
+            }
+            else if (!valid)
+            {
+                // 母本 TileFrame 对165仍递归调用 CheckTight，不能用 destroyObject 跳过相邻装饰。
+                for (int row = top; row < top + height; row++)
+                {
+                    if (!Cell(x, row).HasTile || Cell(x, row).TileType != Cell(x, y).TileType) continue;
+                    ref TileSnapshot tile = ref Cell(x, row, true);
+                    tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
+                    tile.FrameX = tile.FrameY = -1;
+                    tile.TileType = tile.TileFrameNumber = tile.TileColor = 0;
+                    SquareFrame(x, row);
+                }
+            }
+        }
+
         private void SquareFrame(int x, int y)
         {
             for (int col = x-1; col <= x+1; col++)
-                for (int row = y-1; row <= y+1; row++) Frame(col,row,col==x && row==y);
+                for (int row = y-1; row <= y+1; row++)
+                {
+                    if (Cell(col, row).HasTile && Cell(col, row).TileType == TileID.Stalactite)
+                    {
+                        Frame(col, row, col == x && row == y);
+                        CheckStoneDecoration(col, row);
+                    }
+                    else Frame(col,row,col==x && row==y);
+                }
         }
     }
 }

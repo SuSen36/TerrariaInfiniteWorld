@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
@@ -306,7 +306,7 @@ public sealed class ChunkGenContext
 		{
 			return GetBiomeAt(LocalX(globalX), LocalY(globalY));
 		}
-		int surfaceRef = SurfaceYInt[0];
+		int surfaceRef = TerrainProfile.GetSurfaceYInt(globalX);
 		int depth = globalY - surfaceRef;
 		return BiomeStream.GetBiomeAt(globalX, depth < 0 ? 0 : depth);
 	}

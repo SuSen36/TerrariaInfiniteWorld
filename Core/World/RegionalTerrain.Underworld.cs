@@ -1190,6 +1190,12 @@ internal sealed partial class RegionalTerrain
 
         private void FrameUnderworldReaction(int x, int y)
         {
+            if (_version == ChunkGenerator.RegionalSmoothWorldVersion)
+            {
+                for (int col = x - 1; col <= x + 1; col++)
+                    for (int row = y - 1; row <= y + 1; row++) SmoothFrame(col, row, col == x && row == y);
+                return;
+            }
             if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion)
             {
                 FrameDecorationSquare(x, y);
@@ -1224,6 +1230,8 @@ internal sealed partial class RegionalTerrain
         internal void CheckUnderworldDesertObject(int x, int y)
         {
             if (_version == ChunkGenerator.RegionalFinalCleanupVersion && (_checkingDecoration || _destroyingPile)) return;
+            bool smoothWorld = _version == ChunkGenerator.RegionalSmoothWorldVersion;
+            if (smoothWorld && _destroyObject) return;
             TileSnapshot tile = Cell(x, y);
             ushort type = tile.TileType;
             int left = x - tile.FrameX % 36 / 18, top = y - tile.FrameY % 36 / 18;
@@ -1233,7 +1241,20 @@ internal sealed partial class RegionalTerrain
             {
                 TileSnapshot floor = Cell(col, top + 2);
                 bool solid = floor.HasTile && !floor.Inactive && !floor.HalfBlock && BlocksQuickWater(floor);
-                if (type == TileID.RollingCactus) supported |= solid && floor.Slope is not (1 or 2);
+                if (type == TileID.RollingCactus)
+                {
+                    bool supportsCactus = solid && floor.Slope is not (1 or 2);
+                    if (_placingCaveHouses && _settings.ColumnMode == TerrainColumnMode.VanillaReference)
+                    {
+                        // 母本 Check2x2 允许洞屋平台支撑仙人球，斜平台须有可站立的顶帧。
+                        int frame = floor.FrameX / 18;
+                        bool standableTop = floor.Slope is not (1 or 2) ||
+                            _settings.StructureRules.IsPlatform(floor.TileType) && frame is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26;
+                        supportsCactus = floor.HasTile && !floor.Inactive && !floor.HalfBlock && standableTop &&
+                            (IsCaveFrameSupport(floor.TileType) || _settings.StructureRules.IsSolidTop(floor.TileType));
+                    }
+                    supported |= supportsCactus;
+                }
                 else invalid |= !solid || floor.Slope != 0;
                 for (int row = top; row < top + 2; row++)
                 {
@@ -1243,16 +1264,20 @@ internal sealed partial class RegionalTerrain
             }
             if (!_breakingUnderworldDecoration && (invalid || type == TileID.RollingCactus && !supported))
             {
+                bool wasDestroyingObject = _destroyObject;
+                _destroyObject = true;
                 _breakingUnderworldDecoration = true;
                 for (int col = left; col < left + 2; col++)
                     for (int row = top; row < top + 2; row++)
                         if (Cell(col, row).HasTile && Cell(col, row).TileType == type) BreakLiquidContactTile(col, row);
                 _breakingUnderworldDecoration = false;
+                _destroyObject = wasDestroyingObject;
                 for (int col = left - 1; col <= left + 2; col++)
                     for (int row = top - 1; row <= top + 2; row++)
                     {
                         TileSnapshot adjacent = Cell(col, row);
-                        if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) FrameDecorationTile(col, row);
+                        if (smoothWorld) SmoothFrame(col, row);
+                        else if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) FrameDecorationTile(col, row);
                         else if (!adjacent.HasTile || !_settings.StructureRules.IsFrameImportant(adjacent.TileType) || adjacent.TileType is 165 or 187 or 484 or 485)
                             Frame(col, row, frameLiquidReaction: true);
                     }

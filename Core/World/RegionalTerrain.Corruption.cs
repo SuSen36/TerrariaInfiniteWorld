@@ -31,35 +31,31 @@ internal sealed partial class RegionalTerrain
                 int num2 = 0;
                 int num3 = _settings.Width;
                 int num4 = 0;
-                for (int i = 0; i < _settings.Width; i++)
+                for (int x = 0; x < _settings.Width; x++)
                 {
-                    for (int j = 0; (double)j < _region._worldSurface; j++)
+                    bool jungle = false;
+                    bool ice = false;
+                    for (int y = 0; y < _region._worldSurface;)
                     {
-                        if (Cell(i, j).HasTile)
+                        ReadOnlySpan<TileSnapshot> column = ReadStoneColumn(x, y, _region._worldSurface - y);
+                        foreach (ref readonly TileSnapshot tile in column)
                         {
-                            if (Cell(i, j).TileType == 60)
-                            {
-                                if (i < num)
-                                {
-                                    num = i;
-                                }
-                                if (i > num2)
-                                {
-                                    num2 = i;
-                                }
-                            }
-                            else if (Cell(i, j).TileType == 147 || Cell(i, j).TileType == 161)
-                            {
-                                if (i < num3)
-                                {
-                                    num3 = i;
-                                }
-                                if (i > num4)
-                                {
-                                    num4 = i;
-                                }
-                            }
+                            if (jungle && ice) break;
+                            if (!tile.HasTile) continue;
+                            jungle |= tile.TileType == TileID.JungleGrass;
+                            ice |= tile.TileType is TileID.SnowBlock or TileID.IceBlock;
                         }
+                        y += column.Length;
+                    }
+                    if (jungle)
+                    {
+                        num = Math.Min(x, num);
+                        num2 = x;
+                    }
+                    if (ice)
+                    {
+                        num3 = Math.Min(x, num3);
+                        num4 = x;
                     }
                 }
                 int num5 = 10;
@@ -69,6 +65,7 @@ internal sealed partial class RegionalTerrain
                 num4 += num5;
                 int num6 = 500;
                 int num7 = 100;
+                bool both = _settings.Drunk || _settings.BothEvils;
                 bool flag = _settings.Crimson;
                 double num8 = (double)_settings.Width * 0.00045;
                 if (_settings.Remix)
@@ -80,10 +77,10 @@ internal sealed partial class RegionalTerrain
                     num6 *= 2;
                     num7 *= 2;
                 }
-                if (_settings.Drunk)
+                if (both)
                 {
                     flag = true;
-                    num8 /= 2.0;
+                    if (!_settings.BothEvils) num8 /= 2.0;
                 }
                 if (flag)
                 {
@@ -104,7 +101,7 @@ internal sealed partial class RegionalTerrain
                             flag2 = true;
                             int num16 = _settings.Width / 2;
                             int num17 = 200;
-                            if (_settings.Drunk)
+                            if (both)
                             {
                                 num17 = 100;
                                 num13 = ((!_settings.CrimsonLeft) ? _random.Next((int)((double)_settings.Width * 0.5), _settings.Width - num6) : _random.Next(num6, (int)((double)_settings.Width * 0.5)));
@@ -258,7 +255,7 @@ internal sealed partial class RegionalTerrain
                     }
                     CrimPlaceHearts();
                 }
-                if (_settings.Drunk)
+                if (both)
                 {
                     flag = false;
                 }
@@ -282,7 +279,7 @@ internal sealed partial class RegionalTerrain
                             flag5 = true;
                             int num35 = _settings.Width / 2;
                             int num36 = 200;
-                            num32 = ((!_settings.Drunk) ? _random.Next(num6, _settings.Width - num6) : (_settings.CrimsonLeft ? _random.Next((int)((double)_settings.Width * 0.5), _settings.Width - num6) : _random.Next(num6, (int)((double)_settings.Width * 0.5))));
+                            num32 = ((!both) ? _random.Next(num6, _settings.Width - num6) : (_settings.CrimsonLeft ? _random.Next((int)((double)_settings.Width * 0.5), _settings.Width - num6) : _random.Next(num6, (int)((double)_settings.Width * 0.5))));
                             num33 = num32 - _random.Next(200) - 100;
                             num34 = num32 + _random.Next(200) + 100;
                             if (num33 < BeachDistance)
@@ -397,7 +394,7 @@ internal sealed partial class RegionalTerrain
                         {
                             for (int num47 = 0; num47 < _settings.Height - 50; num47++)
                             {
-                                if (Cell(num46, num47).HasTile && Cell(num46, num47).TileType == 31)
+                                if (Cell(num46, num47) is { HasTile: true, TileType: 31 })
                                 {
                                     int num48 = num46 - 13;
                                     int num49 = num46 + 13;
@@ -926,7 +923,7 @@ internal sealed partial class RegionalTerrain
             }
             for (int num6 = 0; num6 < _heartPositions.Count; num6++)
             {
-                AddShadowOrb(_heartPositions[num6].X, _heartPositions[num6].Y);
+                AddShadowOrb(_heartPositions[num6].X, _heartPositions[num6].Y, _settings.BothEvils || _settings.Crimson);
             }
         }
 
@@ -1150,7 +1147,7 @@ internal sealed partial class RegionalTerrain
                     if (!flag2)
                     {
                         flag2 = true;
-                        AddShadowOrb((int)val.X, (int)val.Y);
+                        AddShadowOrb((int)val.X, (int)val.Y, !_settings.BothEvils && _settings.Crimson);
                     }
                     else if (!flag3)
                     {
@@ -1276,7 +1273,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void AddShadowOrb(int x, int y)
+        private void AddShadowOrb(int x, int y, bool crimson)
         {
             if (x < 10 || x > _settings.Width - 10 || y < 10 || y > _settings.Height - 10)
             {
@@ -1293,7 +1290,7 @@ internal sealed partial class RegionalTerrain
                 }
             }
             short num = 0;
-            if (_settings.Crimson)
+            if (crimson)
             {
                 num += 36;
             }

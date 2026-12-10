@@ -31,7 +31,7 @@ internal sealed partial class RegionalTerrain
                 }
                 if (y < _region._worldSurface + _random.Next(3))
                 {
-                    bool crimson = _settings.Drunk ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
+                    bool crimson = (_settings.Drunk || _settings.BothEvils) ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
                     for (int col = x - 1; col <= x + 1; col++)
                     for (int row = y - 1; row <= y + 1; row++) if (index.Has(FinalMask.Convertible, col, row)) ConvertRemixMaterial(col, row, crimson);
                 }
@@ -42,12 +42,12 @@ internal sealed partial class RegionalTerrain
                     if (Cell(x, y).HasTile && Cell(x, y).TileType == 56) KillDecorationTile(x, y);
                     if (Cell(x, y).TileType is 189 or 196 or 202)
                     {
-                        bool crimson = _settings.Drunk ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
+                        bool crimson = (_settings.Drunk || _settings.BothEvils) ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
                         Cell(x, y, true).TileType = (ushort)(crimson ? 195 : 474);
                     }
                     if (Cell(x, y).WallType is 73 or 82)
                     {
-                        bool crimson = _settings.Drunk ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
+                        bool crimson = (_settings.Drunk || _settings.BothEvils) ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
                         Cell(x, y, true).WallType = (ushort)(crimson ? 77 : 233);
                     }
                 }
@@ -86,7 +86,7 @@ internal sealed partial class RegionalTerrain
             {
                 byte color = 22;
                 byte color2 = 22;
-                if (_settings.Drunk)
+                if (_settings.Drunk || _settings.BothEvils)
                 {
                     if ((_settings.CrimsonLeft && m < _settings.Width / 2) || (!_settings.CrimsonLeft && m > _settings.Width / 2))
                     {

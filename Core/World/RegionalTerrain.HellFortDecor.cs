@@ -385,8 +385,8 @@ internal sealed partial class RegionalTerrain
             if (!tile.HasTile || !_settings.StructureRules.IsFrameImportant(tile.TileType))
             {
                 int previousDepth = _reframeDepth;
-                _reframeDepth = FrameDepthLimit;
-                Edge merged = tile.HasTile && tile.TileType is 57 or 58 or 633 or 75 or 76 ? FrameHellBrick(x, y, reset) : Frame(x, y, reset, frameLiquidReaction: underworld);
+                _reframeDepth = depth;
+                Edge merged = tile.HasTile && tile.TileType is 57 or 58 or 633 or 75 or 76 ? FrameHellBrick(x, y, reset) : Frame(x, y, reset, frameLiquidReaction: underworld, callerReframes: true);
                 _reframeDepth = previousDepth;
                 TileSnapshot framed = Cell(x, y);
                 if (tile.HasTile && depth + 1 < FrameDepthLimit && tile.FrameX >= 0 && tile.FrameY >= 0 &&
@@ -480,8 +480,6 @@ internal sealed partial class RegionalTerrain
                 if (merged >= 0 && i is 2 or 3 && other.HalfBlock) merged = tile.HalfBlock ? material : other.TileType == material ? merged : -1;
                 if ((i == 1 && other.HalfBlock) || tile.HalfBlock && (i == 0 || i is 2 or 3 && merged != material)) merged = -1;
                 if (merged >= 0 && TileID.Sets.HellSpecial[material] && TileID.Sets.Ash[merged]) merged = -2;
-                if (material == TileID.Ash && merged >= 0 && TileID.Sets.HellSpecial[merged] &&
-                    (i >= 4 || (FrameHellBrick(x + step.X, y + step.Y, false) & Opposite[i]) != 0)) merged = material;
                 if (material == TileID.AshGrass)
                 {
                     // SelectFrame 的草皮图集使用草和底土两种邻接身份。
@@ -489,6 +487,23 @@ internal sealed partial class RegionalTerrain
                         merged >= 0 && BatchField.IsJunglePassBlock((ushort)merged) ? int.MaxValue : -1;
                 }
                 neighbors[i] = merged;
+            }
+            if (material == TileID.Ash)
+            {
+                neighbors.Replace(TileID.Stone, -2);
+                neighbors.Replace(TileID.AshGrass, TileID.Ash);
+                for (int i = 0; i < neighbors.Length; i++)
+                {
+                    if (neighbors[i] < 0 || !TileID.Sets.HellSpecial[neighbors[i]]) continue;
+                    if (i < 4)
+                    {
+                        Point step = Neighbors[i];
+                        // 合并探测仍是完整 TileFrame；邻块变帧会继续传播并登记沿途液体。
+                        FrameHellNeighbor(x + step.X, y + step.Y, _reframeDepth, underworld: true);
+                        if ((_mergeEdges & Opposite[i]) == 0) continue;
+                    }
+                    neighbors[i] = material;
+                }
             }
             byte variant = tile.TileFrameNumber;
             if (reset) Cell(x, y, true).TileFrameNumber = variant = (byte)_random.Next(0, 3);

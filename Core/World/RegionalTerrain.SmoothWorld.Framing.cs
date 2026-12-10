@@ -34,6 +34,39 @@ internal sealed partial class RegionalTerrain
 
     private abstract partial class RegionalTileField
     {
+        private const int SmoothLanternHeight = 2, SmoothLanternFrameStep = 18, SmoothLanternDustSamples = 10;
+
+        private void FrameSmoothLantern(int x, int y)
+        {
+            TileSnapshot part = Cell(x, y);
+            int top = y - part.FrameY / SmoothLanternFrameStep % SmoothLanternHeight;
+            int frameY = part.FrameY / (SmoothLanternFrameStep * SmoothLanternHeight) * SmoothLanternFrameStep * SmoothLanternHeight;
+            TileSnapshot upper = Cell(x, top), lower = Cell(x, top + 1), ceiling = Cell(x, top - 1);
+            bool intact = upper.TileType == TileID.HangingLanterns && lower.TileType == TileID.HangingLanterns &&
+                upper.FrameY == frameY && lower.FrameY == frameY + SmoothLanternFrameStep;
+            bool supported = ceiling.HasTile && (TileID.Sets.Platforms[ceiling.TileType] || ceiling.TileType == TileID.PlanterBox ||
+                !ceiling.Inactive && _smoothFrameTables!.Solid[ceiling.TileType] && !_settings.StructureRules.IsSolidTop(ceiling.TileType));
+            if (!_destroyObject && (!intact || !supported))
+            {
+                _destroyObject = true;
+                for (int row = top; row < top + SmoothLanternHeight; row++)
+                {
+                    ref TileSnapshot tile = ref Cell(x, row);
+                    if (!tile.HasTile || tile.TileType != TileID.HangingLanterns) continue;
+                    // Check1x2Top按上、下部件拆除；专服每格仍消耗十次碎屑材质随机数。
+                    for (int dust = 0; dust < SmoothLanternDustSamples; dust++) _random.Next(2);
+                    Cell(x, row, true);
+                    tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
+                    tile.TileType = tile.TileColor = tile.TileFrameNumber = 0;
+                    tile.FrameX = tile.FrameY = -1;
+                    for (int col = x - 1; col <= x + 1; col++)
+                        for (int neighborY = row - 1; neighborY <= row + 1; neighborY++)
+                            SmoothFrame(col, neighborY, col == x && neighborY == row);
+                }
+                _destroyObject = false;
+            }
+        }
+
         private Edge _smoothFrameMerge;
         private Edge _smoothMerge
         {
@@ -70,9 +103,14 @@ internal sealed partial class RegionalTerrain
                 suffix.FrameSuffixDecoration(i, j, material);
                 return;
             }
-            if (tile.HasTile && this is BatchField { UsesSettleQueue: true } settle && material is 3 or 24 or 61 or 71 or 73 or 74 or 110 or 113 or 201 or 233 or 637)
+            if (tile.HasTile && this is BatchField { IsSecondLiquidSettlement: true } settle && material is 3 or 24 or 61 or 71 or 73 or 74 or 110 or 113 or 201 or 233 or 637)
             {
                 settle.FrameSettlePlant(i, j, tile);
+                return;
+            }
+            if (tile.HasTile && this is BatchField { IsSecondLiquidSettlement: true } furniture && material is 12 or 16 or 34)
+            {
+                furniture.FrameSettleFurniture(i, j);
                 return;
             }
             if (tile.HasTile && this is BatchField { UsesSettleQueue: true } herbs && material is 82 or 83 or 84)
@@ -89,7 +127,8 @@ internal sealed partial class RegionalTerrain
             if (tile.HasTile && this is BatchField coastal && coastal.FrameCoastalObject(i, j)) return;
             if (!tile.HasTile || _settings.StructureRules.IsFrameImportant((ushort)material))
             {
-                if (tile.HasTile && this is BatchField { FramingPiles: true } piles) piles.FramePileObject(i, j);
+                if (tile.HasTile && material == TileID.HangingLanterns) FrameSmoothLantern(i, j);
+                else if (tile.HasTile && this is BatchField { FramingPiles: true } piles) piles.FramePileObject(i, j);
                 else if (tile.HasTile && material is 484 or 485 && this is BatchField batch) batch.CheckUnderworldDesertObject(i, j);
                 else FrameJungleTile(i, j, reset);
                 return;

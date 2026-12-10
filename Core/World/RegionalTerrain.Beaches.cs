@@ -10,8 +10,11 @@ internal sealed partial class RegionalTerrain
         internal (int X, int Y) LeftShellStart { get; private set; }
         internal (int X, int Y) RightShellStart { get; private set; }
 
-        private void GenerateBeaches()
+        private void GenerateBeaches(ChunkGenContext ctx)
         {
+            long region = ChunkGeometry.FloorDiv(ctx.ChunkStartX, _settings.Width);
+            OceanEdges? reference = region != 0 && _settings.ColumnMode == TerrainColumnMode.LegacyRegional ? ctx.TerrainProfile.ReadInitialOceanEdges(ctx) : null;
+            OceanEdge leftEdge = default, rightEdge = default;
             int floridaSide = _random.Next(4) == 0 ? _random.Next(2) : -1;
             for (int side = 0; side < 2; side++)
             {
@@ -26,8 +29,11 @@ internal sealed partial class RegionalTerrain
                 int seaLevel = floor + _random.Next(1, 5);
                 int shellX = 0, count = 0;
                 double depth = 1.0;
-                for (int x = start; x >= 0 && x < _settings.Width; x += left ? -1 : 1)
+                int span = left ? start : _settings.Width - 1 - start;
+                (double Depth, int Bed)[] columns = new (double, int)[span + 1];
+                for (int offset = 0; offset <= span; offset++)
                 {
+                    int x = left ? start - offset : start + offset;
                     if (left ? x > 30 : x < _settings.Width - 30)
                     {
                         count++;
@@ -48,9 +54,42 @@ internal sealed partial class RegionalTerrain
                         if (count < 255) depth += _random.Next(10, 20) * scale;
                     }
                     else depth += 1.0;
-                    int bed = _random.Next(15, 20);
-                    double scanBottom = seaLevel + depth + bed;
+                    columns[offset] = (depth, _random.Next(15, 20));
+                }
+                double nativeEdge = seaLevel + depth * 0.75 - 3.0;
+                OceanEdge own = new(seaLevel, (int)Math.Ceiling(nativeEdge));
+                // 偶数接缝共用初始左岸标高，奇数接缝共用右岸标高。岸线、洞穴与沙帽仍由本区域的随机序列生成。
+                OceanEdge edge = reference == null ? own : ((region & 1) == side ? reference.Left : reference.Right);
+                if (_settings.ColumnMode == TerrainColumnMode.Continuous)
+                {
+                    long shoreX = unchecked((left ? region : region + 1) * (long)_settings.Width);
+                    (double surface, double rock) = ctx.TerrainProfile.SampleContinuousLayers(shoreX);
+                    edge = new OceanEdge((int)surface, (int)Math.Ceiling(surface + (rock - surface) * 0.40));
+                }
+                if (left) leftEdge = edge;
+                else rightEdge = edge;
+                int rise = Math.Max(0, seaLevel - edge.WaterY);
+                int crest = Math.Min(span / 2, rise);
+                for (int offset = 0; offset <= span; offset++)
+                {
+                    int x = left ? start - offset : start + offset;
+                    (depth, int bed) = columns[offset];
                     double airBottom = seaLevel + depth * 0.75 - 3.0;
+                    double scanBottom = seaLevel + depth + bed;
+                    if (edge != own)
+                    {
+                        // 较高的海面在岸内先抬出干沙脊，再沿原海床曲线过渡到公共深度。
+                        double t = (double)(offset - crest) / Math.Max(1, span - crest);
+                        t = Math.Clamp(t, 0.0, 1.0);
+                        double blend = t * t * (3.0 - 2.0 * t);
+                        double shift = (edge.SandY - own.SandY) * blend;
+                        double crestBottom = seaLevel + columns[crest].Depth * 0.75 - 3.0;
+                        if (crest > 0) shift += (edge.WaterY - 1 - crestBottom) * Math.Min(1.0, (double)offset / crest) * (1.0 - blend);
+                        airBottom += shift;
+                        scanBottom = Math.Max(scanBottom, scanBottom + shift);
+                        if (offset == span) airBottom = edge.SandY;
+                    }
+                    bool seawards = crest == 0 || offset >= crest;
                     int yEnd = Math.Min(_settings.Height, (int)Math.Ceiling(scanBottom));
                     for (int y = 0; y < yEnd; y++)
                     {
@@ -60,18 +99,23 @@ internal sealed partial class RegionalTerrain
                         if (y < airBottom)
                         {
                             result.HasTile = false;
-                            if (y >= seaLevel)
+                            if (y >= edge.WaterY && seawards)
                             {
-                                result.LiquidAmount = y == seaLevel ? (byte)127 : byte.MaxValue;
-                                if (result.LiquidKind == LiquidKind.None || (y > seaLevel && result.LiquidKind == LiquidKind.Lava))
+                                result.LiquidAmount = y == edge.WaterY ? (byte)127 : byte.MaxValue;
+                                if (result.LiquidKind == LiquidKind.None || (y > edge.WaterY && result.LiquidKind == LiquidKind.Lava))
                                     result.LiquidKind = LiquidKind.Water;
-                                if (y == seaLevel && shellX == 0) shellX = x;
+                                if (y == edge.WaterY && shellX == 0) shellX = x;
+                            }
+                            else if (edge != own && offset != 0)
+                            {
+                                result.LiquidAmount = 0;
                             }
                         }
-                        else if (y > seaLevel)
+                        else if (y > seaLevel || edge != own)
                         {
                             result.TileType = 53;
                             result.HasTile = true;
+                            if (edge != own) result.LiquidAmount = 0;
                         }
                         if (result.WallType != tile.WallType || result.HasTile != tile.HasTile || result.TileType != tile.TileType ||
                             result.LiquidAmount != tile.LiquidAmount || result.LiquidKind != tile.LiquidKind) Cell(x, y, true) = result;
@@ -80,6 +124,8 @@ internal sealed partial class RegionalTerrain
                 if (left) LeftShellStart = (shellX, floor);
                 else RightShellStart = (shellX, floor);
             }
+            _region.BeachEdges = new OceanEdges(leftEdge, rightEdge);
+            if (region == 0 && _settings.ColumnMode == TerrainColumnMode.LegacyRegional) ctx.TerrainProfile.InitialOceanEdges = _region.BeachEdges;
         }
     }
 }

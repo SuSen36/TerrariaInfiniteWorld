@@ -1,9 +1,6 @@
-using System;
 using System.Collections.Generic;
-using System.Drawing;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Chunks;
 using System.Numerics;
+using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -20,16 +17,26 @@ internal sealed partial class RegionalTerrain
         internal readonly HashSet<ChunkCoord> Owners = new();
         internal readonly SortedDictionary<long, ulong[]?[]> Columns = new();
 
+        private long _lastColumnX;
+        private ulong[]?[]? _lastGroups;
+
         internal void Observe(long globalX, int y, TileSnapshot tile)
         {
             int kind = tile.HasTile ? tile.TileType switch { 2 or 192 => 0, 60 => 1, 70 => 2, 23 => 3, 199 => 4, 633 => 5,
                 _ when settings.DecorationRules.Moss[tile.TileType] => 6, _ => -1 } : -1;
             bool mud = y < surface + 20 && tile.WallType is 2 or 59;
-            if (!Columns.TryGetValue(globalX, out ulong[]?[]? groups))
+            if (globalX != _lastColumnX)
+            {
+                Columns.TryGetValue(globalX, out _lastGroups);
+                _lastColumnX = globalX;
+            }
+            ulong[]?[]? groups = _lastGroups;
+            if (groups == null)
             {
                 if (kind < 0 && !mud) return;
                 groups = new ulong[8][];
                 Columns.Add(globalX, groups);
+                _lastGroups = groups;
             }
             for (int group = 0; group < groups.Length; group++)
             {

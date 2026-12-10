@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -607,11 +606,12 @@ internal sealed partial class RegionalTerrain
             int style = part.FrameX / 54;
             int left = x - part.FrameX % 54 / 18;
             int top = y - part.FrameY % 36 / 18;
+            int height = part.TileType == 14 && style == 25 ? 1 : 2;
             bool valid = true;
             bool grass = false;
             for (int col = left; col < left + 3; col++)
             {
-                TileSnapshot ground = Cell(col, top + 2);
+                TileSnapshot ground = Cell(col, top + height);
                 ushort floor = ground.TileType;
                 valid &= PileFloor(ground);
                 grass |= floor is 2 or 477 or 492;
@@ -624,7 +624,7 @@ internal sealed partial class RegionalTerrain
                     (187, >= 29 and <= 34) => TileID.Sets.Conversion.Sand[floor] || TileID.Sets.Conversion.HardenedSand[floor] || TileID.Sets.Conversion.Sandstone[floor],
                     _ => true
                 };
-                for (int row = top; row < top + 2; row++)
+                for (int row = top; row < top + height; row++)
                 {
                     TileSnapshot other = Cell(col, row);
                     valid &= other.HasTile && other.TileType == part.TileType && other.FrameX == style * 54 + (col - left) * 18 && other.FrameY == (row - top) * 18 + part.FrameY / 36 * 36;
@@ -692,13 +692,71 @@ internal sealed partial class RegionalTerrain
         {
             TileSnapshot part = Cell(x, y);
             int type = part.TileType;
-            if (type is 186 or 187 && !_destroyingPile) CheckLargePile(x, y);
+            if (type is 14 or 186 or 187 && !_destroyingPile) CheckLargePile(x, y);
             else if (type == 178) FrameExposedGem(x, y);
             else if (type == 165) CheckStoneDecoration(x, y);
             else if (type is 484 or 485 && !_destroyingPile) CheckUnderworldDesertObject(x, y);
             else if (type == 135 && !PileFloor(Cell(x, y + 1))) KillPileNeighbor(x, y);
             else if (type == 19) FrameHellNeighbor(x, y, 0);
             else if (type == 443 && !_destroyingPile) FramePileGeyser(x, y);
+            else if (type == 15 && !_destroyingPile)
+            {
+                int styleY = part.FrameY / 40 * 40, top = part.FrameY % 40 == 18 ? y - 1 : y;
+                TileSnapshot upper = Cell(x, top), lower = Cell(x, top + 1), floor = Cell(x, top + 2);
+                bool intact = upper.TileType == type && lower.TileType == type && upper.FrameY == styleY && lower.FrameY == styleY + 18;
+                if (!intact || !PileFloor(floor) && !_settings.StructureRules.IsPlatform(floor.TileType))
+                {
+                    _destroyingPile = true;
+                    if (upper.HasTile && upper.TileType == type) KillPileNeighbor(x, top);
+                    if (lower.HasTile && lower.TileType == type) KillPileNeighbor(x, top + 1);
+                    _destroyingPile = false;
+                }
+            }
+            else if (type is 12 or 639 && !_destroyingPile)
+            {
+                int left = part.FrameX is 0 or 36 ? x : x - 1, top = part.FrameY == 0 ? y : y - 1;
+                bool intact = PileFloor(Cell(left, top + 2)) && PileFloor(Cell(left + 1, top + 2));
+                for (int index = 0; intact && index < 4; index++)
+                {
+                    TileSnapshot cell = Cell(left + index / 2, top + index % 2);
+                    intact = cell.HasTile && !cell.Inactive && cell.TileType == type;
+                }
+                if (!intact)
+                {
+                    _destroyingPile = true;
+                    for (int index = 0; index < 4; index++)
+                    {
+                        int col = left + index / 2, row = top + index % 2;
+                        TileSnapshot cell = Cell(col, row);
+                        if (cell.HasTile && cell.TileType == type) KillPileNeighbor(col, row);
+                    }
+                    _destroyingPile = false;
+                }
+            }
+            else if (type is 240 or 440 && !_destroyingPile)
+            {
+                int left = x - part.FrameX / 18 % 3, top = y - part.FrameY / 18 % 3;
+                int frameX = part.FrameX / 54 * 54, frameY = part.FrameY / 54 * 54;
+                bool intact = true;
+                for (int dx = 0; dx < 3 && intact; dx++)
+                    for (int dy = 0; dy < 3 && intact; dy++)
+                    {
+                        TileSnapshot cell = Cell(left + dx, top + dy);
+                        intact = cell.HasTile && cell.TileType == type && cell.WallType != 0 &&
+                            cell.FrameX == frameX + dx * 18 && cell.FrameY == frameY + dy * 18;
+                    }
+                if (!intact)
+                {
+                    _destroyingPile = true;
+                    for (int index = 0; index < 9; index++)
+                    {
+                        int col = left + index / 3, row = top + index % 3;
+                        TileSnapshot cell = Cell(col, row);
+                        if (cell.HasTile && cell.TileType == type) KillPileNeighbor(col, row);
+                    }
+                    _destroyingPile = false;
+                }
+            }
             else if (type is 10 or 28 or 105 && !_destroyingPile)
             {
                 int width = type == 10 ? 1 : 2;
