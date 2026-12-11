@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -36,7 +37,7 @@ internal sealed partial class RegionalTerrain
     internal IReadOnlyDictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> InitialGrassWallChanges =>
         _batch[ChunkGenerator.RegionalGrassWallVersion - ChunkGenerator.RegionalMarbleVersion]?.Changes ?? throw new InvalidOperationException("Missing grass wall layer.");
 
-    internal void ApplyBatch(ChunkGenContext ctx, int version)
+    internal void ApplyBatch(ChunkGenContext ctx, int version, CancellationToken cancellationToken = default)
     {
         int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
         ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
@@ -45,13 +46,26 @@ internal sealed partial class RegionalTerrain
         List<(int X, int Y, int Order)>? queue = null;
         lock (_desertLock)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             _desert ??= new DesertField(this, ctx);
+            cancellationToken.ThrowIfCancellationRequested();
             _islands ??= new IslandField(this, ctx, _desert);
+            cancellationToken.ThrowIfCancellationRequested();
             _mushrooms ??= new MushroomField(this, ctx, _islands);
             RegionalTileField previous = _mushrooms;
             int target = version - ChunkGenerator.RegionalMarbleVersion;
             for (int index = 0; index <= target; index++)
-                previous = _batch[index] ??= new BatchField(this, ctx, previous, index + ChunkGenerator.RegionalMarbleVersion);
+            {
+                if (_batch[index] == null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int batchVersion = index + ChunkGenerator.RegionalMarbleVersion;
+                    _batch[index] = new BatchField(this, ctx, previous, batchVersion);
+                    if (batchVersion == ChunkGenerator.RegionalDungeonVersion && DungeonState is { } dungeon)
+                        ctx.TerrainProfile.DungeonEntrances?.Publish(dungeon.Entrance);
+                }
+                previous = _batch[index]!;
+            }
             field = _batch[target]!;
             if (version == ChunkGenerator.RegionalCleanUpDirtVersion) field.ApplyDirtWallCleanup(ctx, key);
             else changes = field.ReadChanges(key);
@@ -153,7 +167,7 @@ internal sealed partial class RegionalTerrain
         internal readonly List<Rectangle> Structures = new();
         private readonly int _version;
 
-        internal BatchField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField previous, int version) : base(region, ctx, previous,
+        internal BatchField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField previous, int version, bool dungeonEntranceOnly = false) : base(region, ctx, previous,
             version >= ChunkGenerator.RegionalVinesVersion && version == ctx.Chunk.GeneratorVersion ? new FinalGenerationRandom(region._regionSeed) :
             version == ChunkGenerator.RegionalCleanUpDirtVersion && previous is BatchField shimmer ? shimmer._preparedDirtRandom : null)
         {
@@ -193,7 +207,10 @@ internal sealed partial class RegionalTerrain
                 case ChunkGenerator.RegionalUnderworldVersion: GenerateUnderworld(); break;
                 case ChunkGenerator.RegionalCorruptionVersion: GenerateCorruption(); break;
                 case ChunkGenerator.RegionalLakesVersion: GenerateLakes(); break;
-                case ChunkGenerator.RegionalDungeonVersion: GenerateDungeon(); break;
+                case ChunkGenerator.RegionalDungeonVersion:
+                    GenerateDungeon(dungeonEntranceOnly);
+                    if (dungeonEntranceOnly) return;
+                    break;
                 case ChunkGenerator.RegionalSlushVersion: GenerateSlush(); break;
                 case ChunkGenerator.RegionalMountainCavesVersion: GenerateMountainCaves(); break;
                 case ChunkGenerator.RegionalBeachesVersion: GenerateBeaches(ctx); break;

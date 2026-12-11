@@ -1,7 +1,9 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using Terraria;
 using Terraria.ID;
 using Terraria.Map;
@@ -14,7 +16,7 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 /// <summary>
 /// 为无限世界维护玩家私有的地图存档。Main.Map 仅作为当前活动窗口的有限投影。
 /// </summary>
-public sealed class InfiniteWorldPlayerMapSystem : ModSystem
+public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 {
 	private const int FileMagic = 1414086477;
 	private const string FileMarker = "TerrariaInfiniteWorld.PlayerMap";
@@ -24,7 +26,11 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 	private const string TMapExtension = ".tmap";
 	private const int MaxPayloadBytes = 128 * 1024 * 1024;
 	private readonly ChunkGeometry _geometry = new();
-	private readonly Dictionary<ChunkCoord, Dictionary<int, MapTileData>> _tiles = new();
+	private readonly object _projectionLock = new();
+	private bool _movingProjection;
+	private string? _deferredMapReadPath;
+	private bool _mapReadRetryQueued;
+	private readonly Dictionary<ChunkCoord, MapChunk> _tiles = new();
 	private readonly Dictionary<ushort, MapTypeMapping> _typeMappings = new();
 
 	private delegate void WorldMapLoadOrig(WorldMap self);
@@ -32,7 +38,6 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 	private delegate void WorldMapSaveOrig(WorldMap self);
 	private delegate void WorldMapSaveHook(WorldMapSaveOrig orig, WorldMap self);
 
-	private readonly record struct MapTileData(ushort Type, byte Light, byte Color);
 	private readonly record struct MapTypeMapping(bool IsTile, string ModName, string Name, ushort Option);
 
 	public override void Load()
@@ -43,8 +48,12 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 
 	public override void ClearWorld()
 	{
-		_tiles.Clear();
-		_typeMappings.Clear();
+		lock (_projectionLock)
+		{
+			_movingProjection = false;
+			_tiles.Clear();
+			_typeMappings.Clear();
+		}
 	}
 
 	/// <summary>
@@ -53,41 +62,66 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 	/// 调用契约：只在窗口即将平移、以及 WorldMap.Save 钩子里调用。
 	/// 世界保存路径不调用——那时 Main.Map 可能已被卸载，读它会抛 NRE。
 	/// </summary>
-	internal void CaptureCurrentWindow(ActiveWindow window)
+	internal void CaptureCurrentWindow(ActiveWindow window, bool beforeMove = true)
 	{
-		if (!TryGetMapProjection(window, out int width, out int height))
+		lock (_projectionLock)
 		{
-			return;
-		}
-
-		CaptureCurrentWindowTypeMappings();
-		for (int localX = 0; localX < width; localX++)
-		{
-			if (!window.ContainsLocal(localX, 0))
-				continue;
-			long globalX = window.ToGlobalX(localX);
-			int localChunkX = _geometry.GetLocalX(globalX);
-			for (int y = 0; y < height; y++)
+			if (TryGetMapProjection(window, out int width, out int height))
 			{
-				ChunkCoord coord = _geometry.GetChunkCoord(globalX, y);
-				int key = localChunkX + _geometry.Width * _geometry.GetLocalY(y);
-				MapTile mapTile = Main.Map![localX, y];
-				if (mapTile.Light == 0)
+				WorldMap map = Main.Map!;
+				int lastTop = (height - 1) / ChunkHeight * ChunkHeight;
+				int tileCount = (lastTop + ChunkHeight) * ChunkWidth;
+				MapTileData[] tileBuffer = ArrayPool<MapTileData>.Shared.Rent(tileCount);
+				byte[] runBuffer = ArrayPool<byte>.Shared.Rent(DenseChunkBytes);
+				try
 				{
-					if (_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? existing) && existing != null)
+					Span<MapTileData> tiles = tileBuffer.AsSpan(0, tileCount);
+					Span<byte> runs = runBuffer.AsSpan(0, DenseChunkBytes);
+					for (int left = 0; left < width; left += ChunkWidth)
 					{
-						existing.Remove(key);
-						if (existing.Count == 0)
+						if (!window.ContainsLocal(left, 0))
+							continue;
+						long globalX = window.ToGlobalX(left);
+						if (height - lastTop < ChunkHeight)
 						{
-							_tiles.Remove(coord);
+							MapChunk last = _tiles.GetValueOrDefault(_geometry.GetChunkCoord(globalX, lastTop), MapChunk.Empty);
+							last.CopyTiles(tiles[(lastTop * ChunkWidth)..]);
+						}
+
+						// 保持原投影按 X、再按 Y 的类型映射记录顺序。
+						for (int x = left, right = left + ChunkWidth; x < right; x++)
+						{
+							for (int y = 0, key = x - left; y < height; y++, key += ChunkWidth)
+							{
+								MapTile tile = map[x, y];
+								tiles[key] = tile.Light == 0 ? default : new MapTileData(tile.Type, tile.Light, tile.Color);
+								if (tile.Light != 0 && !_typeMappings.ContainsKey(tile.Type))
+									CaptureTypeMapping(Main.tile[x, y], tile.Type);
+							}
+						}
+
+						for (int top = 0; top < height; top += ChunkHeight)
+						{
+							ChunkCoord coord = _geometry.GetChunkCoord(globalX, top);
+							MapChunk previous = _tiles.GetValueOrDefault(coord, MapChunk.Empty);
+							MapChunk chunk = previous.Update(tiles.Slice(top * ChunkWidth, ChunkArea), runs);
+							if (chunk == previous)
+								continue;
+							if (chunk == MapChunk.Empty)
+								_tiles.Remove(coord);
+							else
+								_tiles[coord] = chunk;
 						}
 					}
-
-					continue;
 				}
-
-				GetOrCreateChunk(coord)[key] = new MapTileData(mapTile.Type, mapTile.Light, mapTile.Color);
+				finally
+				{
+					ArrayPool<byte>.Shared.Return(runBuffer);
+					ArrayPool<MapTileData>.Shared.Return(tileBuffer);
+				}
 			}
+			// 后台人物保存可能落在切换布局与恢复 Main.Map 之间。
+			_movingProjection = beforeMove;
 		}
 	}
 
@@ -104,7 +138,7 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 			return false;
 		}
 
-		if (window.Width <= 0 || window.Height <= 0 || window.Width > Main.maxTilesX || window.Height > Main.maxTilesY)
+		if (window.Width <= 0 || window.Height <= 0 || window.Width > Main.Map.MaxWidth || window.Height > Main.Map.MaxHeight || window.Width > Main.maxTilesX || window.Height > Main.maxTilesY)
 		{
 			return false;
 		}
@@ -114,89 +148,105 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		return true;
 	}
 
-	/// <summary>
-	/// 取或建一个 chunk 的地图字典。任何路径都不把 null 写进 _tiles，
-	/// 读取端因此可以假定 value 非空。
-	/// </summary>
-	private Dictionary<int, MapTileData> GetOrCreateChunk(ChunkCoord coord)
+	internal void RestoreCurrentWindow(ActiveWindow window, bool alreadyCleared = false)
 	{
-		if (_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk) && chunk != null)
+		lock (_projectionLock)
 		{
-			return chunk;
-		}
-
-		chunk = new Dictionary<int, MapTileData>();
-		_tiles[coord] = chunk;
-		return chunk;
-	}
-
-	internal void RestoreCurrentWindow(ActiveWindow window)
-	{
-		if (!TryGetMapProjection(window, out int width, out int height))
-		{
-			return;
-		}
-
-		ClearWindowMap(width, height);
-		for (int localX = 0; localX < width; localX++)
-		{
-			if (!window.ContainsLocal(localX, 0))
-				continue;
-			long globalX = window.ToGlobalX(localX);
-			int localChunkX = _geometry.GetLocalX(globalX);
-			for (int y = 0; y < height; y++)
+			if (TryGetMapProjection(window, out int width, out int height))
 			{
-				ChunkCoord coord = _geometry.GetChunkCoord(globalX, y);
-				if (!_tiles.TryGetValue(coord, out Dictionary<int, MapTileData>? chunk) || chunk == null)
+				WorldMap map = Main.Map!;
+				if (!alreadyCleared)
+					ClearWindowMap(width, height);
+				for (int left = 0; left < width; left += ChunkWidth)
 				{
-					continue;
-				}
-
-				int key = localChunkX + _geometry.Width * _geometry.GetLocalY(y);
-				if (chunk.TryGetValue(key, out MapTileData stored))
-				{
-					MapTile mapTile = MapTile.Create(stored.Type, stored.Light, stored.Color);
-					Main.Map!.SetTile(localX, y, ref mapTile);
+					if (!window.ContainsLocal(left, 0))
+						continue;
+					long globalX = window.ToGlobalX(left);
+					for (int top = 0; top < height; top += ChunkHeight)
+					{
+						ChunkCoord coord = _geometry.GetChunkCoord(globalX, top);
+						if (_tiles.TryGetValue(coord, out MapChunk? chunk))
+							chunk.Restore(map, (left, top, Math.Min(height - top, ChunkHeight)));
+					}
 				}
 			}
+			_movingProjection = false;
 		}
 	}
 
 	private void WorldMapLoadDetour(WorldMapLoadOrig orig, WorldMap self)
 	{
-		if (!CanUseInfiniteMap())
+		lock (_projectionLock)
 		{
-			orig(self);
-			return;
-		}
-
-		Lighting.Clear();
-		_tiles.Clear();
-		_typeMappings.Clear();
-		self.Clear();
-		string mapPath = GetMapPath();
-		if (TryLoadMapFile(mapPath, MapPayloadKind, out Dictionary<ChunkCoord, Dictionary<int, MapTileData>> loadedTiles))
-		{
-			if (TryLoadTypeMappings(Path.ChangeExtension(mapPath, TMapExtension), out Dictionary<ushort, MapTypeMapping> mappings))
+			bool infiniteMap = CanUseInfiniteMap();
+			bool probeBeforeLayout = !infiniteMap && Main.netMode == NetmodeID.MultiplayerClient && Main.mapEnabled && !string.IsNullOrEmpty(Main.playerPathName);
+			string? mapPath = infiniteMap || probeBeforeLayout ? GetMapPath() : null;
+			bool infiniteSignature = false;
+			// 首次进服时 WorldMap.Load 早于服务端布局。先识别文件，布局到达后再投影。
+			if (mapPath != null && (probeBeforeLayout || _deferredMapReadPath == mapPath))
 			{
-				foreach ((ushort entry, MapTypeMapping mapping) in mappings)
+				try
 				{
-					_typeMappings[entry] = mapping;
+					bool cloud = Main.ActivePlayerFileData.IsCloudSave;
+					if (FileUtilities.Exists(mapPath, cloud))
+					{
+						byte[] signature = new byte[sizeof(int)];
+						FileUtilities.Read(mapPath, signature, signature.Length, cloud);
+						infiniteSignature = BitConverter.ToInt32(signature) == FileMagic;
+					}
 				}
-
-				ApplyTypeMappings(loadedTiles, mappings);
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+				{
+					_deferredMapReadPath = mapPath;
+					Mod.Logger.Warn($"Deferring player map load '{mapPath}': {exception.Message}");
+					return;
+				}
+				infiniteMap |= infiniteSignature;
+			}
+			if (!infiniteMap)
+			{
+				orig(self);
+				if (mapPath != null)
+					_deferredMapReadPath = null;
+				return;
 			}
 
-			foreach ((ChunkCoord coord, Dictionary<int, MapTileData> chunk) in loadedTiles)
+			_movingProjection = false;
+			Lighting.Clear();
+			_tiles.Clear();
+			_typeMappings.Clear();
+			self.Clear();
+			if (TryLoadMapFile(mapPath!, MapPayloadKind, out Dictionary<ChunkCoord, MapChunk> loadedTiles))
 			{
-				if (chunk != null)
+				if (TryLoadTypeMappings(Path.ChangeExtension(mapPath, TMapExtension), out Dictionary<ushort, MapTypeMapping> mappings))
 				{
-					_tiles[coord] = chunk;
+					foreach ((ushort entry, MapTypeMapping mapping) in mappings)
+					{
+						_typeMappings[entry] = mapping;
+					}
+
+					ApplyTypeMappings(loadedTiles, mappings);
+				}
+
+				foreach ((ChunkCoord coord, MapChunk chunk) in loadedTiles)
+				{
+					if (chunk != null)
+					{
+						_tiles[coord] = chunk;
+					}
 				}
 			}
-		}
+			else if (infiniteSignature)
+			{
+				_deferredMapReadPath = mapPath;
+				return;
+			}
+			_deferredMapReadPath = null;
 
-		RestoreActiveWindowProjection();
+			InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
+			if (world.TryGetWindowState(out InfiniteWorldWindowSyncState state, refreshBoundaryCoverage: false) && state.Initialized)
+				RestoreCurrentWindow(state.Layout!, alreadyCleared: true);
+		}
 		Main.clearMap = true;
 		Main.loadMap = true;
 		Main.loadMapLock = true;
@@ -205,34 +255,64 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 
 	private void WorldMapSaveDetour(WorldMapSaveOrig orig, WorldMap self)
 	{
-		if (!CanUseInfiniteMap())
+		KeyValuePair<ChunkCoord, MapChunk>[]? mapChunks = null;
+		byte[]? typePayload = null;
+		string? mapPath = null;
+		bool forwardToVanilla = false;
+		lock (_projectionLock)
 		{
+			if (_deferredMapReadPath is string deferredPath && !string.IsNullOrEmpty(Main.playerPathName) && GetMapPath() == deferredPath)
+			{
+				// Save 可从后台调用，重试加载需要在主线程恢复地图投影。
+				if (Main.mapEnabled && !_mapReadRetryQueued)
+				{
+					_mapReadRetryQueued = true;
+					Main.QueueMainThreadAction(() =>
+					{
+						lock (_projectionLock)
+						{
+							_mapReadRetryQueued = false;
+							if (Main.mapEnabled && _deferredMapReadPath == deferredPath && Main.Map == self && !string.IsNullOrEmpty(Main.playerPathName) && GetMapPath() == deferredPath)
+								self.Load();
+						}
+					});
+				}
+			}
+			else if (CanUseInfiniteMap())
+			{
+				mapPath = GetMapPath();
+				InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
+				if (!_movingProjection && world.TryGetWindowState(out InfiniteWorldWindowSyncState state, refreshBoundaryCoverage: false) && state.Initialized)
+					CaptureCurrentWindow(state.Layout!, beforeMove: false);
+				mapChunks = _tiles.ToArray();
+				typePayload = CreateTypeMappingPayload();
+			}
+			else
+			{
+				forwardToVanilla = true;
+			}
+		}
+		if (forwardToVanilla)
 			orig(self);
-			return;
-		}
-
-		CaptureActiveWindowProjection();
-		CaptureCurrentWindowTypeMappings();
-		string mapPath = GetMapPath();
-		WriteFile(mapPath, MapPayloadKind, CreateMapPayload(_tiles));
-		WriteFile(Path.ChangeExtension(mapPath, TMapExtension), TMapPayloadKind, CreateTypeMappingPayload());
-	}
-
-	private void CaptureActiveWindowProjection()
-	{
-		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (world.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
+		else if (mapPath != null)
 		{
-			CaptureCurrentWindow(windowState.Layout!);
-		}
-	}
+			try
+			{
+				(byte[] Payload, int UncompressedLength) mapPayload = CreateMapPayload(mapChunks!);
+				int typeLength = typePayload!.Length;
+				if (typeLength > MaxPayloadBytes)
+					throw new InvalidDataException($"Infinite map type data exceeds the v2 uncompressed limit of {MaxPayloadBytes} bytes.");
+				byte[] compressedTypes = Compress(typePayload);
+				if (compressedTypes.Length > MaxPayloadBytes)
+					throw new InvalidDataException($"Infinite map type data exceeds the v2 compressed limit of {MaxPayloadBytes} bytes.");
 
-	private void RestoreActiveWindowProjection()
-	{
-		InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (world.TryGetWindowState(out InfiniteWorldWindowSyncState windowState, refreshBoundaryCoverage: false) && windowState.Initialized)
-		{
-			RestoreCurrentWindow(windowState.Layout!);
+				WriteFile(mapPath, MapPayloadKind, mapPayload);
+				WriteFile(Path.ChangeExtension(mapPath, TMapExtension), TMapPayloadKind, (compressedTypes, typeLength));
+			}
+			catch (InvalidDataException exception)
+			{
+				Mod.Logger.Error($"Could not save infinite player map '{mapPath}': {exception.Message}");
+			}
 		}
 	}
 
@@ -251,26 +331,33 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 
 	private static void ClearWindowMap(int width, int height)
 	{
-		for (int x = 0; x < width; x++)
+		WorldMap map = Main.Map!;
+		if (map.MaxWidth == width && map.MaxHeight == height)
 		{
-			for (int y = 0; y < height; y++)
+			map.Clear();
+		}
+		else
+		{
+			MapTile empty = default;
+			for (int x = 0; x < width; x++)
 			{
-				MapTile mapTile = Main.Map![x, y];
-				mapTile.Clear();
-				Main.Map.SetTile(x, y, ref mapTile);
+				for (int y = 0; y < height; y++)
+					map.SetTile(x, y, ref empty);
 			}
 		}
 	}
 
-	private void WriteFile(string path, string payloadKind, byte[] payload)
+	private void WriteFile(string path, string payloadKind, (byte[] Data, int UncompressedLength) payload)
 	{
+		if (payload.UncompressedLength < 0 || payload.UncompressedLength > MaxPayloadBytes || payload.Data.Length > MaxPayloadBytes)
+			throw new InvalidDataException($"Infinite player map payload exceeds the v2 size limit of {MaxPayloadBytes} bytes.");
+
 		bool isCloudSave = Main.ActivePlayerFileData.IsCloudSave;
 		if (!isCloudSave)
 		{
 			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		}
 
-		byte[] compressedPayload = Compress(payload);
 		using MemoryStream stream = new();
 		using BinaryWriter writer = new(stream);
 		writer.Write(FileMagic);
@@ -281,79 +368,56 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		writer.Write(Main.ActiveWorldFileData.UniqueId.ToByteArray());
 		writer.Write(_geometry.Width);
 		writer.Write(_geometry.Height);
-		writer.Write((long)payload.Length);
-		writer.Write((long)compressedPayload.Length);
-		writer.Write(compressedPayload);
+		writer.Write((long)payload.UncompressedLength);
+		writer.Write((long)payload.Data.Length);
+		writer.Write(payload.Data);
 		writer.Flush();
 		FileUtilities.WriteAllBytes(path, stream.ToArray(), isCloudSave);
 	}
 
-	private bool TryLoadMapFile(string path, string expectedPayloadKind, out Dictionary<ChunkCoord, Dictionary<int, MapTileData>> tiles)
+	private bool TryLoadMapFile(string path, string expectedPayloadKind, out Dictionary<ChunkCoord, MapChunk> tiles)
 	{
-		tiles = new Dictionary<ChunkCoord, Dictionary<int, MapTileData>>();
-		if (!TryReadPayload(path, expectedPayloadKind, out byte[] payload))
+		Dictionary<ChunkCoord, MapChunk> loaded = new();
+		bool success = TryReadPayload(path, expectedPayloadKind, out _, (reader, length) =>
 		{
-			return false;
-		}
-
-		try
-		{
-			using MemoryStream stream = new(payload, writable: false);
-			using BinaryReader reader = new(stream);
 			int chunkCount = reader.ReadInt32();
-			if (chunkCount < 0 || chunkCount > payload.Length / 16)
-			{
+			int remaining = length - sizeof(int);
+			if (remaining < 0 || chunkCount < 0 || chunkCount > remaining / ChunkHeaderBytes)
 				throw new InvalidDataException("Invalid infinite map chunk count.");
-			}
 
-			for (int i = 0; i < chunkCount; i++)
+			byte[] buffer = ArrayPool<byte>.Shared.Rent(MaxRunBytes);
+			try
 			{
-				ChunkCoord coord = new(reader.ReadInt64(), reader.ReadInt32());
-				int runCount = reader.ReadInt32();
-				if (runCount < 0 || runCount > _geometry.Width * _geometry.Height)
+				for (int i = 0; i < chunkCount; i++)
 				{
-					throw new InvalidDataException("Invalid infinite map run count.");
-				}
-
-				Dictionary<int, MapTileData> chunk = new();
-				int previousEnd = 0;
-				for (int run = 0; run < runCount; run++)
-				{
-					int start = reader.ReadInt32();
-					int length = reader.ReadUInt16();
-					if (length == 0 || start < previousEnd || start < 0 || start > _geometry.Width * _geometry.Height - length)
-					{
-						throw new InvalidDataException("Infinite map run is outside its chunk.");
-					}
-
-					MapTileData mapTile = new(reader.ReadUInt16(), reader.ReadByte(), reader.ReadByte());
-					for (int index = start; index < start + length; index++)
-					{
-						chunk[index] = mapTile;
-					}
-
-					previousEnd = start + length;
-				}
-
-				if (chunk.Count > 0)
-				{
-					tiles[coord] = chunk;
+					if (remaining < ChunkHeaderBytes)
+						throw new InvalidDataException("Incomplete infinite map chunk header.");
+					ChunkCoord coord = new(reader.ReadInt64(), reader.ReadInt32());
+					int runCount = reader.ReadInt32();
+					remaining -= ChunkHeaderBytes;
+					if (runCount < 0 || runCount > ChunkArea || runCount > remaining / RunBytes)
+						throw new InvalidDataException("Invalid infinite map run count.");
+					int bytes = runCount * RunBytes;
+					Span<byte> runs = buffer.AsSpan(0, bytes);
+					reader.BaseStream.ReadExactly(runs);
+					MapChunk chunk = MapChunk.Read(runs);
+					if (chunk != MapChunk.Empty)
+						loaded[coord] = chunk;
+					remaining -= bytes;
 				}
 			}
-
-			if (stream.Position != stream.Length)
+			finally
 			{
-				throw new InvalidDataException("Infinite map payload has trailing data.");
+				ArrayPool<byte>.Shared.Return(buffer);
 			}
 
-			return true;
-		}
-		catch (Exception exception)
-		{
-			tiles.Clear();
-			Mod.Logger.Warn($"Ignoring corrupted infinite map '{path}': {exception.Message}");
-			return false;
-		}
+			if (remaining != 0 || reader.BaseStream.ReadByte() != -1)
+				throw new InvalidDataException("Infinite map payload does not match its declared length.");
+		});
+		if (!success)
+			loaded.Clear();
+		tiles = loaded;
+		return success;
 	}
 
 	private bool TryLoadTypeMappings(string path, out Dictionary<ushort, MapTypeMapping> mappings)
@@ -399,7 +463,7 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		}
 	}
 
-	private bool TryReadPayload(string path, string expectedPayloadKind, out byte[] payload)
+	private bool TryReadPayload(string path, string expectedPayloadKind, out byte[] payload, Action<BinaryReader, int>? readPayload = null)
 	{
 		payload = Array.Empty<byte>();
 		bool isCloudSave = Main.ActivePlayerFileData.IsCloudSave;
@@ -429,7 +493,15 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 				throw new InvalidDataException("Infinite player map payload lengths are invalid.");
 			}
 
-			payload = Decompress(ReadExactly(reader, (int)compressedLength), (int)uncompressedLength);
+			if (readPayload == null)
+				payload = Decompress(ReadExactly(reader, (int)compressedLength), (int)uncompressedLength);
+			else
+			{
+				using DeflateStream deflate = new(stream, CompressionMode.Decompress);
+				using BufferedStream buffered = new(deflate);
+				using BinaryReader payloadReader = new(buffered);
+				readPayload(payloadReader, (int)uncompressedLength);
+			}
 			return true;
 		}
 		catch (Exception exception)
@@ -439,87 +511,52 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		}
 	}
 
-	private byte[] CreateMapPayload(Dictionary<ChunkCoord, Dictionary<int, MapTileData>> tiles)
+	private static (byte[] Payload, int UncompressedLength) CreateMapPayload(KeyValuePair<ChunkCoord, MapChunk>[] chunks)
 	{
 		using MemoryStream stream = new();
-		using BinaryWriter writer = new(stream);
-		writer.Write(tiles.Count);
-		foreach ((ChunkCoord coord, Dictionary<int, MapTileData> chunk) in tiles)
+		int length = sizeof(int);
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(MaxRunBytes);
+		try
 		{
-			List<(int Start, int Length, MapTileData Tile)> runs = new();
-			int index = 0;
-			while (index < _geometry.Width * _geometry.Height)
+			using DeflateStream deflate = new(stream, CompressionLevel.Optimal, leaveOpen: true);
+			using BinaryWriter writer = new(deflate);
+			writer.Write(chunks.Length);
+			foreach ((ChunkCoord coord, MapChunk chunk) in chunks)
 			{
-				if (!chunk.TryGetValue(index, out MapTileData tile))
-				{
-					index++;
-					continue;
-				}
-
-				int start = index;
-				int length = 1;
-				while (length < ushort.MaxValue && start + length < _geometry.Width * _geometry.Height && chunk.TryGetValue(start + length, out MapTileData next) && next == tile)
-				{
-					length++;
-				}
-
-				runs.Add((start, length, tile));
-				index = start + length;
-			}
-
-			writer.Write(coord.X);
-			writer.Write(coord.Y);
-			writer.Write(runs.Count);
-			foreach ((int start, int length, MapTileData tile) in runs)
-			{
-				writer.Write(start);
-				writer.Write((ushort)length);
-				writer.Write(tile.Type);
-				writer.Write(tile.Light);
-				writer.Write(tile.Color);
+				writer.Write(coord.X);
+				writer.Write(coord.Y);
+				length += ChunkHeaderBytes + chunk.Write(writer, buffer);
+				if (length > MaxPayloadBytes)
+					throw new InvalidDataException($"Infinite map tiles exceed the v2 uncompressed limit of {MaxPayloadBytes} bytes.");
 			}
 		}
-
-		writer.Flush();
-		return stream.ToArray();
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer);
+		}
+		if (stream.Length > MaxPayloadBytes)
+			throw new InvalidDataException($"Infinite map tiles exceed the v2 compressed limit of {MaxPayloadBytes} bytes.");
+		return (stream.ToArray(), length);
 	}
 
-	private void CaptureCurrentWindowTypeMappings()
+	private void CaptureTypeMapping(Tile tile, ushort mapType)
 	{
-		if (!CanUseInfiniteMap() || Main.Map == null)
+		if (tile.HasTile && tile.TileType >= TileID.Count && tile.TileType < TileLoader.TileCount)
 		{
-			return;
-		}
-
-		for (int x = 0; x < Main.maxTilesX; x++)
-		{
-			for (int y = 0; y < Main.maxTilesY; y++)
+			ModTile? modTile = TileLoader.GetTile(tile.TileType);
+			ushort baseEntry = MapHelper.tileLookup[tile.TileType];
+			if (modTile != null && mapType >= baseEntry)
 			{
-				MapTile mapTile = Main.Map[x, y];
-				if (mapTile.Light == 0 || _typeMappings.ContainsKey(mapTile.Type))
-				{
-					continue;
-				}
-
-				Tile tile = Main.tile[x, y];
-				if (tile.HasTile && tile.TileType >= TileID.Count && tile.TileType < TileLoader.TileCount)
-				{
-					ModTile? modTile = TileLoader.GetTile(tile.TileType);
-					ushort baseEntry = MapHelper.tileLookup[tile.TileType];
-					if (modTile != null && mapTile.Type >= baseEntry)
-					{
-						_typeMappings[mapTile.Type] = new MapTypeMapping(true, modTile.Mod.Name, modTile.Name, (ushort)(mapTile.Type - baseEntry));
-					}
-				}
-				else if (tile.WallType >= WallID.Count && tile.WallType < WallLoader.WallCount)
-				{
-					ModWall? modWall = WallLoader.GetWall(tile.WallType);
-					ushort baseEntry = MapHelper.wallLookup[tile.WallType];
-					if (modWall != null && mapTile.Type >= baseEntry)
-					{
-						_typeMappings[mapTile.Type] = new MapTypeMapping(false, modWall.Mod.Name, modWall.Name, (ushort)(mapTile.Type - baseEntry));
-					}
-				}
+				_typeMappings[mapType] = new MapTypeMapping(true, modTile.Mod.Name, modTile.Name, (ushort)(mapType - baseEntry));
+			}
+		}
+		else if (tile.WallType >= WallID.Count && tile.WallType < WallLoader.WallCount)
+		{
+			ModWall? modWall = WallLoader.GetWall(tile.WallType);
+			ushort baseEntry = MapHelper.wallLookup[tile.WallType];
+			if (modWall != null && mapType >= baseEntry)
+			{
+				_typeMappings[mapType] = new MapTypeMapping(false, modWall.Mod.Name, modWall.Name, (ushort)(mapType - baseEntry));
 			}
 		}
 	}
@@ -542,37 +579,27 @@ public sealed class InfiniteWorldPlayerMapSystem : ModSystem
 		return stream.ToArray();
 	}
 
-	private static void ApplyTypeMappings(Dictionary<ChunkCoord, Dictionary<int, MapTileData>> tiles, Dictionary<ushort, MapTypeMapping> mappings)
+	private static void ApplyTypeMappings(Dictionary<ChunkCoord, MapChunk> tiles, Dictionary<ushort, MapTypeMapping> mappings)
 	{
-		foreach (Dictionary<int, MapTileData> chunk in tiles.Values)
+		if (mappings.Count != 0)
 		{
-			foreach ((int key, MapTileData stored) in chunk)
+			ushort[] types = new ushort[ushort.MaxValue + 1];
+			for (int i = 0; i < types.Length; i++)
+				types[i] = (ushort)i;
+
+			foreach ((ushort entry, MapTypeMapping mapping) in mappings)
 			{
-				if (!mappings.TryGetValue(stored.Type, out MapTypeMapping mapping))
-				{
-					continue;
-				}
-
-				ushort type = 0;
+				ushort baseEntry = 0;
 				if (mapping.IsTile && ModContent.TryFind<ModTile>(mapping.ModName, mapping.Name, out ModTile modTile))
-				{
-					ushort baseEntry = MapHelper.tileLookup[modTile.Type];
-					if (baseEntry != 0 && mapping.Option <= ushort.MaxValue - baseEntry)
-					{
-						type = (ushort)(baseEntry + mapping.Option);
-					}
-				}
+					baseEntry = MapHelper.tileLookup[modTile.Type];
 				else if (!mapping.IsTile && ModContent.TryFind<ModWall>(mapping.ModName, mapping.Name, out ModWall modWall))
-				{
-					ushort baseEntry = MapHelper.wallLookup[modWall.Type];
-					if (baseEntry != 0 && mapping.Option <= ushort.MaxValue - baseEntry)
-					{
-						type = (ushort)(baseEntry + mapping.Option);
-					}
-				}
+					baseEntry = MapHelper.wallLookup[modWall.Type];
 
-				chunk[key] = new MapTileData(type, stored.Light, stored.Color);
+				types[entry] = baseEntry != 0 && mapping.Option <= ushort.MaxValue - baseEntry ? (ushort)(baseEntry + mapping.Option) : (ushort)0;
 			}
+
+			foreach ((ChunkCoord coord, MapChunk chunk) in tiles)
+				tiles[coord] = chunk.RemapTypes(types);
 		}
 	}
 

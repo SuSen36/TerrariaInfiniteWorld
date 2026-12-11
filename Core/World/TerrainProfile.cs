@@ -13,6 +13,7 @@ public sealed class TerrainProfile
 	private readonly CoordinateNoise _rockNoise;
 	private readonly int _seed;
 	internal TerrainRegionSettings? Regions { get; init; }
+	internal DungeonEntranceIndex? DungeonEntrances { get; init; }
 	internal WorldDepthLevels? PublishedLevels { get; set; }
 	private readonly Dictionary<long, RegionalTerrain> _regions = new();
 

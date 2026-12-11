@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
@@ -31,6 +33,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 	private readonly TerrainProfile _terrainProfile;
 	private readonly BiomeBlender _biomeBlender;
 	private readonly StructureOriginRegistry _originRegistry;
+	private readonly SemaphoreSlim _dungeonRecoveryGate = new(1, 1);
 
 	/// <summary>生成器版本号。算法变更时递增，用于校验部分生成的区块能否继续推进。</summary>
 	public const int LegacyVersion = 6;
@@ -151,6 +154,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 	public int ActiveVersion { get; }
 	internal (Rectangle Underground, Rectangle Hive, Rectangle Bounds, Rectangle Structure, bool Skip) InitialDesert => _terrainProfile.RegionAt(0L).DesertState;
 	internal RegionalTerrain InitialRegion => _terrainProfile.RegionAt(0L);
+	public DungeonEntranceIndex? DungeonEntrances => _terrainProfile.DungeonEntrances;
 	internal WorldDepthLevels? PublishedLevels => _terrainProfile.PublishedLevels;
 	internal OceanEdges? InitialOceanEdges => _terrainProfile.InitialOceanEdges;
 	internal int InitialJungleExit => _terrainProfile.RegionAt(0L).JungleExit;
@@ -181,7 +185,11 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 		_biomeStream = new BiomeStream(settings.Seed, settings.Crimson, ActiveVersion >= NoiseTerrainVersion);
 
-		_terrainProfile = new TerrainProfile(settings.Seed, _maxTilesY, _biomeStream) { Regions = settings.Regions };
+		_terrainProfile = new TerrainProfile(settings.Seed, _maxTilesY, _biomeStream)
+		{
+			Regions = settings.Regions,
+			DungeonEntrances = settings.DungeonEntrances
+		};
 
 		if (settings.Regions is { ColumnMode: TerrainColumnMode.Continuous } regionSettings)
 		{
@@ -201,6 +209,50 @@ public sealed class ChunkGenerator : IChunkGenerator
 		_originRegistry = new StructureOriginRegistry();
 
 		_pipeline = BuildPipeline();
+	}
+
+	/// <summary>后台恢复已有远区的真实入口。调用方按需请求缺失区域，并在卸载世界时取消。</summary>
+	public async Task<GlobalTilePosition?> RecoverDungeonEntranceAsync(long globalX, CancellationToken cancellationToken = default)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+		GlobalTilePosition? result = null;
+		DungeonEntranceIndex? entrances = DungeonEntrances;
+		if (entrances != null && entrances.TryGet(globalX, out GlobalTilePosition published))
+			result = published;
+		else if (entrances != null && ActiveVersion >= RegionalDungeonVersion && _terrainProfile.Regions != null)
+		{
+			await _dungeonRecoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+			try
+			{
+				if (entrances.TryGet(globalX, out published))
+					result = published;
+				else
+				{
+					GlobalTilePosition entrance = await Task.Run(() => ReplayDungeonEntrance(globalX, cancellationToken), cancellationToken).ConfigureAwait(false);
+					cancellationToken.ThrowIfCancellationRequested();
+					result = entrances.Publish(entrance);
+				}
+			}
+			finally
+			{
+				_dungeonRecoveryGate.Release();
+			}
+		}
+		return result;
+	}
+
+	private GlobalTilePosition ReplayDungeonEntrance(long globalX, CancellationToken cancellationToken)
+	{
+		// 回放只读世界创建参数，使用独立的区域、地形和结构缓存。
+		TerrainRegionSettings settings = _terrainProfile.Regions!;
+		ChunkGeometry geometry = new();
+		ChunkCoord coord = geometry.GetChunkCoord(globalX, 0);
+		ChunkData scratch = new(coord, geometry.Width, geometry.Height) { GeneratorVersion = ActiveVersion };
+		BiomeStream biomes = new(_seed, settings.Crimson, directSampling: true);
+		TerrainProfile profile = new(_seed, _maxTilesY, biomes) { Regions = settings, PublishedLevels = PublishedLevels };
+		ChunkGenContext ctx = new(coord, geometry, scratch, _seed, biomes, _maxTilesY, _worldSurfaceBase,
+			_rockLayerBase, _waterLine, _lavaLine, profile, new BiomeBlender(biomes), new StructureOriginRegistry());
+		return profile.RegionAt(ctx.ChunkStartX).ReplayDungeonEntrance(ctx, cancellationToken);
 	}
 
 	public ChunkData Generate(ChunkCoord coord, ChunkGeometry geometry)

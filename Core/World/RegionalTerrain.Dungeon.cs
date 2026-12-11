@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Threading;
 using ReLogic.Utilities;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -10,6 +11,16 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     internal (GlobalTilePosition Entrance, GlobalTilePosition Routing, ushort CrackedType)? DungeonState { get; private set; }
+
+    internal GlobalTilePosition ReplayDungeonEntrance(ChunkGenContext ctx, CancellationToken cancellationToken)
+    {
+        // 回放只在独立区域上执行，复用 Dungeon 的真实地形前态和入口计算。
+        ApplyBatch(ctx, ChunkGenerator.RegionalLakesVersion, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        BatchField lakes = _batch[ChunkGenerator.RegionalLakesVersion - ChunkGenerator.RegionalMarbleVersion]!;
+        _ = new BatchField(this, ctx, lakes, ChunkGenerator.RegionalDungeonVersion, dungeonEntranceOnly: true);
+        return DungeonState?.Entrance ?? throw new InvalidOperationException("Dungeon replay did not produce an entrance.");
+    }
 
     private sealed partial class BatchField
     {
@@ -32,7 +43,7 @@ internal sealed partial class RegionalTerrain
         private int[] _DDoorPos = [];
         private int[] _dungeonPlatformX = [];
         private int[] _dungeonPlatformY = [];
-            private void GenerateDungeon()
+            private void GenerateDungeon(bool entranceOnly)
             {
 
                 _dRoomX = new int[100];
@@ -72,7 +83,8 @@ internal sealed partial class RegionalTerrain
                 {
                     i = (int)_region._worldSurface + 70;
                 }
-                MakeDungeon(dungeonLocation, i);
+                MakeDungeon(dungeonLocation, i, entranceOnly);
+                if (entranceOnly) return;
                 int left = dungeonLocation, right = left + 1, top = i, bottom = i + 1;
                 for (int slot = 0; slot < _blocks.Length; slot++)
                 {
@@ -92,7 +104,7 @@ internal sealed partial class RegionalTerrain
                 Structures.Add(bounds);
                 PlacedStructures.Add((StructureType.Dungeon, dungeonLocation, i, bounds));
             }
-        private void MakeDungeon(int x, int y)
+        private void MakeDungeon(int x, int y, bool entranceOnly)
         {
             _dEnteranceX = 0;
             _numDRooms = 0;
@@ -229,6 +241,7 @@ internal sealed partial class RegionalTerrain
                 DungeonStairs(_dungeonX, _dungeonY, num2, num3);
             }
             DungeonEnt(_dungeonX, _dungeonY, num2, num3);
+            if (entranceOnly) return;
 
             int num9 = _settings.Width * 2;
             int num10;

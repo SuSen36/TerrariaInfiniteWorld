@@ -34,6 +34,7 @@ public sealed class WorldGenSettings
 	/// <summary>生成器版本号。</summary>
 	public int GeneratorVersion { get; }
 	public TerrainRegionSettings? Regions { get; init; }
+	public DungeonEntranceIndex? DungeonEntrances { get; init; }
 
 	public WorldGenSettings(
 		int seed, double worldSurface, double rockLayer, int maxTilesY,

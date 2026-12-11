@@ -137,6 +137,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public override void Load()
 	{
+		LoadMapLighting();
+		RegisterDungeonNpcHooks();
+
 		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
 		if (growCactus == null)
 		{
@@ -283,6 +286,17 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public override void ClearWorld()
 	{
+		using MapLightTransition mapLightTransition = Main.dedServ ? default : new(this, waitForLocalPlayer: false);
+
+		_dungeonRecoveryCancellation?.Cancel();
+		_dungeonRecoveryCancellation?.Dispose();
+		_dungeonRecoveryCancellation = null;
+		_dungeonRecovery = null;
+		_requestedDungeonRegions.Clear();
+		_dungeonEntrances = null;
+		_visitedDungeonEntrances.Clear();
+		_visibleDungeonEntrances.Clear();
+		_dungeonNpcEntranceWindow = null;
 		_regionSettings = null;
 		_terrainVersion = ChunkGenerator.DefaultWorldVersion;
 		_window = null;
@@ -452,7 +466,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public static WorldGenSettings CaptureParityWorldSettings(int generatorVersion) => CaptureWorldSettings(generatorVersion, TerrainColumnMode.VanillaReference);
 
-	private static WorldGenSettings CaptureWorldSettings(int generatorVersion, TerrainColumnMode mode)
+	private static WorldGenSettings CaptureWorldSettings(int generatorVersion, TerrainColumnMode mode, DungeonEntranceIndex? dungeonEntrances = null)
 	{
 		int height = Main.maxTilesY;
 		int surface = (int)(height * 0.3);
@@ -461,6 +475,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		bool bothEvils = mode == TerrainColumnMode.Continuous && InfiniteWorldCreationSystem.CreatingBothEvils;
 		return new WorldGenSettings(seed, surface, rock, height, WorldGen.crimson, generatorVersion)
 		{
+			DungeonEntrances = dungeonEntrances,
 			Regions = generatorVersion >= ChunkGenerator.RegionalJungleTreesVersion ? CaptureTerrainRegionSettings() with { BothEvils = bothEvils, ColumnMode = mode, ResetSolidity = (bool[])Main.tileSolid.Clone() }
 				: generatorVersion >= ChunkGenerator.RegionalTerrainVersion ? CaptureTerrainRegionSettings() with { BothEvils = bothEvils, ColumnMode = mode } : null
 		};
@@ -469,7 +484,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private VanillaPersistenceAdapter.InitialWaveQueueOrder FillInitialWindowTerrain(GenerationProgress progress, double endProgress)
 	{
 		long stageStart = Stopwatch.GetTimestamp();
-		WorldGenSettings settings = CaptureInitialWorldSettingsForVersion(_terrainVersion);
+		_dungeonEntrances ??= new(Main.maxTilesX, Main.maxTilesY);
+		WorldGenSettings settings = CaptureWorldSettings(_terrainVersion, TerrainColumnMode.Continuous, _dungeonEntrances);
 		_regionSettings = settings.Regions;
 		_terrainVersion = settings.GeneratorVersion;
 		_chunkPump?.Dispose();
@@ -576,6 +592,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					oldMan.homeless = false;
 					oldMan.homeTileX = Main.dungeonX;
 					oldMan.homeTileY = Main.dungeonY;
+					_visitedDungeonEntrances.Add(dungeon.Entrance);
 				}
 				else Mod.Logger.Warn("The dungeon entrance was generated while all NPC slots were occupied.");
 			}
@@ -778,6 +795,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			_store = new TwldChunkStore();
 			EnsureRuntime();
 			TryCaptureWorldSpawnTruthFromMain();
+			ReadDungeonEntrances(tag);
 			return;
 		}
 
@@ -800,6 +818,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		_initialized = tag.GetBool("initialized");
 		_window = savedLayout;
+		ReadDungeonEntrances(tag);
 		_lastSyncedLayout = _window;
 		_store = loadedStore;
 		// 版本8已落盘的完整区块继续读取快照，缺失区块使用统一算法。
@@ -814,7 +833,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				throw new InvalidDataException("Invalid infinite terrain region dimensions.");
 			regions = regions with { StructureAdapter = StructureAdapter };
 		}
-		if (_terrainVersion != savedTerrainVersion || _regionSettings != regions)
+		if (_terrainVersion != savedTerrainVersion || _regionSettings != regions ||
+			(savedTerrainVersion >= ChunkGenerator.RegionalDungeonVersion && _generator is ChunkGenerator loadedGenerator && loadedGenerator.DungeonEntrances != _dungeonEntrances))
 		{
 			// OnWorldLoad 可先于模组数据加载创建生成器，此时还未开始区块更新。
 			_chunkPump?.Dispose();
@@ -853,6 +873,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			TryCaptureWorldSpawnTruthFromMain();
 		}
 
+		if (_dungeonEntrances != null)
+			tag[DungeonEntrancesKey] = _dungeonEntrances.Snapshot().Select(entrance => new TagCompound { ["x"] = entrance.X, ["y"] = entrance.Y, ["visited"] = _visitedDungeonEntrances.Contains(entrance) }).ToList();
 		tag[TerrainVersionKey] = _terrainVersion;
 		if (_regionSettings != null)
 		{
@@ -952,6 +974,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public override void OnWorldUnload()
 	{
+		_dungeonRecoveryCancellation?.Cancel();
 		_pendingLoadedWorldChunking = false;
 		if (_store != null)
 		{
@@ -1023,6 +1046,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 
 		EnsureRuntime();
+		FinishDungeonRecovery();
 		PrepareNearbyRecenterTargetWindows();
 		if (Main.netMode == NetmodeID.Server)
 		{
@@ -1133,6 +1157,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		ApplyChunk(chunk);
 		FrameChunkRange(new[] { chunk.Coord });
+		if (_dungeonEntrances != null && _dungeonEntrances.TryGet(chunkStartX, out GlobalTilePosition entrance) && _geometry.GetChunkCoord(entrance.X, entrance.Y) == chunk.Coord)
+			ReconcileDungeonOldMan();
 		return true;
 	}
 
@@ -1578,6 +1604,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_currentSpawningPlayer = self.whoAmI;
 		try
 		{
+			using MapLightTransition mapLightTransition = !Main.dedServ && self.whoAmI == Main.myPlayer
+				? new(system, waitForLocalPlayer: true) : default;
 			orig(self, context);
 			if (reviving)
 			{
@@ -2419,6 +2447,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		bool shouldMove = UsesRemoteWindowState && wasInitialized && previous != null && layoutChanged;
 		WindowColumnTransition? transition = shouldMove ? new WindowColumnTransition(previous!, next) : null;
 		bool shouldRefreshClientMap = UsesRemoteWindowState && (wasInitialized != state.Initialized || layoutChanged);
+		using MapLightTransition mapLightTransition = shouldRefreshClientMap
+			? new(this, waitForLocalPlayer: true) : default;
 		if (UsesRemoteWindowState && wasInitialized && _window != null && shouldRefreshClientMap)
 		{
 			ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window);
@@ -2456,7 +2486,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window);
 				}
 
-				RequestMapRedraw();
+				// 原版允许客户端网络线程处理封包，地图绘制标志在主线程统一更新。
+				Main.QueueMainThreadAction(RequestMapRedraw);
 			}
 
 			if (_initialized)
@@ -2567,6 +2598,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_pendingLoadedWorldChunking = false;
 		EnsureRuntime();
 		EnsureLoadedWorldIsChunked();
+		ReconcileDungeonOldMan();
 	}
 
 	private void EnsureLoadedWorldIsChunked()
@@ -2602,7 +2634,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		// OnWorldLoad 可能在持久化的世界创建设置可读之前执行。
 		if (_terrainVersion >= ChunkGenerator.RegionalTerrainVersion && _regionSettings == null) return;
 		_generator ??= _terrainVersion >= ChunkGenerator.DirectSamplingVersion
-			? new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, _terrainVersion) { Regions = _regionSettings })
+			? new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, _terrainVersion) { Regions = _regionSettings, DungeonEntrances = _dungeonEntrances ??= new(Main.maxTilesX, Main.maxTilesY) })
 			: new ChunkGenerator(seed, (int)Main.worldSurface, (int)Main.rockLayer, _terrainVersion);
 
 		_chunkPump ??= new AsyncChunkGenerationPump(_generator, _geometry, ResolveChunkPumpSettings());
@@ -3163,6 +3195,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 		}
 
+		using MapLightTransition mapLightTransition = Main.dedServ ? default : new(this, waitForLocalPlayer: true);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
 		FlushWindowChunks(leavingChunks);
 
@@ -3176,8 +3209,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		RestoreWindowMoveChunks(enteringChunks, enteringChunkData);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().RestoreCurrentWindow(_window!);
+		RequestMapRedraw();
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
+		ReconcileDungeonOldMan();
 		RestorePlayerAnchors(playerAnchors, next);
 		SyncWindowStateIfNeeded(force: true, transition);
 		return true;
@@ -3437,7 +3472,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		RefreshDynamicBoundaryCoverage();
 		UpdateDynamicWorldBounds();
-		RequestMapRedraw();
 	}
 
 	private void RemapLocalTiles(WindowColumnTransition transition)
@@ -3469,13 +3503,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
-		// Main.DrawToMap() 消费 MapHelper 的增量更新队列时不做边界检查。
-		// 活动窗口重定位后，旧窗口遗留的局部坐标会残留到下一次绘制，
-		// 因此强制全量重绘前必须先清空队列。
+		// 增量队列中的局部坐标属于旧窗口。未探索格透明，无法覆盖旧窗口的像素。
+		// 走原版地图加载的绘制入口，先清空纹理，再让 section 从新投影重绘。
 		MapHelper.numUpdateTile = 0;
+		Main.sectionManager?.ClearMapDraw();
 		Main.clearMap = true;
-		Main.refreshMap = Main.sectionManager != null;
-		Main.updateMap = true;
+		Main.loadMap = true;
 	}
 
 	private IEnumerable<ChunkCoord> EnumerateActiveChunks()
