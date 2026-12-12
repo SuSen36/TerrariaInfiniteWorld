@@ -96,6 +96,20 @@ public sealed class ActiveWindow
         return mapped;
     }
 
+    // 整段的两端和坐标都不变时，该段内的在途操作仍指向原对象。合并或拆段必须重新交接。
+    internal bool KeepsLocalSegment(ActiveWindow next, int localX)
+    {
+        bool stable = false;
+        if (ChunkWidth == next.ChunkWidth && Height == next.Height &&
+            TryGetLocalSegment(localX, out int start, out int end) &&
+            next.TryGetLocalSegment(localX, out int nextStart, out int nextEnd))
+        {
+            // 构造器保证同一段内全局列连续且严格递增。
+            stable = start == nextStart && end == nextEnd && ToGlobalX(start) == next.ToGlobalX(start);
+        }
+        return stable;
+    }
+
     internal bool TryGetLocalSegment(int localX, out int start, out int end)
     {
         start = 0;

@@ -1,8 +1,9 @@
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
 /// <summary>
-/// 液体类型枚举，与 Terraria 原版液体 ID 对应。
-/// 序列化时以 byte 存储。
+/// 液体种类枚举。语义对应原版液体，但数值不与原版 LiquidID 相同：
+/// None(0) 是干燥格哨兵，使 Water=1（原版 Water=0），其余依次 +1。
+/// 与原版 ID 的双向映射见 TileSnapshotAdapter；序列化布局见 ChunkSerializer。
 /// </summary>
 public enum LiquidKind : byte
 {

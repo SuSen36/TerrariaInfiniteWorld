@@ -20,10 +20,10 @@ public sealed partial class InfiniteWorldSystem
 	private uint? _lastLayoutAttempt;
 	internal bool LayoutInputSuspended => UsesRemoteWindowState && _outgoingLayout != null && IsInfiniteWorld;
 
-	private bool CanCommitNetworkWindowMove()
+	private bool CanCommitNetworkWindowMove(ActiveWindow next, Player? relocatingPlayer)
 	{
-		bool ready = true;
-		for (int i = 0; Main.netMode == NetmodeID.Server && i < Main.maxPlayers; i++)
+		bool ready = !_pendingLayoutSections;
+		for (int i = 0; ready && Main.netMode == NetmodeID.Server && i < Main.maxPlayers; i++)
 		{
 			RemoteClient client = Netplay.Clients[i];
 			if (client == null || client.State < WorldDataSentState || !client.IsConnected() || client.PendingTermination)
@@ -37,7 +37,8 @@ public sealed partial class InfiniteWorldSystem
 				break;
 			}
 			if (client.State != PlayingState || !NetMessage.buffer[i].broadcast || !Main.player[i].active ||
-				connection.Handoff.Published)
+				(connection.Handoff.Published && (connection.Player == relocatingPlayer || connection.Player.dead ||
+				!_window!.KeepsLocalSegment(next, (int)(connection.Player.Center.X / EntityTilePixels)))))
 			{
 				ready = false;
 				break;
@@ -54,6 +55,12 @@ public sealed partial class InfiniteWorldSystem
 					continue;
 				Player player = Main.player[i];
 				InfiniteWorldPlayer peer = player.GetModPlayer<InfiniteWorldPlayer>();
+				// 原段完全保留时，已打开的容器和在途输入仍使用相同的局部坐标。
+				if (peer.Handoff.Published)
+					continue;
+				if (peer.Handoff.Phase == LayoutPhase.Active && player != relocatingPlayer && !player.dead &&
+					!peer.AwaitingRestoreAck && _window!.KeepsLocalSegment(next, (int)(player.Center.X / EntityTilePixels)))
+					continue;
 				if (peer.Handoff.Phase == LayoutPhase.Prepared && player.chest < 0 && !player.tileEntityAnchor.InUse)
 					continue;
 
@@ -165,14 +172,16 @@ public sealed partial class InfiniteWorldSystem
 				NetMessage.BootPlayer(i, NetworkText.FromLiteral("Infinite world entry timed out. Check that both sides use the same mod build."));
 				continue;
 			}
-			if (!peer.Handoff.Published || peer.Handoff.Revision != revision)
+			if (!peer.Handoff.Published)
 				continue;
 			if (Main.GameUpdateCount - peer.Handoff.Started >= LayoutTimeoutTicks)
 			{
-				Mod.Logger.Warn($"Player {i} did not acknowledge layout {revision}.");
+				Mod.Logger.Warn($"Player {i} did not acknowledge layout {peer.Handoff.Revision}.");
 				NetMessage.BootPlayer(i, NetworkText.FromLiteral("Infinite world layout synchronization timed out."));
 				continue;
 			}
+			if (peer.Handoff.Revision != revision)
+				continue;
 			ModPacket ready = Mod.GetPacket();
 			ready.Write((byte)InfiniteWorldPacketType.LayoutReady);
 			ready.Write(revision);
@@ -186,7 +195,7 @@ public sealed partial class InfiniteWorldSystem
 		Player player = peer.Player;
 		bool pending = peer.Handoff.Suspended;
 		bool preparing = peer.Handoff.Preparing;
-		ActiveWindow? source = peer.Handoff.Phase == LayoutPhase.AwaitingProjection ? _outgoingLayout : _window;
+		ActiveWindow? source = peer.Handoff.Phase == LayoutPhase.AwaitingProjection ? peer.Handoff.Source : _window;
 		int x;
 		int y;
 		int width = 1;
@@ -406,9 +415,9 @@ public sealed partial class InfiniteWorldSystem
 		{
 			int tileX = (int)Math.Floor(x / 16d);
 			int tileY = (int)Math.Floor(y / 16d);
-			if (_outgoingLayout != null && _outgoingLayout.ContainsLocal(tileX, tileY) &&
-				_window!.ContainsGlobal(_outgoingLayout.ToGlobalX(tileX), tileY))
-				x += (_window.ToLocalX(_outgoingLayout.ToGlobalX(tileX)) - tileX) * 16f;
+			if (peer.Handoff.Source is ActiveWindow source && source.ContainsLocal(tileX, tileY) &&
+				_window!.ContainsGlobal(source.ToGlobalX(tileX), tileY))
+				x += (_window.ToLocalX(source.ToGlobalX(tileX)) - tileX) * 16f;
 			else if (index == Main.maxItems)
 			{
 				x = peer.Player.Center.X;

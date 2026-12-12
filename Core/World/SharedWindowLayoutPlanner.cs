@@ -5,6 +5,47 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal static class SharedWindowLayoutPlanner
 {
+    // 先扣除在线玩家和重生位置。单列空隙无论填实还是作为隔离槽，最小成本都相同。
+    internal sealed class Capacity
+    {
+        private readonly HashSet<long> _columns = new();
+        private readonly int _width;
+        private int _remaining;
+
+        internal Capacity(ActiveWindow window)
+        {
+            _width = window.ChunkWidth;
+            _remaining = window.Columns.Length + 1;
+        }
+
+        internal bool TryReserve(GlobalRange tiles)
+        {
+            long left = ChunkGeometry.FloorDiv(tiles.LeftInclusive, _width);
+            long right = ChunkGeometry.FloorDiv(tiles.RightInclusive, _width);
+            bool fits = left >= long.MinValue / _width && right <= (long.MaxValue - (_width - 1)) / _width;
+            int remaining = _remaining;
+            for (long column = left; fits && column <= right; column++)
+            {
+                if (_columns.Contains(column))
+                    continue;
+                // 每个新段需要一列和一个隔离槽，接上已有邻居时每侧少占一个槽。
+                remaining -= 2;
+                if (column > left || _columns.Contains(column - 1))
+                    remaining++;
+                if (_columns.Contains(column + 1))
+                    remaining++;
+                fits = remaining >= 0;
+            }
+            if (fits)
+            {
+                for (long column = left; column <= right; column++)
+                    _columns.Add(column);
+                _remaining = remaining;
+            }
+            return fits;
+        }
+    }
+
     internal static ActiveWindow? Plan(ActiveWindow window, IReadOnlyList<GlobalRange> requiredTiles, GlobalRange preferredColumns, int contiguousMarginColumns = 0)
     {
         int width = window.ChunkWidth;

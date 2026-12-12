@@ -258,21 +258,30 @@ internal static class InfiniteWorldNet
 		{
 			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
 			InfiniteWorldPlayer joining = Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>();
+			bool previouslyPlaced = joining.JoinPlaced;
 			(bool placed, long revision, InfiniteWorldPlayerSyncState actual) = system.RestoreServerJoin(joining, requested);
-			// 预热或握手未完成也要应答。普通位置广播不承担确认职责。
-			ModPacket reply = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
-			reply.Write((byte)InfiniteWorldPacketType.PlayerRestoreResult);
-			reply.Write(placed);
-			if (placed)
-			{
-				reply.Write(revision);
-				reply.Write(actual.GlobalPixelX);
-				reply.Write(actual.PixelY);
-				SendPlayerPosition(playerId, actual, ignoreClient: whoAmI);
-				NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: whoAmI, number: playerId);
-			}
-			reply.Send(whoAmI);
+			SendRestoreResult(joining, (revision, actual, placed && !previouslyPlaced));
 		}
+	}
+
+	internal static void SendRestoreResult(InfiniteWorldPlayer joining, (long Revision, InfiniteWorldPlayerSyncState Position, bool Broadcast) result)
+	{
+		int playerId = joining.Player.whoAmI;
+		ModPacket reply = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
+		reply.Write((byte)InfiniteWorldPacketType.PlayerRestoreResult);
+		reply.Write(result.Position.HasPosition);
+		if (result.Position.HasPosition)
+		{
+			reply.Write(result.Revision);
+			reply.Write(result.Position.GlobalPixelX);
+			reply.Write(result.Position.PixelY);
+		}
+		if (result.Broadcast)
+		{
+			SendPlayerPosition(playerId, result.Position, ignoreClient: playerId);
+			NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: playerId, number: playerId);
+		}
+		reply.Send(playerId);
 	}
 
 	private static void ReceiveGlobalPingRequest(BinaryReader reader, int whoAmI)

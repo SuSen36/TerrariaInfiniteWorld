@@ -23,6 +23,20 @@ public sealed class TwldChunkStore : IChunkStore
         }
     }
 
+    // 只复制一个值。不能把存储持有的区块或其可变对象交给读取方。
+    internal TileSnapshot? ReadTile(GlobalTilePosition position, ChunkGeometry geometry)
+    {
+        ChunkCoord coord = geometry.GetChunkCoord(position.X, position.Y);
+        TileSnapshot? result = null;
+        lock (_sync)
+        {
+            if (_chunks.TryGetValue(coord, out ChunkData? chunk) && chunk.Generated &&
+                chunk.Width == geometry.Width && chunk.Height == geometry.Height)
+                result = chunk[geometry.GetLocalX(position.X), geometry.GetLocalY(position.Y)];
+        }
+        return result;
+    }
+
     public ChunkData? Load(ChunkCoord coord)
     {
         ChunkData? chunk;

@@ -94,6 +94,31 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         get { lock (_sync) { return _pending.Count > 0 || _completed.Count > 0 || _inFlight > 0; } }
     }
 
+    // 只回收尚未开始的玩家预取。升为预测或可见的请求、在途任务和已完成快照归原管线处理。
+    internal int ReconcileBackground(IReadOnlySet<ChunkCoord> required, IReadOnlySet<ChunkCoord> entering)
+    {
+        int capacity;
+        lock (_sync)
+        {
+            int retained = 0;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                PendingRequest request = _pending[i];
+                if (request.Priority != ChunkGenPriority.Background)
+                    break;
+                if (required.Contains(request.Coord) || entering.Contains(request.Coord))
+                {
+                    retained++;
+                    continue;
+                }
+                _pending.RemoveAt(i);
+                _queued.Remove(request.Coord);
+            }
+            capacity = Math.Min(_settings.MaxQueued - _pending.Count, _settings.MaxQueuedBackground - retained);
+        }
+        return capacity;
+    }
+
     /// <summary>请求生成一个 chunk。已排队或在途时重复请求只做优先级提升。</summary>
     /// <returns>true 表示新入队；false 表示已存在被合并，或因队列上限被拒绝。</returns>
     public bool Request(ChunkCoord coord, ChunkGenPriority priority, int streamKey = -1)
@@ -107,16 +132,18 @@ public sealed class AsyncChunkGenerationPump : IDisposable
 
             if (_queued.Contains(coord))
             {
-                UpgradePriority(coord, priority);
+                if (priority != ChunkGenPriority.Background)
+                    UpgradePriority(coord, priority);
                 return false;
             }
 
             if (_pending.Count >= _settings.MaxQueued)
             {
-                if (priority == ChunkGenPriority.Background || !TryEvictWorstPending())
-                {
+                // 同级按入队顺序推进，重试不得替换另一处远区已经排好的任务。
+                if (_pending.Count == 0 || priority >= _pending[^1].Priority)
                     return false;
-                }
+                _queued.Remove(_pending[^1].Coord);
+                _pending.RemoveAt(_pending.Count - 1);
             }
 
             if (priority == ChunkGenPriority.Background &&
@@ -494,35 +521,6 @@ public sealed class AsyncChunkGenerationPump : IDisposable
 
             return;
         }
-    }
-
-    private bool TryEvictWorstPending()
-    {
-        if (_pending.Count == 0)
-        {
-            return false;
-        }
-
-        int worst = -1;
-        for (int i = 0; i < _pending.Count; i++)
-        {
-            if (_pending[i].Priority == ChunkGenPriority.Background)
-            {
-                worst = i;
-                break;
-            }
-        }
-
-        if (worst < 0)
-        {
-            // 没有 Background 可丢：丢队尾（最低优先级里最后入队的那个）。
-            worst = _pending.Count - 1;
-        }
-
-        ChunkCoord evicted = _pending[worst].Coord;
-        _pending.RemoveAt(worst);
-        _queued.Remove(evicted);
-        return true;
     }
 
     private void InsertSorted(PendingRequest request)

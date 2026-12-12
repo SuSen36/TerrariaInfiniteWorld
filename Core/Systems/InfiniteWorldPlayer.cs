@@ -6,6 +6,7 @@ using Terraria.ID;
 using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -21,6 +22,8 @@ internal enum LayoutPhase : byte
 // 同一条有序连接只允许一次换列。准备确认绑定发起 tick，投影和完成确认绑定发布版本。
 internal readonly record struct LayoutHandoff(LayoutPhase Phase, uint Started, long Revision)
 {
+	// 仅引用发布前的共享布局，其他段继续换列时仍可解释这个连接已经发出的旧坐标。
+	internal ActiveWindow? Source { get; init; }
 	internal bool Preparing => Phase is LayoutPhase.Preparing or LayoutPhase.Prepared;
 	internal bool Published => Phase is LayoutPhase.AwaitingProjection or LayoutPhase.AwaitingAcknowledgment;
 	internal bool Suspended => Phase == LayoutPhase.Prepared || Published;
@@ -32,7 +35,7 @@ internal readonly record struct LayoutHandoff(LayoutPhase Phase, uint Started, l
 			(LayoutPhase.Preparing, InfiniteWorldPacketType.LayoutPrepared) when value == Started
 				=> this with { Phase = LayoutPhase.Prepared },
 			(LayoutPhase.AwaitingProjection, InfiniteWorldPacketType.LayoutProjected) when value == Revision
-				=> this with { Phase = LayoutPhase.AwaitingAcknowledgment },
+				=> this with { Phase = LayoutPhase.AwaitingAcknowledgment, Source = null },
 			(LayoutPhase.AwaitingAcknowledgment, InfiniteWorldPacketType.LayoutAcknowledged) when value == Revision
 				=> default,
 			_ => this
