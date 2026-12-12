@@ -206,7 +206,6 @@ internal sealed partial class RegionalTerrain
                         {
                             ref TileSnapshot filled = ref Cell(k, l, true);
                             filled.LiquidAmount = byte.MaxValue;
-                            if (filled.LiquidKind == LiquidKind.None) filled.LiquidKind = LiquidKind.Water;
                         }
                         if (!fillColumn || k != (int)centerX || !((double)l > centerY))
                         {
@@ -224,7 +223,6 @@ internal sealed partial class RegionalTerrain
                                 {
                                     ref TileSnapshot filled = ref Cell(column, row, true);
                                     filled.LiquidAmount = byte.MaxValue;
-                                    if (filled.LiquidKind == LiquidKind.None) filled.LiquidKind = LiquidKind.Water;
                                 }
                             }
                         }

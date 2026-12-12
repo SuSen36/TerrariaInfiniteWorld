@@ -40,7 +40,7 @@ public sealed class HellforgePass : StructurePass
     private const int SaltRow = 15102;
 
     public HellforgePass()
-        : base("Hellforge", global::TerrariaInfiniteWorld.Core.Chunks.StructureType.Custom, 85, 0.5f,
+        : base("Hellforge", StructureType.Custom, 85, 0.5f,
             category: PassCategory.StructureAndMacro,
             readScope: PassReadScope.TargetChunkOnly,
             writeScope: PassWriteScope.TargetChunkOnly,
@@ -179,7 +179,7 @@ public sealed class HellforgePass : StructurePass
             target.Slope = 0;
             target.HalfBlock = false;
             target.LiquidAmount = 0;
-            target.LiquidKind = LiquidKind.None;
+            target.LiquidType = (ushort)LiquidID.Water;
             ctx.Chunk.SetTileWithoutDirty(localX, ctx.LocalY(forgeY), target);
             return;
         }

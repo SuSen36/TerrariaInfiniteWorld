@@ -34,8 +34,7 @@ public sealed class FloatingIslandsPass : StructurePass
 	public override void Apply(ChunkGenContext ctx)
 	{
 		if (_houseBoundary) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, ChunkGenerator.RegionalFloatingIslandHousesVersion);
-		else if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFloatingIslands(ctx, false);
-		else ApplyLegacy(ctx);
+		else ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFloatingIslands(ctx, false);
 	}
 
 	private static void ApplyLegacy(ChunkGenContext ctx)

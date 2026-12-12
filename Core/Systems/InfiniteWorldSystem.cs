@@ -145,8 +145,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	public override void Load()
 	{
+		Mod.Logger.Debug($"LiquidData snapshot ID range: 0..{TileSnapshotAdapter.MaxLiquidType}.");
 		LoadMapLighting();
 		RegisterDungeonNpcHooks();
+		On_Sign.TextSign += OnSignTextChanged;
 
 		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
 		if (growCactus == null)
@@ -316,6 +318,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		VanillaPersistenceAdapter.SuspendedMechanisms.Clear();
 		_dirtyChunks.Clear();
 		_generatedChunks.Clear();
+		_activeLiquidOffsets.Clear();
 		_demandSources.Clear();
 		_playerDemand.Refresh(_demandSources, 0);
 		_joinRequests.Clear();
@@ -390,10 +393,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		{
 			GenPass reset = tasks.Single(pass => pass.Name == "Reset");
 			GenPass spawn = tasks.Single(pass => pass.Name == "Spawn Point");
-			int version = _terrainVersion;
-			bool initializeSpawn = version >= ChunkGenerator.RegionalSpawnPointVersion;
-			bool initializeGuide = version >= ChunkGenerator.RegionalGuideVersion;
-			GenPass? guide = initializeGuide ? tasks.Single(pass => pass.Name == "Guide") : null;
+			GenPass guide = tasks.Single(pass => pass.Name == "Guide");
 			const double terrainWeight = 0.8;
 			const double decorationWeight = 0.2;
 			VanillaPersistenceAdapter.InitialWaveQueueOrder? waveQueue = null;
@@ -401,30 +401,21 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			tasks.Add(reset);
 			tasks.Add(new PassLegacy("InfiniteWorld Initial Generation", (progress, _) =>
 				waveQueue = FillInitialWindowTerrain(progress, 1.0), terrainWeight));
-			if (initializeSpawn)
+			double spawnWeight = spawn.Weight;
+			tasks.Add(new PassLegacy(spawn.Name, (progress, _) =>
 			{
-				double spawnWeight = spawn.Weight + (initializeGuide ? 0 : decorationWeight);
-				tasks.Add(new PassLegacy(spawn.Name, (progress, _) =>
-				{
-					PlaceInitialSpawn();
-					if (version >= ChunkGenerator.RegionalGrassWallVersion)
-						PublishInitialGrassWalls(waveQueue!);
-					waveQueue = null;
-					progress.Set(spawn.Weight / spawnWeight);
-					if (!initializeGuide) AdvanceInitialWindow(ChunkGenerationStage.Complete, progress, 1.0);
-				}, spawnWeight));
-			}
-			else tasks.Add(spawn);
+				PlaceInitialSpawn();
+				PublishInitialGrassWalls(waveQueue!);
+				waveQueue = null;
+				progress.Set(spawn.Weight / spawnWeight);
+			}, spawnWeight));
 
-			if (guide != null)
+			double guideWeight = guide.Weight + decorationWeight;
+			tasks.Add(new PassLegacy(guide.Name, (progress, _) =>
 			{
-				double guideWeight = guide.Weight + decorationWeight;
-				tasks.Add(new PassLegacy(guide.Name, (progress, _) =>
-				{
-					PlaceInitialTownNpcs(progress, guide.Weight / guideWeight);
-					AdvanceInitialWindow(ChunkGenerationStage.Complete, progress, 1.0);
-				}, guideWeight));
-			}
+				PlaceInitialTownNpcs(progress, guide.Weight / guideWeight);
+				AdvanceInitialWindow(ChunkGenerationStage.Complete, progress, 1.0);
+			}, guideWeight));
 			totalWeight = tasks.Sum(pass => pass.Weight);
 		}
 	}
@@ -526,7 +517,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		long setupMs = (long)Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 		long firstChunkMs = 0, secondChunkMs = 0, previousChunkEnd = 0, maxRemainingMs = 0;
 		ChunkCoord slowestOwner = default;
-		ChunkGenerationStage target = settings.GeneratorVersion >= ChunkGenerator.RegionalSpawnPointVersion ? ChunkGenerationStage.StructureAndMacro : ChunkGenerationStage.Complete;
+		ChunkGenerationStage target = ChunkGenerationStage.StructureAndMacro;
 		for (int i = 0; i < coords.Count; i++)
 		{
 			ChunkData chunk;
@@ -539,8 +530,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			progress.Message = $"{i + 1}/{coords.Count}";
 			ApplyChunk(chunk);
 			waveQueue.Include(chunk);
-			if (settings.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion)
-				initialIslands.AddRange(chunk.StructureOrigins.Where(origin => origin.Type == StructureType.FloatingIsland));
+			initialIslands.AddRange(chunk.StructureOrigins.Where(origin => origin.Type == StructureType.FloatingIsland));
 			SaveChunk(chunk, transferOwnership: true);
 			long chunkEnd = clock.ElapsedMilliseconds;
 			if (i == 0) firstChunkMs = chunkEnd;
@@ -555,9 +545,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 		long chunksMs = clock.ElapsedMilliseconds;
 		waveQueue.Apply();
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion)
-			ProjectInitialIslands(_window!, initialIslands, housesComplete: true);
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalMushroomVersion)
+		ProjectInitialIslands(_window!, initialIslands, housesComplete: true);
 		{
 			GenVars.numMushroomBiomes = 0;
 			foreach (var center in generator.InitialMushrooms)
@@ -574,8 +562,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					GenVars.structures.AddStructure(new Rectangle(_window.ToLocalX(area.Left), area.Y, area.Width, area.Height), 20);
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion) GenVars.JungleX = generator.InitialJungleExit;
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalFullDesertVersion)
+		GenVars.JungleX = generator.InitialJungleExit;
 		{
 			var (underground, hive, bounds, structure, skip) = generator.InitialDesert;
 			GenVars.UndergroundDesertLocation = new Rectangle(underground.X, underground.Y, underground.Width, underground.Height);
@@ -587,12 +574,11 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			GenVars.skipDesertTileCheck = skip;
 			GenVars.structures.AddStructure(new Rectangle(structure.X, structure.Y, structure.Width, structure.Height), 10);
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalMarbleVersion)
 		{
 			foreach (StoneRectangle area in generator.InitialStoneStructures)
 				GenVars.structures.AddStructure(new Rectangle(area.X, area.Y, area.Width, area.Height), 8);
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalDungeonVersion && generator.InitialRegion.DungeonState is { } dungeon && _window!.ContainsGlobal(dungeon.Entrance.X, dungeon.Entrance.Y))
+		if (generator.InitialRegion.DungeonState is { } dungeon && _window!.ContainsGlobal(dungeon.Entrance.X, dungeon.Entrance.Y))
 		{
 			Main.dungeonX = _window.ToLocalX(dungeon.Entrance.X);
 			Main.dungeonY = dungeon.Entrance.Y;
@@ -616,14 +602,14 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				GenVars.dungeonY = dungeon.Routing.Y;
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalShimmerVersion && generator.InitialRegion.ShimmerPosition is { } shimmer && _window!.ContainsGlobal(shimmer.X, shimmer.Y))
+		if (generator.InitialRegion.ShimmerPosition is { } shimmer && _window!.ContainsGlobal(shimmer.X, shimmer.Y))
 		{
 			int x = _window.ToLocalX(shimmer.X);
 			GenVars.shimmerPosition = new(x, shimmer.Y);
 			const int shimmerSpan = 200;
 			GenVars.structures.AddProtectedStructure(new Rectangle(x - shimmerSpan / 2, shimmer.Y - shimmerSpan / 2, shimmerSpan, shimmerSpan));
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleTempleVersion && generator.InitialRegion.TempleState is { } temple
+		if (generator.InitialRegion.TempleState is { } temple
 			&& _window!.ContainsGlobal(temple.TopLeft.X, temple.TopLeft.Y) && _window.ContainsGlobal(temple.BottomRight.X - 1, temple.BottomRight.Y - 1))
 		{
 			GenVars.tLeft = _window.ToLocalX(temple.TopLeft.X);
@@ -634,7 +620,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			GenVars.lAltarX = _window.ToLocalX(temple.Altar.X);
 			GenVars.lAltarY = temple.Altar.Y;
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalHivesVersion)
 		{
 			GenVars.numLarva = 0;
 			foreach (GlobalTilePosition larva in generator.InitialRegion.HiveLarvae)
@@ -649,7 +634,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					GenVars.structures.AddProtectedStructure(new Rectangle(_window.ToLocalX(start.X), start.Y, width, height));
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalJungleChestsVersion)
 		{
 			GenVars.numJChests = 0;
 			foreach ((GlobalTilePosition center, GlobalTilePosition start, int width, int height) in generator.InitialRegion.JungleHuts)
@@ -664,7 +648,6 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					GenVars.structures.AddProtectedStructure(new Rectangle(_window.ToLocalX(start.X), start.Y, width, height));
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalOasisVersion)
 		{
 			GenVars.numOasis = 0;
 			foreach ((GlobalTilePosition center, int width) in generator.InitialRegion.OasisPositions)
@@ -675,7 +658,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				GenVars.oasisWidth[index] = width;
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalShellPilesVersion && generator.InitialRegion.ShellStarts is { } shells)
+		if (generator.InitialRegion.ShellStarts is { } shells)
 		{
 			if (_window!.ContainsGlobal(shells.Left.X, shells.Left.Y))
 			{
@@ -688,11 +671,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				GenVars.shellStartYRight = shells.Right.Y;
 			}
 		}
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalSmoothWorldVersion)
-			PublishInitialCrackedBricks(generator.InitialRegion, _window!);
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalBuriedChestsVersion)
-			ProjectInitialDecorationState(generator, _window!);
-		if (settings.GeneratorVersion >= ChunkGenerator.RegionalSettleLiquidsVersion && generator.InitialRegion.SettleQuickFall)
+		PublishInitialCrackedBricks(generator.InitialRegion, _window!);
+		ProjectInitialDecorationState(generator, _window!);
+		if (generator.InitialRegion.SettleQuickFall)
 			Liquid.quickFall = true;
 		for (int version = ChunkGenerator.RegionalJungleChestsVersion; version <= Math.Min(settings.GeneratorVersion, ChunkGenerator.RegionalJunglePlantsVersion); version++)
 			foreach ((ushort type, bool solid) in generator.InitialRegion.SolidityChanges(version)) Main.tileSolid[type] = solid;
@@ -718,8 +699,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				Projectile projectile = Main.projectile[slot];
 				if (Main.netMode == NetmodeID.Server) projectile.netUpdate = true;
 				projectile.wet = effect.Wet && !projectile.ignoreWater;
-				projectile.honeyWet = Collision.honey = effect.Wet && effect.Liquid == LiquidKind.Honey;
-				projectile.shimmerWet = Collision.shimmer = effect.Wet && effect.Liquid == LiquidKind.Shimmer;
+				projectile.honeyWet = Collision.honey = effect.Wet && effect.Liquid == LiquidID.Honey;
+				projectile.shimmerWet = Collision.shimmer = effect.Wet && effect.Liquid == LiquidID.Shimmer;
 			}
 		}
 	}
@@ -732,10 +713,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		GenVars.generatedShadowKey = region.StructureShadowKeyGenerated;
 		foreach (StoneRectangle room in region.InitialCaveRooms)
 			GenVars.structures.AddProtectedStructure(new Rectangle(window.ToLocalX(room.X), room.Y, room.Width, room.Height));
-		if (generator.ActiveVersion >= ChunkGenerator.RegionalJungleChestsPlacementVersion)
-			GenVars.JungleItemCount = region.InitialJungleLootIndex;
-		if (generator.ActiveVersion >= ChunkGenerator.RegionalSpiderCavesVersion)
-			(WorldGen.numTileCount, WorldGen.maxTileCount, WorldGen.rockCount, WorldGen.iceCount, WorldGen.sandCount, WorldGen.lavaCount, WorldGen.shroomCount) = region.CaveCounts;
+		GenVars.JungleItemCount = region.InitialJungleLootIndex;
+		(WorldGen.numTileCount, WorldGen.maxTileCount, WorldGen.rockCount, WorldGen.iceCount, WorldGen.sandCount, WorldGen.lavaCount, WorldGen.shroomCount) = region.CaveCounts;
 		if (region.MossState is { } moss)
 		{
 			FieldInfo palette = typeof(WorldGen).GetField("mossType", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
@@ -751,15 +730,12 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			typeof(WorldGen).GetField("mergeLeft", flags)!.SetValue(null, merge.Left);
 			typeof(WorldGen).GetField("mergeRight", flags)!.SetValue(null, merge.Right);
 		}
-		if (generator.ActiveVersion >= ChunkGenerator.RegionalFloatingIslandHousesVersion)
-			GenVars.skyIslandHouseCount = region.InitialFurnishedIslandCount;
-		if (generator.ActiveVersion >= ChunkGenerator.RegionalSurfaceOreAndStoneVersion)
+		GenVars.skyIslandHouseCount = region.InitialFurnishedIslandCount;
 		{
 			GenVars.numOrePatch = 0;
 			foreach (int globalX in region.InitialOrePatches)
 				GenVars.orePatchX[GenVars.numOrePatch++] = window.ToLocalX(globalX);
 		}
-		if (generator.ActiveVersion >= ChunkGenerator.RegionalPlaceFallenLogVersion)
 		{
 			(int x, int y) = region.InitialFallenLog;
 			GenVars.logX = x < 0 ? x : window.ToLocalX(x);
@@ -832,6 +808,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		_initialized = tag.GetBool("initialized");
 		_window = savedLayout;
+		RestoreActiveLiquidTypes(tag);
 		ReadDungeonEntrances(tag);
 		_lastSyncedLayout = _window;
 		_store = loadedStore;
@@ -909,7 +886,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		if (_store is TwldChunkStore twldStore)
 		{
-			// 活动窗口已由原版 .wld/.twld 存档持久化。
+			// 活动区不重复保存区块，只补原版图格流无法表达的液体。
+			SaveActiveLiquidTypes(tag);
 			// 保持运行时 chunk 状态不变，仅在导出时筛选活动 chunk。
 			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 			twldStore.SaveWorldData(tag, activeChunks, _chunkPump?.CompletedSnapshot);
@@ -1177,6 +1155,18 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		if (_dungeonEntrances != null && _dungeonEntrances.TryGet(chunkStartX, out GlobalTilePosition entrance) && _geometry.GetChunkCoord(entrance.X, entrance.Y) == chunk.Coord)
 			ReconcileDungeonOldMan();
 		return true;
+	}
+
+	private void OnSignTextChanged(On_Sign.orig_TextSign orig, int index, string text)
+	{
+		// 文字编辑不会触发图格更新，告示牌也可能位于玩家所在区块之外。
+		Sign? sign = Main.sign[index];
+		string? previous = sign?.text;
+		orig(index, text);
+		if (sign != null && (Main.sign[index] != sign || previous != sign.text))
+		{
+			MarkLocalAreaDirty(sign.x, sign.y, sign.x, sign.y);
+		}
 	}
 
 	private void MarkActivePlayerAreasDirty()
@@ -1842,6 +1832,9 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		// 非水液体流动可能留下带类型的干格，也可能把扩展 ID 带到相邻区块。
+		if (!UsesRemoteWindowState && system._window.ContainsLocal(self.x, self.y) && Main.tile[self.x, self.y].LiquidType != LiquidID.Water)
+			system.MarkLocalAreaDirty(self.x - LiquidSpreadRadius, self.y - 1, self.x + LiquidSpreadRadius, self.y + 1);
 		system.CaptureOutboundLiquidFlow(self);
 		orig(self);
 		system.CaptureOutboundLiquidFlow(self);
@@ -1893,7 +1886,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 	private void TryCaptureOutboundLiquidUpdate(Tile sourceTile, long globalX, int y)
 	{
 		if (!TryReadGlobalTile(new GlobalTilePosition(globalX, y), out TileSnapshot snapshot) ||
-			snapshot.LiquidAmount == 0 || snapshot.LiquidKind != TileSnapshotAdapter.GetLiquidKind(sourceTile))
+			snapshot.LiquidAmount == 0 || snapshot.LiquidType != sourceTile.LiquidType)
 			return;
 
 		// 只有需要写入延迟队列的候选才复制区块。
@@ -2512,7 +2505,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 				VanillaPersistenceAdapter.RemapWindowObjects(previous!, next);
 				ShiftEntities(previous!, next);
 				RemapLocalTiles(transition);
-				RemapClientSectionState(transition);
+				mapLightTransition.CompleteMove(next);
 			}
 
 			if (shouldRefreshClientMap)
@@ -2542,7 +2535,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 	}
 
-	private static void RemapClientSectionState(WindowColumnTransition transition)
+	private static void RemapSectionState(WindowColumnTransition transition)
 	{
 		WorldSections previous = Main.sectionManager;
 		WorldSections moved = new(Main.maxSectionsX, Main.maxSectionsY);
@@ -2711,10 +2704,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		_store ??= new TwldChunkStore();
 		int seed = Main.ActiveWorldFileData?.Seed ?? Main.worldID;
 		// OnWorldLoad 可能在持久化的世界创建设置可读之前执行。
-		if (_terrainVersion >= ChunkGenerator.RegionalTerrainVersion && _regionSettings == null) return;
-		_generator ??= _terrainVersion >= ChunkGenerator.DirectSamplingVersion
-			? new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, _terrainVersion) { Regions = _regionSettings, DungeonEntrances = _dungeonEntrances ??= new(Main.maxTilesX, Main.maxTilesY) })
-			: new ChunkGenerator(seed, (int)Main.worldSurface, (int)Main.rockLayer, _terrainVersion);
+		if (_regionSettings == null) return;
+		_generator ??= new ChunkGenerator(new WorldGenSettings(seed, Main.worldSurface, Main.rockLayer, Main.maxTilesY, WorldGen.crimson, _terrainVersion) { Regions = _regionSettings, DungeonEntrances = _dungeonEntrances ??= new(Main.maxTilesX, Main.maxTilesY) });
 
 		_chunkPump ??= new AsyncChunkGenerationPump(_generator, _geometry, ResolveChunkPumpSettings());
 	}
@@ -3327,6 +3318,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		using MapLightTransition mapLightTransition = Main.dedServ ? default : new(this, waitForLocalPlayer: true);
 		ModContent.GetInstance<InfiniteWorldPlayerMapSystem>().CaptureCurrentWindow(_window!);
 		FlushWindowChunks(leavingChunks);
+		foreach (ChunkCoord coord in leavingChunks)
+			_activeLiquidOffsets.Remove(coord);
 
 		VanillaPersistenceAdapter.RemapWindowObjects(previous, next);
 		_window = next;
@@ -3344,6 +3337,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 		InfiniteWorldTownNpcHomeSystem.RefreshProjectedHomes();
 		RestorePlayerAnchors(playerAnchors, next);
+		mapLightTransition.CompleteMove(next);
 		SyncWindowStateIfNeeded(force: true, transition);
 		ReconcileDungeonOldMan();
 		return true;
@@ -3624,6 +3618,10 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					Main.tile[dest * width + offset, y].ClearEverything();
 			}
 		}
+
+		// 原版只为尚未加帧的 section 计算方块和墙的连接。完成标记必须跟随源列，不能留在旧槽位。
+		if (!Main.dedServ && Main.sectionManager != null)
+			RemapSectionState(transition);
 	}
 
 	private static void RequestMapRedraw()
@@ -3665,6 +3663,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		ActiveWindow window = _window!;
 		ChunkData chunk = LoadStoredChunk(coord) ?? new ChunkData(coord, _geometry.Width, _geometry.Height);
 		chunk.Generated = true;
+		_activeLiquidOffsets.Remove(coord, out List<ushort>? offsets);
+		offsets?.Clear();
 
 		for (int x = 0; x < _geometry.Width; x++)
 		{
@@ -3681,10 +3681,15 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 					continue;
 				}
 
-				chunk.SetTileWithoutDirty(x, y, TileSnapshotAdapter.Capture(Main.tile[localX, localY]));
+				TileSnapshot tile = TileSnapshotAdapter.Capture(Main.tile[localX, localY]);
+				chunk.SetTileWithoutDirty(x, y, tile);
+				if (tile.LiquidType > LiquidID.Shimmer || tile.LiquidAmount == 0 && tile.LiquidType != LiquidID.Water)
+					(offsets ??= new()).Add(checked((ushort)(x * _geometry.Height + y)));
 			}
 		}
 
+		if (offsets is { Count: > 0 })
+			_activeLiquidOffsets.Add(coord, offsets);
 		chunk.Dirty = true;
 		VanillaPersistenceAdapter.Capture(chunk, _geometry, window);
 		return chunk;
@@ -3762,43 +3767,26 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 
 	private void ProjectChunkTiles(ChunkData chunk)
 	{
-		int localStartX = _window.ToLocalX(_geometry.GetChunkStartX(chunk.Coord));
+		ActiveWindow window = _window!;
+		long globalStartX = _geometry.GetChunkStartX(chunk.Coord);
 		int localStartY = _geometry.GetChunkStartY(chunk.Coord);
-		bool fullyInsideWindow =
-			localStartX >= 0 &&
-			localStartY >= 0 &&
-			localStartX + chunk.Width <= _window.Width &&
-			localStartY + chunk.Height <= _window.Height;
-
-		if (fullyInsideWindow)
+		int firstY = Math.Max(0, -localStartY);
+		int endY = Math.Min(chunk.Height, window.Height - localStartY);
+		_activeLiquidOffsets.Remove(chunk.Coord, out List<ushort>? offsets);
+		offsets?.Clear();
+		for (int x = 0; x < chunk.Width; x++)
 		{
-			for (int x = 0; x < chunk.Width; x++)
+			int localX = window.ToLocalX(globalStartX + x);
+			for (int y = firstY; y < endY; y++)
 			{
-				int localX = localStartX + x;
-				for (int y = 0; y < chunk.Height; y++)
-				{
-					TileSnapshotAdapter.Apply(Main.tile[localX, localStartY + y], chunk[x, y]);
-				}
+				TileSnapshot tile = chunk[x, y];
+				TileSnapshotAdapter.Apply(Main.tile[localX, localStartY + y], tile);
+				if (tile.LiquidType > LiquidID.Shimmer || tile.LiquidAmount == 0 && tile.LiquidType != LiquidID.Water)
+					(offsets ??= new()).Add(checked((ushort)(x * _geometry.Height + y)));
 			}
 		}
-		else
-		{
-			for (int x = 0; x < chunk.Width; x++)
-			{
-				long globalX = _geometry.GetChunkStartX(chunk.Coord) + x;
-				int localX = _window!.ToLocalX(globalX);
-				for (int y = 0; y < chunk.Height; y++)
-				{
-					int localY = _geometry.GetChunkStartY(chunk.Coord) + y;
-					if (!_window.ContainsLocal(localX, localY))
-					{
-						continue;
-					}
-
-					TileSnapshotAdapter.Apply(Main.tile[localX, localY], chunk[x, y]);
-				}
-			}
-		}
+		if (offsets is { Count: > 0 })
+			_activeLiquidOffsets.Add(chunk.Coord, offsets);
 	}
 
 	private void PublishInitialGrassWalls(VanillaPersistenceAdapter.InitialWaveQueueOrder waveQueue)
@@ -3845,8 +3833,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		// 装饰在 Spawn Point 或 Guide 的回调末尾，仍沿用原步骤入口的随机流。
 		WorldGen._genRand = new UnifiedRandom(WorldGen._lastSeed);
 		Main.rand = new UnifiedRandom(WorldGen._lastSeed);
-		bool replaceLiquids = complete && generator.ActiveVersion >= ChunkGenerator.RegionalSettleLiquidsAgainVersion;
-		Dictionary<(long, int), StoredChest>? chests = complete && generator.ActiveVersion >= ChunkGenerator.RegionalMicroBiomesVersion ? new() : null;
+		bool replaceLiquids = complete;
+		Dictionary<(long, int), StoredChest>? chests = complete ? new() : null;
 		List<ChunkCoord> coords = new(EnumerateActiveChunks());
 		progress.Message = $"0/{coords.Count}";
 		double startProgress = progress.Value;
@@ -3891,18 +3879,18 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		}
 		long chunksMs = clock.ElapsedMilliseconds;
 		waveQueue.Apply();
-		if (target == ChunkGenerationStage.Complete && generator.ActiveVersion >= ChunkGenerator.RegionalFlowersVersion)
+		if (target == ChunkGenerationStage.Complete)
 		{
 			(int x, int y) = generator.InitialRegion.InitialFallenLog;
 			GenVars.logX = x < 0 ? x : _window!.ToLocalX(x);
 			GenVars.logY = y;
-			if (generator.ActiveVersion >= ChunkGenerator.RegionalJungleMudWallsVersion && generator.InitialRegion.InitialLateJungleBounds is { } jungle)
+			if (generator.InitialRegion.InitialLateJungleBounds is { } jungle)
 			{
 				GenVars.jungleMinX = _window!.ToLocalX(jungle.Min);
 				GenVars.jungleMaxX = _window.ToLocalX(jungle.Max);
 			}
 		}
-		if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalVinesVersion && generator.InitialRegion.InitialMerge is { } merge)
+		if (complete && generator.InitialRegion.InitialMerge is { } merge)
 		{
 			const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 			typeof(WorldGen).GetField("mergeUp", flags)!.SetValue(null, merge.Up);
@@ -3910,7 +3898,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			typeof(WorldGen).GetField("mergeLeft", flags)!.SetValue(null, merge.Left);
 			typeof(WorldGen).GetField("mergeRight", flags)!.SetValue(null, merge.Right);
 		}
-		if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalLarvaVersion)
+		if (complete)
 		{
 			for (int version = ChunkGenerator.RegionalLarvaVersion; version <= generator.ActiveVersion; version++)
 				foreach ((ushort type, bool solid) in generator.InitialRegion.SolidityChanges(version)) Main.tileSolid[type] = solid;
@@ -3939,7 +3927,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			}
 			RegionalStructureAdapter.PublishMicroEffects(generator.InitialRegion, _window!);
 		}
-		if (target == ChunkGenerationStage.Complete && generator.ActiveVersion >= ChunkGenerator.RegionalFinalCleanupVersion)
+		if (target == ChunkGenerationStage.Complete)
 		{
 			WorldGen.notTheBees = false;
 			WorldGen.getGoodWorldGen = false;
@@ -3952,7 +3940,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			Main.AnglerQuestSwap();
 			typeof(WorldGen).GetField("skipFramingDuringGen", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, false);
 		}
-		else if (complete && generator.ActiveVersion >= ChunkGenerator.RegionalVinesVersion)
+		else if (complete)
 			RegionalStructureAdapter.PublishFinalRandom(generator.InitialRegion);
 		if (complete) _initialDecorationPublished = true;
 		Mod.Logger.Info($"Initial {target} v{generator.ActiveVersion}, {coords.Count} chunks: first={firstChunkMs}ms, remaining={chunksMs - firstChunkMs}ms, publish={clock.ElapsedMilliseconds - chunksMs}ms, setup={setupMs}ms, firstReady={setupMs + firstChunkMs}ms, second={secondChunkMs}ms, maxRemaining={maxRemainingMs}ms, owner={slowestOwner}");

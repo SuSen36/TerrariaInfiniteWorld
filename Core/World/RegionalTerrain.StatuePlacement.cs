@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -30,7 +31,7 @@ internal sealed partial class RegionalTerrain
                     while (y < _settings.Height && !Cell(x, y).HasTile) y++;
                     if (y == _settings.Height) continue;
                     y--;
-                    if (Cell(x, y).LiquidKind != LiquidKind.Shimmer) PlaceRegionalStatue(new Point(x, y), statue);
+                    if (Cell(x, y).LiquidType != LiquidID.Shimmer) PlaceRegionalStatue(new Point(x, y), statue);
                     if (!Cell(x, y).HasTile || Cell(x, y).TileType != statue.X) { failed++; continue; }
                     if (trapped.Contains(index)) PlaceStatuePlate(x, y);
                     index++;

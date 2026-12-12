@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -35,7 +36,7 @@ internal sealed partial class RegionalTerrain
             {
                 for (int col = x - 3; col <= x + 3; col++)
                     for (int row = y - 3; row <= y + 3; row++)
-                        if (Cell(col, row).LiquidKind != LiquidKind.Lava) Cell(col, row, true).LiquidKind = LiquidKind.Lava;
+                        if (Cell(col, row).LiquidType != LiquidID.Lava) Cell(col, row, true).LiquidType = (ushort)LiquidID.Lava;
             }
         }
 
@@ -59,7 +60,6 @@ internal sealed partial class RegionalTerrain
                 {
                     ref TileSnapshot solid = ref Cell(x, y, true);
                     solid.LiquidAmount = 0;
-                    if (solid.LiquidKind == LiquidKind.Water) solid.LiquidKind = LiquidKind.None;
                     continue;
                 }
                 if (current.HasTile && _settings.StructureRules.DiesInLiquid(current))
@@ -79,11 +79,11 @@ internal sealed partial class RegionalTerrain
                 bool uneven = !BlocksInitialLiquid(left) && left.LiquidAmount != current.LiquidAmount ||
                     !BlocksInitialLiquid(right) && right.LiquidAmount != current.LiquidAmount;
                 if (uneven) EnqueueSettleCell(x, y);
-                if (current.LiquidKind != LiquidKind.Lava) continue;
+                if (current.LiquidType != LiquidID.Lava) continue;
                 foreach ((int dx, int dy) in LiquidNeighbors)
                 {
                     TileSnapshot neighbor = Cell(x + dx, y + dy);
-                    if (neighbor.LiquidAmount == 0 || neighbor.LiquidKind == LiquidKind.Lava) continue;
+                    if (neighbor.LiquidAmount == 0 || neighbor.LiquidType == LiquidID.Lava) continue;
                     EnqueueSettleCell(x, y);
                     break;
                 }
@@ -354,17 +354,17 @@ internal sealed partial class RegionalTerrain
             (int x, int y, int kill) = _settleActive![index];
             ref TileSnapshot source = ref Cell(x, y);
             int initial = source.LiquidAmount;
-            if (!BlocksInitialLiquid(source) && y > _settings.Height - 200 && source.LiquidKind is LiquidKind.None or LiquidKind.Water && initial > 0)
+            if (!BlocksInitialLiquid(source) && y > _settings.Height - 200 && source.LiquidType == LiquidID.Water && initial > 0)
                 Cell(x, y, true).LiquidAmount -= (byte)Math.Min(2, initial);
             if (BlocksInitialLiquid(source) || source.LiquidAmount == 0) kill = 999;
             else
             {
                 // 入队只改液体队列标记；反应可能改类型，但反应后会退出此循环。
-                Span<LiquidKind> neighborKinds = stackalloc LiquidKind[LiquidNeighbors.Length];
+                Span<ushort> neighborKinds = stackalloc ushort[LiquidNeighbors.Length];
                 for (int reaction = 0; reaction < ReactiveLiquids.Length; reaction++)
                 {
-                    LiquidKind kind = ReactiveLiquids[reaction];
-                    if (source.LiquidKind == kind)
+                    ushort kind = ReactiveLiquids[reaction];
+                    if (source.LiquidType == kind)
                     {
                         MergeUnderworldAt((x, y), kind);
                         AdoptSettleFrameEvents();
@@ -373,21 +373,21 @@ internal sealed partial class RegionalTerrain
                     for (int neighbor = 0; neighbor < LiquidNeighbors.Length; neighbor++)
                     {
                         (int dx, int dy) = LiquidNeighbors[neighbor];
-                        if (reaction == 0) neighborKinds[neighbor] = Cell(x + dx, y + dy).LiquidKind;
+                        if (reaction == 0) neighborKinds[neighbor] = Cell(x + dx, y + dy).LiquidType;
                         if (neighborKinds[neighbor] == kind) EnqueueSettleCell(x + dx, y + dy);
                     }
                 }
                 // 反应耗尽源格后，母本仍以液体类型0继续向下检查，即使移动量为零也会唤醒下格。
-                LiquidKind flowKind = source.LiquidKind == LiquidKind.None ? LiquidKind.Water : source.LiquidKind;
+                ushort flowKind = source.LiquidType;
                 TileSnapshot below = Cell(x, y + 1);
-                if (!BlocksInitialLiquid(below) && (below.LiquidAmount == 0 || below.LiquidKind == flowKind) && below.LiquidAmount < byte.MaxValue)
+                if (!BlocksInitialLiquid(below) && (below.LiquidAmount == 0 || below.LiquidType == flowKind) && below.LiquidAmount < byte.MaxValue)
                 {
                     int moved = Math.Min(byte.MaxValue - below.LiquidAmount, source.LiquidAmount);
                     bool topUp = moved == 1 && source.LiquidAmount == byte.MaxValue;
                     if (!topUp) Cell(x, y, true).LiquidAmount -= (byte)moved;
                     ref TileSnapshot dest = ref Cell(x, y + 1, true);
                     dest.LiquidAmount += (byte)moved;
-                    dest.LiquidKind = dest.LiquidAmount == 0 && flowKind == LiquidKind.Water ? LiquidKind.None : flowKind;
+                    dest.LiquidType = flowKind;
                     IndexSettleColumn(x, y + 1);
                     EnqueueSettleCell(x, y + 1);
                     // 下格入队可能清位，因此两格都要在 AddWater 之后置位。
@@ -418,7 +418,7 @@ internal sealed partial class RegionalTerrain
                 {
                     int dx = sign * distance;
                     TileSnapshot other = Cell(x + dx, y);
-                    if (BlocksInitialLiquid(other) || (other.LiquidAmount > 0 && other.LiquidKind != source.LiquidKind) ||
+                    if (BlocksInitialLiquid(other) || (other.LiquidAmount > 0 && other.LiquidType != source.LiquidType) ||
                         (distance > 1 && other.LiquidAmount == 0)) continue;
                     offsets[count++] = dx;
                 }
@@ -438,10 +438,10 @@ internal sealed partial class RegionalTerrain
                     TileSnapshot tile = Cell(col, y);
                     bool different = tile.LiquidAmount != target;
                     changed |= different;
-                    LiquidKind kind = source.LiquidKind == LiquidKind.Water && target == 0 ? LiquidKind.None : source.LiquidKind;
-                    if (tile.LiquidKind != kind || different)
+                    ushort kind = source.LiquidType;
+                    if (tile.LiquidType != kind || different)
                     {
-                        tile.LiquidKind = kind;
+                        tile.LiquidType = kind;
                         tile.LiquidAmount = target;
                         Cell(col, y, true) = tile;
                         if (target > 0) IndexSettleColumn(col, y);
@@ -478,15 +478,15 @@ internal sealed partial class RegionalTerrain
                     !BlocksInitialLiquid(right) && right.LiquidAmount < source.LiquidAmount)) Cell(x, y, true).LiquidAmount = 0;
                 source = Cell(x, y);
                 if (source.LiquidAmount < 250 && Cell(x, y - 1).LiquidAmount > 0) EnqueueSettleCell(x, y - 1);
-                if (source.LiquidAmount == 0) Cell(x, y, true).LiquidKind = LiquidKind.None;
+                if (source.LiquidAmount == 0) Cell(x, y, true).LiquidType = (ushort)LiquidID.Water;
                 else
                 {
                     if (right.LiquidAmount is > 0 and < 250 && !BlocksInitialLiquid(right) && right.LiquidAmount != source.LiquidAmount) EnqueueSettleCell(x + 1, y);
                     if (left.LiquidAmount is > 0 and < 250 && !BlocksInitialLiquid(left) && left.LiquidAmount != source.LiquidAmount) EnqueueSettleCell(x - 1, y);
-                    if (source.LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+                    if (source.LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
                     {
-                        MergeUnderworldAt((x, y), source.LiquidKind);
-                        if (source.LiquidKind == LiquidKind.Lava) ScorchSettleGrass(x, y);
+                        MergeUnderworldAt((x, y), source.LiquidType);
+                        if (source.LiquidType == LiquidID.Lava) ScorchSettleGrass(x, y);
                         AdoptSettleFrameEvents();
                     }
                 }

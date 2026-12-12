@@ -1,7 +1,6 @@
 ﻿using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
-using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -42,8 +41,7 @@ public sealed class SunflowersPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

@@ -1,6 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -49,8 +49,8 @@ internal sealed partial class RegionalTerrain
                 if (x <= 1 || x >= _settings.Width - 1 || y <= 1 || y >= _settings.Height - 1) { _caveCount = _caveLimit; break; }
                 if (_countedCave.Contains(point)) continue;
                 ref TileSnapshot tile = ref Cell(x, y);
-                if (tile.WallType == 244 || tile.LiquidKind == LiquidKind.Shimmer && tile.LiquidAmount > 0 || !jungle && tile.WallType != 0) { _caveCount = _caveLimit; break; }
-                if (!jungle && tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava)
+                if (tile.WallType == 244 || tile.LiquidType == LiquidID.Shimmer && tile.LiquidAmount > 0 || !jungle && tile.WallType != 0) { _caveCount = _caveLimit; break; }
+                if (!jungle && tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava)
                 {
                     _caveLava++;
                     if (!lavaOk) { _caveCount = _caveLimit; break; }

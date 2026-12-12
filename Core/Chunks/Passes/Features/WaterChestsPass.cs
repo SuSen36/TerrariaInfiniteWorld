@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -91,8 +92,7 @@ public sealed class WaterChestsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -201,7 +201,7 @@ public sealed class WaterChestsPass : ChunkGenPass
             }
 
             TileSnapshot cell = ctx.Chunk[localX, localY];
-            if (cell.HasTile || cell.LiquidAmount <= FullLiquidAmount || cell.LiquidKind != LiquidKind.Water)
+            if (cell.HasTile || cell.LiquidAmount <= FullLiquidAmount || cell.LiquidType != LiquidID.Water)
             {
                 continue;
             }

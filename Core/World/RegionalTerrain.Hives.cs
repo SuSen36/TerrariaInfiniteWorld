@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -98,13 +99,17 @@ internal sealed partial class RegionalTerrain
         {
             Rectangle area = new(origin.X - 50, origin.Y - 50, 100, 100);
             if (area.Left < 0 || area.Top < 0 || area.Right >= _settings.Width || area.Bottom >= _settings.Height) return false;
+            const int hiveRadius = 15;
             int solid = 0, jungle = 0, grass = 0;
-            for (int dy = -15; dy <= 15; dy++)
+            for (int dy = -hiveRadius; dy <= hiveRadius; dy++)
             {
-                int radius = Math.Min(15, (int)Math.Sqrt(256 - dy * dy));
+                // 剩余行即便全部填满丛林材料也达不到 75% 时，后续检测已无意义。
+                int remaining = (hiveRadius - dy + 1) * (2 * hiveRadius + 1);
+                if (jungle + remaining < 3 * (solid - jungle)) break;
+                int radius = Math.Min(hiveRadius, (int)Math.Sqrt(256 - dy * dy));
                 for (int dx = -radius; dx <= radius; dx++)
                 {
-                    TileSnapshot tile = Cell(origin.X + dx, origin.Y + dy);
+                    ref readonly TileSnapshot tile = ref Cell(origin.X + dx, origin.Y + dy);
                     if (!tile.HasTile || tile.Inactive || !IsJunglePassBlock(tile.TileType)) continue;
                     solid++;
                     if (tile.TileType is 59 or 60) jungle++;
@@ -112,9 +117,6 @@ internal sealed partial class RegionalTerrain
                 }
             }
             if (grass < 2 || jungle * 4 < solid * 3 || TooCloseToImportantLocations(origin) || !CanPlaceJungleStructure(area, 0)) return false;
-            int count = 0;
-            int[] endsX = new int[14];
-            int[] endsY = new int[14];
             (double X, double Y) end = (origin.X, origin.Y);
             int branches = _random.Next(2, 5);
             if (_settings.Drunk)
@@ -125,6 +127,7 @@ internal sealed partial class RegionalTerrain
             {
                 branches += _random.Next(2, 5);
             }
+            Span<Point> ends = stackalloc Point[branches];
             for (int i = 0; i < branches; i++)
             {
                 (double X, double Y) nextEnd = end;
@@ -134,15 +137,13 @@ internal sealed partial class RegionalTerrain
                     nextEnd = CreateHiveTunnel((int)end.X, (int)end.Y, _random);
                 }
                 end = nextEnd;
-                endsX[count] = (int)end.X;
-                endsY[count] = (int)end.Y;
-                count++;
+                ends[i] = new Point((int)end.X, (int)end.Y);
             }
             FrameOutAllHiveContents(origin, 50);
-            for (int k = 0; k < count; k++)
+            foreach (Point endpoint in ends)
             {
-                int x = endsX[k];
-                int y = endsY[k];
+                int x = endpoint.X;
+                int y = endpoint.Y;
                 int direction = 1;
                 if (_random.Next(2) == 0)
                 {
@@ -152,7 +153,7 @@ internal sealed partial class RegionalTerrain
                 while (InHiveRegion(x, y, 10) && BadSpotForHoneyFall(x, y))
                 {
                     x += direction;
-                    if (Math.Abs(x - endsX[k]) > 50)
+                    if (Math.Abs(x - endpoint.X) > 50)
                     {
                         tooFar = true;
                         break;
@@ -266,64 +267,36 @@ internal sealed partial class RegionalTerrain
                 }
                 for (int k = left; k < right; k++)
                 {
+                    double dx = Math.Abs((double)k - position.X);
                     for (int l = top; l < bottom; l++)
                     {
-                        if (!InHiveRegion(k, l, 50))
+                        // 终止条件只影响下一步。当前截面仍须逐格推进随机流并写入。
+                        if (remaining > 0.0 && (!InHiveRegion(k, l, 50) ||
+                            Cell(k - 10, l).WallType == 87 || Cell(k + 10, l).WallType == 87 ||
+                            Cell(k, l - 10).WallType == 87 || Cell(k, l + 10).WallType == 87 ||
+                            l < _region._worldSurface && Cell(k, l - 5).WallType == 0))
                         {
                             remaining = 0.0;
                         }
-                        else
-                        {
-                            if (Cell(k - 10, l).WallType == 87)
-                            {
-                                remaining = 0.0;
-                            }
-                            if (Cell(k + 10, l).WallType == 87)
-                            {
-                                remaining = 0.0;
-                            }
-                            if (Cell(k, l - 10).WallType == 87)
-                            {
-                                remaining = 0.0;
-                            }
-                            if (Cell(k, l + 10).WallType == 87)
-                            {
-                                remaining = 0.0;
-                            }
-                        }
-                        if ((double)l < _region._worldSurface && Cell(k, l - 5).WallType == 0)
-                        {
-                            remaining = 0.0;
-                        }
-                        double dx = Math.Abs((double)k - position.X);
                         double dy = Math.Abs((double)l - position.Y);
                         double distance = Math.Sqrt(dx * dx + dy * dy);
                         if (distance < initialRadius * 0.4 * (1.0 + (double)random.Next(-10, 11) * 0.005))
                         {
-                            if (random.Next(3) == 0)
-                            {
-                                Cell(k, l, true).LiquidAmount = byte.MaxValue;
-                            }
-                            if (_settings.Drunk)
-                            {
-                                Cell(k, l, true).LiquidAmount = byte.MaxValue;
-                            }
-                            {
-                                ref TileSnapshot editedTile = ref Cell(k, l, true);
-                                editedTile.LiquidKind = LiquidKind.Honey;
-                                editedTile.WallType = 86;
-                                editedTile.HasTile = false;
-                                editedTile.HalfBlock = false;
-                                editedTile.Slope = 0;
-                            }
+                            bool filled = random.Next(3) == 0 || _settings.Drunk;
+                            ref TileSnapshot core = ref Cell(k, l, true);
+                            if (filled) core.LiquidAmount = byte.MaxValue;
+                            core.LiquidType = (ushort)LiquidID.Honey;
+                            core.WallType = 86;
+                            core.HasTile = false;
+                            core.HalfBlock = false;
+                            core.Slope = 0;
                         }
                         else if (distance < initialRadius * 0.75 * (1.0 + (double)random.Next(-10, 11) * 0.005))
                         {
-                            Cell(k, l, true).LiquidAmount = 0;
-                            if (Cell(k, l).LiquidKind == LiquidKind.Water) Cell(k, l, true).LiquidKind = LiquidKind.None;
-                            if (Cell(k, l).WallType != 86)
+                            ref TileSnapshot editedTile = ref Cell(k, l, true);
+                            editedTile.LiquidAmount = 0;
+                            if (editedTile.WallType != 86)
                             {
-                                ref TileSnapshot editedTile = ref Cell(k, l, true);
                                 editedTile.HasTile = true;
                                 editedTile.HalfBlock = false;
                                 editedTile.Slope = 0;
@@ -332,12 +305,12 @@ internal sealed partial class RegionalTerrain
                         }
                         if (distance < initialRadius * 0.6 * (1.0 + (double)random.Next(-10, 11) * 0.005))
                         {
-                            Cell(k, l, true).WallType = 86;
+                            ref TileSnapshot editedTile = ref Cell(k, l, true);
+                            editedTile.WallType = 86;
                             if (_settings.Drunk && random.Next(2) == 0)
                             {
-                                ref TileSnapshot editedTile = ref Cell(k, l, true);
                                 editedTile.LiquidAmount = byte.MaxValue;
-                                editedTile.LiquidKind = LiquidKind.Honey;
+                                editedTile.LiquidType = (ushort)LiquidID.Honey;
                             }
                         }
                     }
@@ -418,7 +391,7 @@ internal sealed partial class RegionalTerrain
                         ref TileSnapshot editedTile = ref Cell(i, j, true);
                         editedTile.HasTile = false;
                         editedTile.LiquidAmount = byte.MaxValue;
-                        editedTile.LiquidKind = LiquidKind.Honey;
+                        editedTile.LiquidType = (ushort)LiquidID.Honey;
                     }
                     else
                     {
@@ -486,6 +459,40 @@ internal sealed partial class RegionalTerrain
             }
         }
 
+        private void PlaceHiveLarvae()
+        {
+            foreach (GlobalTilePosition position in _region.HiveLarvae)
+            {
+                int x = ChunkGeometry.FloorMod(position.X, _settings.Width), y = position.Y;
+                bool supported = true;
+                for (int col = x - 1; col <= x + 1; col++)
+                {
+                    for (int row = y - 2; row <= y; row++) Cell(col, row, true).HasTile = false;
+                    ref TileSnapshot ground = ref Cell(col, y + 1, true);
+                    ground.HasTile = true;
+                    ground.TileType = TileID.Hive;
+                    ground.Slope = 0;
+                    ground.HalfBlock = false;
+                    supported &= !ground.Inactive;
+                }
+                if (!PreparePlantPlacement((x, y), TileID.Larva)) continue;
+                if (supported)
+                {
+                    for (int col = x - 1; col <= x + 1; col++)
+                    for (int row = y - 2; row <= y; row++)
+                    {
+                        ref TileSnapshot part = ref Cell(col, row, true);
+                        part.HasTile = true;
+                        part.TileType = TileID.Larva;
+                        part.FrameX = (short)((col - x + 1) * 18);
+                        part.FrameY = (short)((row - y + 2) * 18);
+                    }
+                }
+                FrameDecorationSquare(x, y);
+                if (Cell(x, y).HasTile) FrameDecorationSquare(x, y);
+            }
+        }
+
         private bool PlaceHoneyPatch(Point origin)
         {
             if (!InHiveRegion(origin.X, origin.Y, 10) || SolidJungleCell(origin.X, origin.Y)) return false;
@@ -501,8 +508,9 @@ internal sealed partial class RegionalTerrain
             Point center = new(origin.X, y + 2);
             Rectangle patch = new(center.X - 8, center.Y - 8, 16, 16);
             if (!InHiveRegion(center.X, center.Y, 10)) return false;
+            const int requiredSolid = 20;
             int solid = 0;
-            for (int dy = -8; dy <= 8; dy++)
+            for (int dy = -8; dy <= 8 && solid < requiredSolid; dy++)
             {
                 int radius = Math.Min(8, (int)Math.Sqrt(81 - dy * dy));
                 for (int dx = -radius; dx <= radius; dx++)
@@ -511,7 +519,7 @@ internal sealed partial class RegionalTerrain
                     if (tile.HasTile && !tile.Inactive && IsJunglePassBlock(tile.TileType)) solid++;
                 }
             }
-            if (solid < 20 || !CanPlaceJungleStructure(patch, 0)) return false;
+            if (solid < requiredSolid || !CanPlaceJungleStructure(patch, 0)) return false;
             for (int dy = -8; dy <= 8; dy++)
             {
                 int radius = Math.Min(8, (int)Math.Sqrt(81 - dy * dy));
@@ -555,7 +563,7 @@ internal sealed partial class RegionalTerrain
                             if (row < 0 || row > 3 || col < -6 || col > 6) continue;
                             water.Add(new Point(col, row));
                             tile.LiquidAmount = byte.MaxValue;
-                            tile.LiquidKind = LiquidKind.Honey;
+                            tile.LiquidType = (ushort)LiquidID.Honey;
                         }
                 }
             }
@@ -582,7 +590,7 @@ internal sealed partial class RegionalTerrain
             tile.WallFrameBits &= 3;
             tile.FrameX = tile.FrameY = 0;
             tile.TileColor = tile.WallColor = tile.LiquidAmount = tile.Slope = 0;
-            tile.LiquidKind = LiquidKind.None;
+            tile.LiquidType = (ushort)LiquidID.Water;
             tile.HalfBlock = tile.InvisibleBlock = tile.InvisibleWall = tile.FullbrightBlock = tile.FullbrightWall = tile.CheckingLiquid = false;
             FrameJungleTile(x, y, true);
             FrameJungleTile(x + 1, y, true);

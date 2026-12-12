@@ -13,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 /// 也只用 <see cref="ChunkGenContext.MaxTilesY"/> 推导，绝不使用 ctx.LavaLine ——
 /// 后者是 waterLine 派生的相对线，和"距世界底部固定 N 行"不是同一个量。
 ///
-/// 复现的七段：
+/// 本类旧实现（ApplyLegacy，版本 0，从未注册）复现的七段：
 ///   1. 灰烬线：逐列 ±3 抖动、夹在 maxTilesY-190..maxTilesY-160；线上 20~22 行写灰烬(57)，
 ///      线以下整列清空，形成地狱空腔；
 ///   2. 岩浆面：逐列 ±10 抖动、夹在 maxTilesY-120..maxTilesY-60（含原版"低于 -100 直接置 -120"
@@ -39,12 +39,18 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 ///   - 结壳在原版只发生在世界左右 17% 边缘带。无限世界没有边界，因此把"边缘带"
 ///     周期化（周期取大型世界宽度 8400），保留同样的 34% 覆盖率，避免把整个地狱洞壁刷成草。
 ///
-/// 明确不实现（原版里存在，但与本 pass 职责或无限世界形态不符）：
-///   - drunkWorldGen / remixWorldGen 专属段：醉酒灰烬柱（10386-10408）、
-///     醉酒双倍挖空（10244-10250）、remix 地狱地表重建与 633/634 植被（10268-10355）；
-///   - AddHellHouses()（地狱房屋属于结构，交给结构 Pass）；
-///   - 灰烬树生长 TryGrowingTreeByType(634)（植被生长，不属于地形 Pass）；
-///   - Liquid.QuickWater(-2) 全局液体沉降（由 Cleanup 阶段的液体沉降 Pass 负责）。
+/// 本类不承载生成逻辑：Apply 只把区域层链推进到 RegionalUnderworldVersion(38)，
+/// 实体逻辑在 RegionalTerrain.Underworld.cs 的 GenerateUnderworld。
+///
+/// 以下四项在本类旧实现（ApplyLegacy，版本 0，从未注册）里是显式跳过的；
+/// 区域实现把它们全部并入地狱地形层，位置如下：
+///   - drunkWorldGen / remixWorldGen 专属段：醉酒灰烬柱、醉酒双倍挖空、remix 地狱地表重建
+///     与 633/634 植被 —— GenerateUnderworld 内按 _settings.Drunk / _settings.Remix 分支；
+///   - AddHellHouses()：由 GenerateUnderworld 直接调用，房屋本体为堡砖 75/76 + 墙 13/14；
+///     屋内家具由 DecorateHellForts（RegionalTerrain.HellFortDecor.cs）铺设；
+///   - 灰烬树 TryGrowingTreeByType(634)：由 GrowAshTree（RegionalTerrain.UnderworldTrees.cs）
+///     在地狱地形层内写入；
+///   - Liquid.QuickWater(-2)：由 SettleUnderworldLiquid 在地狱地形层内完成沉降与接触反应。
 /// </summary>
 public sealed class UnderworldPass : BiomePass
 {
@@ -147,8 +153,7 @@ public sealed class UnderworldPass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -319,7 +324,7 @@ public sealed class UnderworldPass : BiomePass
                     tile.FrameX = 0;
                     tile.FrameY = 0;
                     tile.LiquidAmount = 0;
-                    tile.LiquidKind = LiquidKind.None;
+                    tile.LiquidType = (ushort)LiquidID.Water;
                 }
 
                 ctx.Chunk.SetTileWithoutDirty(x, localY, tile);
@@ -351,7 +356,7 @@ public sealed class UnderworldPass : BiomePass
                 }
 
                 tile.LiquidAmount = byte.MaxValue;
-                tile.LiquidKind = LiquidKind.Lava;
+                tile.LiquidType = (ushort)LiquidID.Lava;
                 ctx.Chunk.SetTileWithoutDirty(x, localY, tile);
             }
         }
@@ -562,7 +567,7 @@ public sealed class UnderworldPass : BiomePass
                 }
 
                 tile.LiquidAmount = byte.MaxValue;
-                tile.LiquidKind = LiquidKind.Lava;
+                tile.LiquidType = (ushort)LiquidID.Lava;
                 ctx.Chunk.SetTileWithoutDirty(x, localY, tile);
             }
         }

@@ -85,8 +85,7 @@ public sealed class PilesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -358,7 +357,7 @@ public sealed class PilesPass : ChunkGenPass
         tile.Slope = 0;
         tile.HalfBlock = false;
         tile.LiquidAmount = 0;
-        tile.LiquidKind = LiquidKind.None;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
     }
 

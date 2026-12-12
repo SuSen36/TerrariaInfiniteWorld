@@ -1,6 +1,6 @@
 using System;
-using System.Numerics;
 using System.Collections.Generic;
+using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    internal readonly record struct CrackedBrickEffect(GlobalTilePosition Tile, ushort BrickType, bool Wet = false, LiquidKind Liquid = default);
+    internal readonly record struct CrackedBrickEffect(GlobalTilePosition Tile, ushort BrickType, bool Wet = false, ushort Liquid = default);
     internal readonly List<CrackedBrickEffect> CrackedBrickEffects = new();
     internal int PublishedCrackedBrickEffects { get; set; }
 
@@ -256,14 +256,14 @@ internal sealed partial class RegionalTerrain
                         liquid = Cell(x, y - 1);
                         wet = liquid.LiquidAmount > 0;
                     }
-                    _region.CrackedBrickEffects.Add(new(new GlobalTilePosition(globalX, y), type, wet, liquid.LiquidKind));
+                    _region.CrackedBrickEffects.Add(new(new GlobalTilePosition(globalX, y), type, wet, liquid.LiquidType));
                 }
                 tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
                 tile.FrameX = tile.FrameY = -1;
                 tile.Slope = tile.TileColor = tile.TileFrameNumber = 0;
                 if (type == 58 && y > _settings.Height - 200 || type == 230 && _settings.Good && _random.Next(2) == 0)
                 {
-                    tile.LiquidKind = LiquidKind.Lava;
+                    tile.LiquidType = (ushort)LiquidID.Lava;
                     tile.LiquidAmount = 128;
                 }
                 if (_settings.StructureRules.BlocksWaterDrawing(type)) SquareWallFrame(x, y);

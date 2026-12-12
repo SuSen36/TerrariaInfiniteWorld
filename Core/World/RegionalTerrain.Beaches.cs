@@ -1,4 +1,5 @@
 using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -115,8 +116,8 @@ internal sealed partial class RegionalTerrain
                             if (y >= edge.WaterY && seawards)
                             {
                                 result.LiquidAmount = y == edge.WaterY ? (byte)127 : byte.MaxValue;
-                                if (result.LiquidKind == LiquidKind.None || (y > edge.WaterY && result.LiquidKind == LiquidKind.Lava))
-                                    result.LiquidKind = LiquidKind.Water;
+                                if (y > edge.WaterY && result.LiquidType == LiquidID.Lava)
+                                    result.LiquidType = (ushort)LiquidID.Water;
                                 if (y == edge.WaterY && shellX == 0) shellX = x;
                             }
                             else if (edge != own && offset != 0)
@@ -131,7 +132,7 @@ internal sealed partial class RegionalTerrain
                             if (edge != own) result.LiquidAmount = 0;
                         }
                         if (result.WallType != tile.WallType || result.HasTile != tile.HasTile || result.TileType != tile.TileType ||
-                            result.LiquidAmount != tile.LiquidAmount || result.LiquidKind != tile.LiquidKind) Cell(x, y, true) = result;
+                            result.LiquidAmount != tile.LiquidAmount || result.LiquidType != tile.LiquidType) Cell(x, y, true) = result;
                     }
                 }
                 if (left) LeftShellStart = (shellX, floor);

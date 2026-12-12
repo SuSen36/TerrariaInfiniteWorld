@@ -1,6 +1,5 @@
 using System;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -42,8 +41,7 @@ public sealed class DirtToMudPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalDirtToMudVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalDirtToMudVersion);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

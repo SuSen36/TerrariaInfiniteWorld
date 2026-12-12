@@ -10,8 +10,6 @@ public struct TileSnapshot
 
     public bool CheckingLiquid { get; set; }
 
-    public bool SkipLiquid { get; set; }
-
     public ushort TileType { get; set; }
 
     public ushort WallType { get; set; }
@@ -28,9 +26,12 @@ public struct TileSnapshot
 
     public byte LiquidAmount { get; set; }
 
-    public LiquidKind LiquidKind { get; set; }
+    // 与 Tile.LiquidType 同值。是否有液体只由 LiquidAmount 决定，干格也可能保留类型。
+    public ushort LiquidType { get; set; }
 
     public byte Slope { get; set; }
+
+    public bool SkipLiquid { get; set; }
 
     public bool HalfBlock { get; set; }
 

@@ -1,3 +1,4 @@
+using System.IO;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -6,10 +7,33 @@ namespace TerrariaInfiniteWorld.Core.Systems;
 
 /// <summary>
 /// Terraria.Tile ↔ TileSnapshot 双向转换适配器。
-/// 处理液体类型映射和人体模型容器帧修正。
+/// 保留液体原始 ID，修正人体模型容器帧。
 /// </summary>
 internal static class TileSnapshotAdapter
 {
+	internal static readonly int MaxLiquidType = DetectMaxLiquidType();
+
+	private static int DetectMaxLiquidType()
+	{
+		// 只接受可连续往返、且不会占用任一更新标志的 ID。快照最多表示 ushort。
+		int type = 0;
+		for (; type <= ushort.MaxValue; type++)
+		{
+			LiquidData clear = new() { LiquidType = type };
+			LiquidData skip = new() { SkipLiquid = true, LiquidType = type };
+			LiquidData checking = new() { CheckingLiquid = true, LiquidType = type };
+			LiquidData both = new() { SkipLiquid = true, CheckingLiquid = true, LiquidType = type };
+			if (clear.LiquidType != type || clear.SkipLiquid || clear.CheckingLiquid ||
+				skip.LiquidType != type || !skip.SkipLiquid || skip.CheckingLiquid ||
+				checking.LiquidType != type || checking.SkipLiquid || !checking.CheckingLiquid ||
+				both.LiquidType != type || !both.SkipLiquid || !both.CheckingLiquid)
+				break;
+		}
+		if (type <= LiquidID.Shimmer)
+			throw new InvalidDataException("LiquidData cannot represent all vanilla liquid IDs independently of update flags.");
+		return type - 1;
+	}
+
 	public static TileSnapshot Capture(Tile tile)
 	{
 		short frameX = tile.TileFrameX;
@@ -32,7 +56,7 @@ internal static class TileSnapshotAdapter
 			TileColor = tile.TileColor,
 			WallColor = tile.WallColor,
 			LiquidAmount = tile.LiquidAmount,
-			LiquidKind = GetLiquidKind(tile),
+			LiquidType = checked((ushort)tile.LiquidType),
 			Slope = (byte)tile.Slope,
 			HalfBlock = tile.IsHalfBlock,
 			WireRed = tile.RedWire,
@@ -50,6 +74,9 @@ internal static class TileSnapshotAdapter
 
 	public static void Apply(Tile tile, TileSnapshot snapshot)
 	{
+		// 越界写入可能截断，必须在清格前拒绝。
+		if (snapshot.LiquidType > MaxLiquidType)
+			throw new InvalidDataException($"Liquid ID {snapshot.LiquidType} exceeds this engine's tile capacity.");
 		tile.ClearEverything();
 		tile.HasTile = snapshot.HasTile;
 		tile.CheckingLiquid = snapshot.CheckingLiquid;
@@ -65,7 +92,7 @@ internal static class TileSnapshotAdapter
 		tile.TileColor = snapshot.TileColor;
 		tile.WallColor = snapshot.WallColor;
 		tile.LiquidAmount = snapshot.LiquidAmount;
-		ApplyLiquidKind(tile, snapshot.LiquidKind);
+		tile.LiquidType = snapshot.LiquidType;
 		tile.IsHalfBlock = snapshot.HalfBlock;
 		tile.Slope = (SlopeType)snapshot.Slope;
 		tile.RedWire = snapshot.WireRed;
@@ -78,33 +105,6 @@ internal static class TileSnapshotAdapter
 		tile.IsWallInvisible = snapshot.InvisibleWall;
 		tile.IsTileFullbright = snapshot.FullbrightBlock;
 		tile.IsWallFullbright = snapshot.FullbrightWall;
-	}
-
-	public static LiquidKind GetLiquidKind(Tile tile)
-	{
-		if (tile.LiquidAmount == 0 && tile.LiquidType == LiquidID.Water)
-		{
-			return LiquidKind.None;
-		}
-
-		return tile.LiquidType switch
-		{
-			LiquidID.Lava => LiquidKind.Lava,
-			LiquidID.Honey => LiquidKind.Honey,
-			LiquidID.Shimmer => LiquidKind.Shimmer,
-			_ => LiquidKind.Water
-		};
-	}
-
-	private static void ApplyLiquidKind(Tile tile, LiquidKind liquidKind)
-	{
-		tile.LiquidType = liquidKind switch
-		{
-			LiquidKind.Lava => LiquidID.Lava,
-			LiquidKind.Honey => LiquidID.Honey,
-			LiquidKind.Shimmer => LiquidID.Shimmer,
-			_ => LiquidID.Water
-		};
 	}
 
 	private static bool ShouldUseVanillaContainerFrame(Tile tile)

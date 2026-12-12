@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Terraria;
 using Terraria.ID;
 using Terraria.WorldBuilding;
@@ -97,10 +97,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSurfaceCavesVersion)
-			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySurfaceCaves(ctx);
-		else
-			ApplyLegacy(ctx);
+		ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySurfaceCaves(ctx);
 	}
 
 	private static void ApplyLegacy(ChunkGenContext ctx)
@@ -747,7 +744,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 								fillWithLava = true;
 							}
 
-							tile.LiquidKind = fillWithLava ? LiquidKind.Lava : LiquidKind.Water;
+							tile.LiquidType = (ushort)(fillWithLava ? LiquidID.Lava : LiquidID.Water);
 						}
 
 						tile.HasTile = false;
@@ -839,7 +836,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 					{
 						tile.HasTile = true;
 						tile.LiquidAmount = 0;
-						tile.LiquidKind = LiquidKind.None;
+						tile.LiquidType = (ushort)LiquidID.Water;
 					}
 
 					if (noYChange && globalTileY < ctx.WorldSurfaceBase && type != TileID.Mud)
@@ -849,7 +846,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 
 					if (type == TileID.Mud && globalTileY > GenVars.waterLine && tile.LiquidAmount > 0)
 					{
-						tile.LiquidKind = LiquidKind.None;
+						tile.LiquidType = (ushort)LiquidID.Water;
 						tile.LiquidAmount = 0;
 					}
 
@@ -1042,7 +1039,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 					if (wet)
 					{
 						tile.LiquidAmount = byte.MaxValue;
-						tile.LiquidKind = LiquidKind.Water;
+						tile.LiquidType = (ushort)LiquidID.Water;
 					}
 
 					ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);

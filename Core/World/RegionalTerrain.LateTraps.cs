@@ -218,7 +218,7 @@ internal sealed partial class RegionalTerrain
                                 do { y++; } while (y <= _settings.Height - 350 && !Cell(x, y).HasTile);
                                 if (y > _settings.Height - 350) continue;
                             }
-                            if (Cell(x, y - 1).LiquidKind != LiquidKind.Shimmer) PlaceTrapObject(x, y - 1, 654, 0);
+                            if (Cell(x, y - 1).LiquidType != LiquidID.Shimmer) PlaceTrapObject(x, y - 1, 654, 0);
                         }
                     }
                     num = (double)_settings.Width * 0.003;
@@ -290,7 +290,7 @@ internal sealed partial class RegionalTerrain
             if (Cell(at.X, at.Y).LiquidAmount > 0)
             {
                 at = (x2, num);
-                if (Cell(at.X, at.Y).LiquidKind == LiquidKind.Lava)
+                if (Cell(at.X, at.Y).LiquidType == LiquidID.Lava)
                 {
                     flag = true;
                 }
@@ -733,7 +733,7 @@ internal sealed partial class RegionalTerrain
                                                         if (Cell(at.X, at.Y).LiquidAmount > 0)
                                                         {
                                                             at = (x2, num);
-                                                            if (Cell(at.X, at.Y).LiquidKind != LiquidKind.Lava)
+                                                            if (Cell(at.X, at.Y).LiquidType != LiquidID.Lava)
                                                             {
                                                                 return false;
                                                             }

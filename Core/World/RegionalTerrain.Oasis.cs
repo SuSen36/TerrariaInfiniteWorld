@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -94,8 +95,8 @@ internal sealed partial class RegionalTerrain
                     {
                         if (y == center.Y + 1) tile.LiquidAmount = 127;
                         else if (y > center.Y + 1) tile.LiquidAmount = byte.MaxValue;
-                        if (tile.LiquidKind is LiquidKind.None or LiquidKind.Water or LiquidKind.Lava)
-                            tile.LiquidKind = tile.LiquidAmount > 0 ? LiquidKind.Water : LiquidKind.None;
+                        if (tile.LiquidType == LiquidID.Lava)
+                            tile.LiquidType = (ushort)LiquidID.Water;
                         tile.HasTile = false;
                     }
                     else if (y < center.Y && dx < limit + Math.Abs(y - center.Y) * 3 * factor && tile.TileType == OasisSand) tile.HasTile = false;

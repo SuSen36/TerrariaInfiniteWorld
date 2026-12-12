@@ -90,7 +90,7 @@ public static class ShroomPatchChunk
                     int localY = globalY - ctx.ChunkStartY;
                     TileSnapshot tile = ctx.Chunk[localX, localY];
 
-                    if (distance < radius * 0.8 && tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava)
+                    if (distance < radius * 0.8 && tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava)
                     {
                         tile.LiquidAmount = 0;
                         ctx.Chunk[localX, localY] = tile;

@@ -2,7 +2,6 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
-using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -49,8 +48,7 @@ public sealed class ShiniesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalShiniesVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalShiniesVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

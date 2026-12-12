@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -109,7 +110,7 @@ internal sealed partial class RegionalTerrain
                     for (int y = padded.Top; y < padded.Bottom; y++)
                     {
                         TileSnapshot tile = Cell(x, y);
-                        if (material != CaveHouseMaterial.Granite && x >= room.Left - 2 && x < room.Right + 2 && y >= room.Top - 2 && y < room.Bottom + 2 && tile.LiquidKind == LiquidKind.Lava && tile.LiquidAmount != 0) { allowed = false; break; }
+                        if (material != CaveHouseMaterial.Granite && x >= room.Left - 2 && x < room.Right + 2 && y >= room.Top - 2 && y < room.Bottom + 2 && tile.LiquidType == LiquidID.Lava && tile.LiquidAmount != 0) { allowed = false; break; }
                         if (tile.HasTile && (tile.TileType is 41 or 43 or 44 or 226 or 203 or 112 or 25 or 151 or 21 or 467 || !_settings.NotTheBees && tile.TileType == 225)) { allowed = false; break; }
                     }
                 if (!allowed) break;

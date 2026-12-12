@@ -1,5 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.Xna.Framework;
 using MonoMod.Cil;
@@ -29,15 +32,30 @@ public sealed partial class InfiniteWorldSystem
 	private readonly struct MapLightTransition : IDisposable
 	{
 		private readonly InfiniteWorldSystem? _system;
+		private readonly ActiveWindow? _previous;
 
 		public MapLightTransition(InfiniteWorldSystem system, bool waitForLocalPlayer)
 		{
 			_system = system;
 			Interlocked.Increment(ref system._mapLightTransitionDepth);
 			Monitor.Enter(system._mapLightingLock);
+			if (Program.IsMainThread && system._initialized && !system._mapLightNeedsClear && !system._mapLightWaitForPlayer &&
+				system._mapLightMissingSections.Count == 0 && system._mapLightMode == Lighting.Mode)
+				_previous = system._window;
 			system._mapLightNeedsClear = true;
 			system._mapLightWaitForPlayer = waitForLocalPlayer;
 			system._mapLightMissingSections.Clear();
+		}
+
+		public void CompleteMove(ActiveWindow next)
+		{
+			if (_previous != null && _system != null && _system._initialized && _system.TryShiftLighting(_previous, next))
+			{
+				_system._mapLightNeedsClear = false;
+				_system._mapLightWaitForPlayer = false;
+				// 原版预绘制可能仍传入旧窗口的矩形。只延迟地图导出，不打断光照轮转。
+				_system._mapLightPassesRemaining = MapLightRecoveryPasses;
+			}
 		}
 
 		public void Dispose()
@@ -48,6 +66,83 @@ public sealed partial class InfiniteWorldSystem
 				Interlocked.Decrement(ref _system._mapLightTransitionDepth);
 			}
 		}
+	}
+
+	private const BindingFlags LightFields = BindingFlags.Instance | BindingFlags.NonPublic;
+	private static readonly FieldInfo? ModernLights = typeof(LightingEngine).GetField("_perFrameLights", LightFields);
+	private static readonly FieldInfo? LegacyLights = typeof(LegacyLighting).GetField("_tempLights", LightFields);
+
+	[UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "NewEngine")]
+	private static extern ref LightingEngine ModernEngine(Lighting? owner);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_activeProcessedArea")]
+	private static extern ref Rectangle ActiveLightArea(LightingEngine engine);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_workingProcessedArea")]
+	private static extern ref Rectangle WorkingLightArea(LightingEngine engine);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_requestedRectLeft")]
+	private static extern ref int LegacyLightLeft(LegacyLighting engine);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_requestedRectRight")]
+	private static extern ref int LegacyLightRight(LegacyLighting engine);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_scrX")]
+	private static extern ref int LegacyScanX(LegacyLighting engine);
+
+	private bool TryShiftLighting(ActiveWindow previous, ActiveWindow next)
+	{
+		// 两张光照图分别对应上次提交与正在扫描的区域。只有整个采样范围都保留在同一段时才能共用偏移。
+		Rectangle bounds = _mapLightCurrentArea;
+		bounds.Inflate(MapLightSectionPadding, 0);
+		LightingEngine? modern = Lighting.UsingNewLighting ? ModernEngine(null) : null;
+		if (modern != null)
+		{
+			bounds = Rectangle.Union(bounds, ActiveLightArea(modern));
+			if (!WorkingLightArea(modern).IsEmpty)
+				bounds = Rectangle.Union(bounds, WorkingLightArea(modern));
+		}
+
+		bool shifted = false;
+		if (!_mapLightCurrentArea.IsEmpty && _mapLightLastPlayer is Vector2 player &&
+			previous.TryGetLocalSegment(bounds.Left, out _, out int end) && bounds.Right <= end &&
+			next.ContainsGlobalRange(previous.ToGlobalX(bounds.Left), previous.ToGlobalX(bounds.Right - 1)))
+		{
+			int dx = next.ToLocalX(previous.ToGlobalX(bounds.Left)) - bounds.Left;
+			int pixels = dx * EntityTilePixels;
+			if (dx == 0)
+				shifted = true;
+			else if (modern != null && !ActiveLightArea(modern).IsEmpty && ModernLights?.GetValue(modern) is IList lights)
+			{
+				// 瞬时光源按旧局部坐标排队，不能写入新槽。已计算的亮度与传播阶段保持不变。
+				lights.Clear();
+				ActiveLightArea(modern).X += dx;
+				if (!WorkingLightArea(modern).IsEmpty)
+					WorkingLightArea(modern).X += dx;
+				shifted = true;
+			}
+			else if (modern == null && LegacyLights?.GetValue(Lighting.LegacyEngine) is IDictionary pending)
+			{
+				pending.Clear();
+				LegacyLightLeft(Lighting.LegacyEngine) += dx;
+				LegacyLightRight(Lighting.LegacyEngine) += dx;
+				LegacyScanX(Lighting.LegacyEngine) += dx;
+				shifted = true;
+			}
+
+			if (shifted && dx != 0)
+			{
+				_mapLightCurrentArea.X += dx;
+				_mapLightLastPlayer = new Vector2(player.X + pixels, player.Y);
+				Main.screenLastPosition.X += pixels;
+				Main.sceneTilePos.X += pixels;
+				Main.sceneTile2Pos.X += pixels;
+				Main.sceneWallPos.X += pixels;
+				Main.sceneWaterPos.X += pixels;
+				Main.sceneBackgroundPos.X += pixels;
+			}
+		}
+		return shifted;
 	}
 
 	private void LoadMapLighting()
@@ -62,6 +157,7 @@ public sealed partial class InfiniteWorldSystem
 
 	public override void Unload()
 	{
+		On_Sign.TextSign -= OnSignTextChanged;
 		if (!Main.dedServ)
 		{
 			On_Lighting.LightTiles -= LightTilesForWindow;

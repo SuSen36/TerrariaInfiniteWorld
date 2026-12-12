@@ -68,7 +68,7 @@ internal sealed partial class RegionalTerrain
             {
                 int x = ChunkGeometry.FloorMod(globalX, _settings.Width);
                 ulong bit = 1UL << (x & 63);
-                if (tile.LiquidAmount != 0 || tile.CheckingLiquid || tile.LiquidKind == LiquidKind.Water)
+                if (tile.LiquidAmount != 0 || tile.CheckingLiquid)
                 {
                     ulong[] row = rows[y] ??= new ulong[(_settings.Width + 63) / 64];
                     row[x >> 6] |= bit;

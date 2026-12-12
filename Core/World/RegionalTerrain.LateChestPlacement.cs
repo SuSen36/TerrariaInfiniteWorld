@@ -1,6 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -137,7 +137,7 @@ internal sealed partial class RegionalTerrain
                     int num2 = _random.Next(treasures[i].X - (int)num, treasures[i].X + (int)num + 1);
                     int num3 = _random.Next(treasures[i].Y - (int)num / 2, treasures[i].Y + (int)num / 2 + 1);
                     num2 = ((num2 >= _settings.Width) ? ((int)((double)num2 + num / 2.0)) : ((int)((double)num2 - num / 2.0)));
-                    if (Cell(num2, num3).LiquidAmount > 250 && (Cell(num2, num3).LiquidKind == LiquidKind.Water || _settings.NotTheBees || _settings.Remix))
+                    if (Cell(num2, num3).LiquidAmount > 250 && (Cell(num2, num3).LiquidType == LiquidID.Water || _settings.NotTheBees || _settings.Remix))
                     {
                         flag = PlaceStructureChest(num2, num3, contain, 17, trySlope: true);
                     }
@@ -183,7 +183,7 @@ internal sealed partial class RegionalTerrain
                 {
                     int num8 = _random.Next(50, _settings.Width - 50);
                     int num9 = _random.Next(1, (_settings.Height - 200));
-                    while (Cell(num8, num9).LiquidAmount < 250 || (Cell(num8, num9).LiquidKind != LiquidKind.Water && !_settings.NotTheBees && !_settings.Remix))
+                    while (Cell(num8, num9).LiquidAmount < 250 || (Cell(num8, num9).LiquidType != LiquidID.Water && !_settings.NotTheBees && !_settings.Remix))
                     {
                         num8 = _random.Next(50, _settings.Width - 50);
                         num9 = _random.Next(50, (_settings.Height - 200));
@@ -201,7 +201,7 @@ internal sealed partial class RegionalTerrain
                 {
                     int num10 = _random.Next(50, _settings.Width - 50);
                     int num11 = _random.Next((int)_region._worldSurface, (_settings.Height - 200));
-                    while (Cell(num10, num11).LiquidAmount < 250 || (Cell(num10, num11).LiquidKind != LiquidKind.Water && !_settings.NotTheBees))
+                    while (Cell(num10, num11).LiquidAmount < 250 || (Cell(num10, num11).LiquidType != LiquidID.Water && !_settings.NotTheBees))
                     {
                         num10 = _random.Next(50, _settings.Width - 50);
                         num11 = _random.Next((int)_region._worldSurface, (_settings.Height - 200));

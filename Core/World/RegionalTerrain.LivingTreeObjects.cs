@@ -106,7 +106,7 @@ internal sealed partial class RegionalTerrain
         private void PlaceStructurePile(int x, int y, int style, int rowStyle, ushort type)
         {
             int width = rowStyle == 1 ? 2 : 1;
-            bool valid = Cell(x, y).LiquidKind != LiquidKind.Lava;
+            bool valid = Cell(x, y).LiquidType != LiquidID.Lava;
             for (int col = x; col < x + width; col++) valid &= !Cell(col, y).HasTile && StructureSupport(col, y + 1);
             if (valid)
                 for (int offset = 0; offset < width; offset++)

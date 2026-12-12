@@ -16,9 +16,7 @@ public sealed class MudCavesToGrassPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalMudGrassVersion)
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyMudCavesToGrass(ctx);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyMudCavesToGrass(ctx);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

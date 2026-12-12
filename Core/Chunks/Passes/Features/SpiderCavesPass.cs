@@ -64,7 +64,7 @@ public sealed class SpiderCavesPass : StructurePass
     }
 
     internal SpiderCavesPass(int regionalVersion)
-        : base("Spider Caves", global::TerrariaInfiniteWorld.Core.Chunks.StructureType.Custom, 30, 1.0f,
+        : base("Spider Caves", StructureType.Custom, 30, 1.0f,
         writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
     {
         _regionalVersion = regionalVersion;
@@ -72,8 +72,7 @@ public sealed class SpiderCavesPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

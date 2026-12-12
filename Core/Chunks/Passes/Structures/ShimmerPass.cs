@@ -111,8 +111,7 @@ public sealed class ShimmerPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -235,7 +234,7 @@ public sealed class ShimmerPass : ChunkGenPass
 
                 // 池子范围内无条件清掉旧液体（28040）：以太区不允许夹水。
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
 
                 // 第一层：泥土壳层。椭圆内整片先按泥土占地，可见与否由内侧留边决定，
                 // 靠 active() 而不是 type 来区分「空气」与「壁」（28050-28065）。
@@ -297,7 +296,7 @@ public sealed class ShimmerPass : ChunkGenPass
 
                     if (gy >= site.CenterY)
                     {
-                        tile.LiquidKind = LiquidKind.Shimmer;
+                        tile.LiquidType = (ushort)LiquidID.Shimmer;
                         tile.LiquidAmount = gy == site.CenterY ? (byte)127 : byte.MaxValue;
                     }
                 }
@@ -480,7 +479,7 @@ public sealed class ShimmerPass : ChunkGenPass
         {
             return;
         }
-        if (self.LiquidKind == LiquidKind.Shimmer)
+        if (self.LiquidType == LiquidID.Shimmer)
         {
             return;
         }

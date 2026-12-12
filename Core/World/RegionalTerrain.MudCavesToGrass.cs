@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -28,7 +29,7 @@ internal sealed partial class RegionalTerrain
                     {
                         ref TileSnapshot tile = ref source.Tiles[i];
                         cells[i] = (byte)((tile.HasTile ? SolidCell : 0) |
-                            (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava ? LavaCell : 0));
+                            (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava ? LavaCell : 0));
                     }
                     _clumpInputs.Add(key, cells);
                 }
@@ -39,7 +40,7 @@ internal sealed partial class RegionalTerrain
 
     internal void ApplyMudCavesToGrass(ChunkGenContext ctx)
     {
-        bool bees = Settings.NotTheBees && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalBeeMudGrassVersion;
+        bool bees = Settings.NotTheBees;
         ApplyMudCavesToGrass((ctx.Geometry, ctx.Coord, bees), (ctx.Chunk.GenerationTiles, 1, ctx.Geometry.Width));
     }
 
@@ -111,7 +112,7 @@ internal sealed partial class RegionalTerrain
                             };
                         }
                         if ((choice & BeeWall) != 0) tile.WallType = HiveWall;
-                        if (honey && tile.LiquidAmount > 0) tile.LiquidKind = LiquidKind.Honey;
+                        if (honey && tile.LiquidAmount > 0) tile.LiquidType = (ushort)LiquidID.Honey;
                     }
                 }
                 y += count;

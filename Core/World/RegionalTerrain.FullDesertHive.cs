@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -172,7 +173,7 @@ internal sealed partial class RegionalTerrain
                         bool unsafeWall = sandstone || fringe && total <= 0.7;
                         if (dry) tile.WallType = unsafeWall ? (ushort)187 : (ushort)216;
                         if (unsafeWall && y < _region._worldSurface || !unsafeWall && dry) tile.LiquidAmount = 0;
-                        else if (unsafeWall && !_settings.Remix) tile.LiquidKind = LiquidKind.Lava;
+                        else if (unsafeWall && !_settings.Remix) tile.LiquidType = (ushort)LiquidID.Lava;
                         if (!fringe || tile.HasTile)
                         {
                             tile = new TileSnapshot { HasTile = true, TileType = sandstone ? (ushort)396 : sand, WallType = tile.WallType };

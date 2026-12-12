@@ -110,7 +110,7 @@ internal sealed partial class RegionalTerrain
                 if (drain)
                 {
                     edited.LiquidAmount = 0;
-                    if (edited.LiquidKind is LiquidKind.Lava or LiquidKind.Water) edited.LiquidKind = LiquidKind.None;
+                    if (edited.LiquidType == LiquidID.Lava) edited.LiquidType = (ushort)LiquidID.Water;
                 }
             }
         }

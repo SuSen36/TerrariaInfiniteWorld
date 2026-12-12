@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -257,7 +257,7 @@ internal sealed partial class RegionalTerrain
             while (!TempleBlock(x, y)) { y++; if (y >= _settings.Height - 300) return false; }
             if (Cell(x, y).TileType is 10 or 48 or 232) return false;
             y--;
-            if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidKind == LiquidKind.Lava) return false;
+            if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidType == LiquidID.Lava) return false;
             for (int col = x - 1; col <= x + 1; col++)
                 for (int row = y - 2; row <= y; row++)
                     if (Cell(col, row).HasTile && !Cell(col, row).Inactive) return false;

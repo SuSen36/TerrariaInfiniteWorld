@@ -1,4 +1,5 @@
 using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -19,11 +20,11 @@ internal sealed partial class RegionalTerrain
                 if (_settings.NotTheBees && y < _region._worldSurface && (candidate || index.Has(FinalMask.AnyLiquid, x, y)))
                 {
                     TileSnapshot tile = Cell(x, y);
-                    if (tile.LiquidKind == LiquidKind.Honey)
+                    if (tile.LiquidType == LiquidID.Honey)
                     {
-                        tile.LiquidKind = LiquidKind.Lava;
+                        tile.LiquidType = (ushort)LiquidID.Lava;
                         if (_settings.StructureRules.DiesInLiquid(tile)) KillDecorationTile(x, y);
-                        Cell(x, y, true).LiquidKind = LiquidKind.Lava;
+                        Cell(x, y, true).LiquidType = (ushort)LiquidID.Lava;
                     }
                     if (Cell(x, y).TileType == 375) Cell(x, y, true).TileType = 374;
                     if (Cell(x, y).TileType is 230 or 229 or 659 or 56) KillDecorationTile(x, y);
@@ -65,7 +66,6 @@ internal sealed partial class RegionalTerrain
                 {
                     if (!_region._finalPassIndex!.Has(FinalMask.Special, k, l) && !_region._finalPassIndex.Has(FinalMask.AnyLiquid, k, l)) continue;
                     Cell(k, l, true).LiquidAmount = 0;
-                    if (Cell(k, l).LiquidKind == LiquidKind.Water) Cell(k, l, true).LiquidKind = LiquidKind.None;
                     if (Cell(k, l).TileType == 58)
                     {
                         Cell(k, l, true).TileType = 57;

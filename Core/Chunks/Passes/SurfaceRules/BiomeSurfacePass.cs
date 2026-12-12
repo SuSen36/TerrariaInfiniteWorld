@@ -39,7 +39,7 @@ public sealed class BiomeSurfacePass : ChunkGenPass
 		int chunkStartY = ctx.ChunkStartY;
 		int waterLevel = (int)Main.worldSurface;
 		long seed = ctx.Seed;
-		RegionalTerrain? region = ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSnowVersion ? ctx.TerrainProfile.RegionAt(chunkStartX) : null;
+		RegionalTerrain? region = ctx.TerrainProfile.RegionAt(chunkStartX);
 		int start = region == null ? 0 : ChunkGeometry.FloorMod(chunkStartX, region.Settings.Width);
 
 		for (int x = 0; x < width; x++)
@@ -47,7 +47,7 @@ public sealed class BiomeSurfacePass : ChunkGenPass
 			long globalX = chunkStartX + x;
 			BiomeData biome = BiomeRegistry.Get(region == null ? ctx.BiomeStream.GetBiomeAt(globalX, 0) : ctx.BiomeStream.GetBackgroundBiomeAt(globalX, 0));
 
-			if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion && biome.Type == BiomeType.Jungle) continue;
+			if (biome.Type == BiomeType.Jungle) continue;
 
 			int surfaceY = ctx.SurfaceYInt[x];
 			int rockY = ctx.RockLayerY[x];
@@ -59,7 +59,7 @@ public sealed class BiomeSurfacePass : ChunkGenPass
 			for (int y = 0; y < height; y++)
 			{
 				int globalY = chunkStartY + y;
-				if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion && ctx.BiomeMap[x, y] == BiomeType.Jungle) continue;
+				if (ctx.BiomeMap[x, y] == BiomeType.Jungle) continue;
 				if (globalY < surfaceY || region?.Snow.WritesMaterial(start + x, globalY) == true)
 					continue;
 

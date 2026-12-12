@@ -42,8 +42,7 @@ public sealed class WebsAndHoneyPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -65,7 +64,7 @@ public sealed class WebsAndHoneyPass : ChunkGenPass
                 {
                     if (tile.LiquidAmount > 0)
                     {
-                        tile.LiquidKind = LiquidKind.Honey;
+                        tile.LiquidType = (ushort)LiquidID.Honey;
                         ctx.Chunk[x, y] = tile;
                     }
 

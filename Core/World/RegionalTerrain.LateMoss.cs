@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -198,7 +199,7 @@ internal sealed partial class RegionalTerrain
                         {
                             for (int n = num17 - num18; n < num17 + num18; n++)
                             {
-                            if (Cell(m, n).LiquidAmount > 0 && Cell(m, n).LiquidKind == LiquidKind.Lava)
+                            if (Cell(m, n).LiquidAmount > 0 && Cell(m, n).LiquidType == LiquidID.Lava)
                                 {
                                     num19++;
                                 }

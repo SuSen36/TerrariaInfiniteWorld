@@ -1,11 +1,11 @@
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
-/// <summary>告示牌的持久化 DTO，含全局坐标和文本内容。</summary>
-public sealed class StoredSign
+/// <summary>告示牌的区块快照，编辑时由原版 Sign 持有当前文本。</summary>
+public readonly record struct StoredSign()
 {
-	public long GlobalX { get; set; }
+	public long GlobalX { get; init; }
 
-	public int Y { get; set; }
+	public int Y { get; init; }
 
-	public string Text { get; set; } = string.Empty;
+	public string Text { get; init; } = string.Empty;
 }

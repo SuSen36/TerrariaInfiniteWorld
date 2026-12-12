@@ -1,5 +1,3 @@
-using TerrariaInfiniteWorld.Core.Chunks;
-
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
@@ -40,40 +38,6 @@ internal sealed partial class RegionalTerrain
                     if ((x < min + 2 || x > max - 2) && _random.Next(2) == 0) continue;
                     if (_random.Next(3) != 0 && Cell(x, y).WallType is 2 or 59) Cell(x, y, true).WallType = 15;
                 }
-            }
-        }
-
-        private void GenerateLarva()
-        {
-            foreach (GlobalTilePosition position in _region.HiveLarvae)
-            {
-                int x = ChunkGeometry.FloorMod(position.X, _settings.Width), y = position.Y;
-                bool supported = true;
-                for (int col = x - 1; col <= x + 1; col++)
-                {
-                    for (int row = y - 2; row <= y; row++) Cell(col, row, true).HasTile = false;
-                    ref TileSnapshot ground = ref Cell(col, y + 1, true);
-                    ground.HasTile = true;
-                    ground.TileType = 225;
-                    ground.Slope = 0;
-                    ground.HalfBlock = false;
-                    supported &= !ground.Inactive;
-                }
-                if (!PreparePlantPlacement((x, y), 231)) continue;
-                if (supported)
-                {
-                    for (int col = x - 1; col <= x + 1; col++)
-                    for (int row = y - 2; row <= y; row++)
-                    {
-                        ref TileSnapshot part = ref Cell(col, row, true);
-                        part.HasTile = true;
-                        part.TileType = 231;
-                        part.FrameX = (short)((col - x + 1) * 18);
-                        part.FrameY = (short)((row - y + 2) * 18);
-                    }
-                }
-                FrameDecorationSquare(x, y);
-                if (Cell(x, y).HasTile) FrameDecorationSquare(x, y);
             }
         }
     }

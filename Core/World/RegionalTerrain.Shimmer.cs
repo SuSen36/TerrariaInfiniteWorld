@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -116,7 +117,6 @@ internal sealed partial class RegionalTerrain
                 {
                     ref TileSnapshot drained = ref Cell(l, k, true);
                     drained.LiquidAmount = 0;
-                    if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                     if (_random.Next(4) == 0)
                     {
                         num13 = Y - _random.Next(2);
@@ -170,7 +170,7 @@ internal sealed partial class RegionalTerrain
                         {
                             Cell(l, k, true).LiquidAmount = byte.MaxValue;
                         }
-                        Cell(l, k, true).LiquidKind = LiquidKind.Shimmer;
+                        Cell(l, k, true).LiquidType = (ushort)LiquidID.Shimmer;
                     }
                 }
             }

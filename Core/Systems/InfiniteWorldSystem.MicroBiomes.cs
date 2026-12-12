@@ -81,8 +81,8 @@ public sealed partial class RegionalStructureAdapter : IMicroBiomeTileRules
             }
             Projectile projectile = Main.projectile[slot];
             projectile.wet = effect.Wet && !projectile.ignoreWater;
-            projectile.honeyWet = Collision.honey = effect.Wet && effect.Liquid == LiquidKind.Honey;
-            projectile.shimmerWet = Collision.shimmer = effect.Wet && effect.Liquid == LiquidKind.Shimmer;
+            projectile.honeyWet = Collision.honey = effect.Wet && effect.Liquid == LiquidID.Honey;
+            projectile.shimmerWet = Collision.shimmer = effect.Wet && effect.Liquid == LiquidID.Shimmer;
         }
     }
 

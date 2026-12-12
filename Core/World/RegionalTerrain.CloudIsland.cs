@@ -1,5 +1,5 @@
 using System;
-using TerrariaInfiniteWorld.Core.Chunks;
+using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -315,21 +315,21 @@ internal sealed partial class RegionalTerrain
                         {
                             Cell(num45, num43, true).HasTile = false;
                             FillWater(num45, num43);
-                            if (Cell(num45, num43).LiquidKind == LiquidKind.Lava) Cell(num45, num43, true).LiquidKind = Cell(num45, num43).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num45, num43).LiquidType == LiquidID.Lava) Cell(num45, num43, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num42, num43);
                         }
                         if (Cell(num45, num43 + 1).TileType == 189 && WillWaterPlacedHereStayPut(num45, num43 + 1))
                         {
                             Cell(num45, num43 + 1, true).HasTile = false;
                             FillWater(num45, num43 + 1);
-                            if (Cell(num45, num43 + 1).LiquidKind == LiquidKind.Lava) Cell(num45, num43 + 1, true).LiquidKind = Cell(num45, num43 + 1).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num45, num43 + 1).LiquidType == LiquidID.Lava) Cell(num45, num43 + 1, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num42, num43 + 1);
                         }
                         if (num45 > num42 - num44 && num45 < num42 + 2 && Cell(num45, num43 + 2).TileType == 189 && WillWaterPlacedHereStayPut(num45, num43 + 2))
                         {
                             Cell(num45, num43 + 2, true).HasTile = false;
                             FillWater(num45, num43 + 2);
-                            if (Cell(num45, num43 + 2).LiquidKind == LiquidKind.Lava) Cell(num45, num43 + 2, true).LiquidKind = Cell(num45, num43 + 2).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num45, num43 + 2).LiquidType == LiquidID.Lava) Cell(num45, num43 + 2, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num42, num43 + 2);
                         }
                     }
@@ -338,7 +338,7 @@ internal sealed partial class RegionalTerrain
                 {
                     FillWater(num42, num43);
                 }
-                if (Cell(num42, num43).LiquidKind == LiquidKind.Lava) Cell(num42, num43, true).LiquidKind = Cell(num42, num43).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                if (Cell(num42, num43).LiquidType == LiquidID.Lava) Cell(num42, num43, true).LiquidType = (ushort)LiquidID.Water;
                 SquareTileFrame(num42, num43);
             }
             int num46 = _random.Next(4);
@@ -595,8 +595,8 @@ internal sealed partial class RegionalTerrain
                             {
                                 FillWater(num26, num27);
                             }
-                            if (Cell(num26, num27).LiquidKind == LiquidKind.Honey) Cell(num26, num27, true).LiquidKind = Cell(num26, num27).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
-                            if (Cell(num26, num27).LiquidKind == LiquidKind.Lava) Cell(num26, num27, true).LiquidKind = Cell(num26, num27).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num26, num27).LiquidType == LiquidID.Honey) Cell(num26, num27, true).LiquidType = (ushort)LiquidID.Water;
+                            if (Cell(num26, num27).LiquidType == LiquidID.Lava) Cell(num26, num27, true).LiquidType = (ushort)LiquidID.Water;
                         }
                     }
                 }
@@ -660,21 +660,21 @@ internal sealed partial class RegionalTerrain
                         {
                             Cell(num37, num35, true).HasTile = false;
                             FillWater(num37, num35);
-                            if (Cell(num37, num35).LiquidKind == LiquidKind.Lava) Cell(num37, num35, true).LiquidKind = Cell(num37, num35).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num37, num35).LiquidType == LiquidID.Lava) Cell(num37, num35, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num34, num35);
                         }
                         if (Cell(num37, num35 + 1).TileType == 189 && WillWaterPlacedHereStayPut(num37, num35 + 1))
                         {
                             Cell(num37, num35 + 1, true).HasTile = false;
                             FillWater(num37, num35 + 1);
-                            if (Cell(num37, num35 + 1).LiquidKind == LiquidKind.Lava) Cell(num37, num35 + 1, true).LiquidKind = Cell(num37, num35 + 1).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num37, num35 + 1).LiquidType == LiquidID.Lava) Cell(num37, num35 + 1, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num34, num35 + 1);
                         }
                         if (num37 > num34 - num36 && num37 < num34 + 2 && Cell(num37, num35 + 2).TileType == 189 && WillWaterPlacedHereStayPut(num37, num35 + 2))
                         {
                             Cell(num37, num35 + 2, true).HasTile = false;
                             FillWater(num37, num35 + 2);
-                            if (Cell(num37, num35 + 2).LiquidKind == LiquidKind.Lava) Cell(num37, num35 + 2, true).LiquidKind = Cell(num37, num35 + 2).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                            if (Cell(num37, num35 + 2).LiquidType == LiquidID.Lava) Cell(num37, num35 + 2, true).LiquidType = (ushort)LiquidID.Water;
                             SquareTileFrame(num34, num35 + 2);
                         }
                     }
@@ -683,7 +683,7 @@ internal sealed partial class RegionalTerrain
                 {
                     FillWater(num34, num35);
                 }
-                if (Cell(num34, num35).LiquidKind == LiquidKind.Lava) Cell(num34, num35, true).LiquidKind = Cell(num34, num35).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                if (Cell(num34, num35).LiquidType == LiquidID.Lava) Cell(num34, num35, true).LiquidType = (ushort)LiquidID.Water;
                 SquareTileFrame(num34, num35);
             }
             int num38 = _random.Next(1, 4);

@@ -41,8 +41,7 @@ public sealed class MushroomPatchesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyMushroomPatches(ctx);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyMushroomPatches(ctx);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

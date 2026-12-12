@@ -1,3 +1,4 @@
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -15,8 +16,8 @@ internal sealed partial class RegionalTerrain
                 TileSnapshot tile = Cell(x, y);
                 bool deepCoast = y > _region._rockLayer && (x < BeachDistance + 200 || x > _settings.Width - BeachDistance - 200);
                 bool dungeonWall = tile.WallType is >= 7 and <= 9 or >= 94 and <= 99;
-                LiquidKind kind = deepCoast || dungeonWall ? (tile.LiquidKind == LiquidKind.Honey ? LiquidKind.Water : tile.LiquidKind) : LiquidKind.Honey;
-                if (tile.LiquidAmount > 0 && kind != tile.LiquidKind) Cell(x, y, true).LiquidKind = kind;
+                ushort kind = deepCoast || dungeonWall ? (tile.LiquidType == LiquidID.Honey ? (ushort)LiquidID.Water : tile.LiquidType) : (ushort)LiquidID.Honey;
+                if (tile.LiquidAmount > 0 && kind != tile.LiquidType) Cell(x, y, true).LiquidType = kind;
             }
         }
     }

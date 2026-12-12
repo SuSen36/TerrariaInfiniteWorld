@@ -1,6 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -16,7 +14,7 @@ internal sealed partial class RegionalTerrain
             int num3 = 40;
             int num4 = 20;
             int num5 = 4;
-            if (Cell(x, y).HasTile || Cell(x, y).LiquidAmount < byte.MaxValue || (Cell(x, y).LiquidKind != LiquidKind.Lava))
+            if (Cell(x, y).HasTile || Cell(x, y).LiquidAmount < byte.MaxValue || (Cell(x, y).LiquidType != LiquidID.Lava))
             {
                 return false;
             }
@@ -25,7 +23,7 @@ internal sealed partial class RegionalTerrain
             {
                 for (int j = y - num; j <= y + num; j++)
                 {
-                    if ((Cell(i, j).LiquidKind == LiquidKind.Lava) && !Cell(i, j).HasTile && Cell(i, j).LiquidAmount == byte.MaxValue)
+                    if ((Cell(i, j).LiquidType == LiquidID.Lava) && !Cell(i, j).HasTile && Cell(i, j).LiquidAmount == byte.MaxValue)
                     {
                         num6++;
                     }

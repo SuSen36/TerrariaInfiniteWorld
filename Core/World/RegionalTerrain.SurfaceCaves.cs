@@ -142,7 +142,6 @@ internal sealed partial class RegionalTerrain
             if (cut == SurfaceCut.WetTunnel)
             {
                 tile.LiquidAmount = byte.MaxValue;
-                if (tile.LiquidKind == LiquidKind.None) tile.LiquidKind = LiquidKind.Water;
             }
             ctx.Chunk[x, y] = tile;
         }

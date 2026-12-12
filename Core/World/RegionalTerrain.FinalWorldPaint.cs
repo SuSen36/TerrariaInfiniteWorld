@@ -1,5 +1,5 @@
 using System;
-using TerrariaInfiniteWorld.Core.Chunks;
+using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -178,7 +178,7 @@ internal sealed partial class RegionalTerrain
                             Cell(m, n, true).HasTile = false;
                         }
                         Cell(m, n, true).LiquidAmount = byte.MaxValue;
-                        Cell(m, n, true).LiquidKind = LiquidKind.Lava;
+                        Cell(m, n, true).LiquidType = (ushort)LiquidID.Lava;
                     }
                     if (n < num && Cell(m, n).TileType == 2)
                     {

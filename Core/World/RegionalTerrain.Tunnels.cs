@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -21,7 +21,7 @@ internal sealed partial class RegionalTerrain
             if (tile.TileType != Sand || row >= _worldSurface) tile.TileType = 0;
             tile.HasTile = true;
             tile.LiquidAmount = 0;
-            tile.LiquidKind = LiquidKind.None;
+            tile.LiquidType = (ushort)LiquidID.Water;
             ctx.Chunk[x, y] = tile;
         }
     }

@@ -1,5 +1,3 @@
-using System;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
 /// <summary>
@@ -25,8 +23,7 @@ public sealed class SettleLiquidsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySettleLiquids(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySettleLiquids(ctx, _regionalVersion);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)
@@ -71,7 +68,7 @@ public sealed class SettleLiquidsPass : ChunkGenPass
                 }
 
                 dest.LiquidAmount = (byte)(dest.LiquidAmount + moved);
-                dest.LiquidKind = tile.LiquidKind;
+                dest.LiquidType = tile.LiquidType;
                 tile.LiquidAmount = (byte)(tile.LiquidAmount - moved);
 
                 ctx.Chunk[x, targetY] = dest;

@@ -50,7 +50,7 @@ internal sealed partial class RegionalTerrain
                 {
                     int type = Cell(i, j).TileType;
                     bool flag = _settings.DecorationRules.ConvertibleGrass[type] || _settings.DecorationRules.ConvertibleMoss[type] || type == 0;
-                    if (Cell(i, j - 1).LiquidAmount > 0 && (Cell(i, j - 1).LiquidKind is LiquidKind.Lava or LiquidKind.Honey))
+                    if (Cell(i, j - 1).LiquidAmount > 0 && (Cell(i, j - 1).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey))
                     {
                         flag = false;
                     }
@@ -215,7 +215,7 @@ internal sealed partial class RegionalTerrain
                     switch (style)
                     {
                     case 5:
-                        if (Cell(x, y).LiquidAmount == byte.MaxValue && Cell(x, y).LiquidKind == LiquidKind.Water)
+                        if (Cell(x, y).LiquidAmount == byte.MaxValue && Cell(x, y).LiquidType == LiquidID.Water)
                         {
                             flag = true;
                         }

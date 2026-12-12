@@ -28,13 +28,9 @@ public sealed class CorruptionPass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regional)
-		{
-			RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
+					RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
 			region.ApplyBatch(ctx, ChunkGenerator.RegionalCorruptionVersion);
 			region.ApplyCorruptionSurface(ctx);
-		}
-		else ApplyLegacy(ctx);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

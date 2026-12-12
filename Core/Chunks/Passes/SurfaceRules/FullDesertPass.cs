@@ -18,8 +18,7 @@ public sealed class FullDesertPass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFullDesert(ctx);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFullDesert(ctx);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

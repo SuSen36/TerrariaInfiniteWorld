@@ -44,8 +44,7 @@ public sealed class RandomGemsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -80,7 +79,7 @@ public sealed class RandomGemsPass : ChunkGenPass
             }
 
             TileSnapshot tile = ctx.Chunk[x, localY];
-            if (tile.HasTile || tile.LiquidKind == LiquidKind.Lava)
+            if (tile.HasTile || tile.LiquidType == LiquidID.Lava)
             {
                 continue;
             }
@@ -121,7 +120,7 @@ public sealed class RandomGemsPass : ChunkGenPass
             }
 
             TileSnapshot anchor = ctx.Chunk[x, localY];
-            if (anchor.HasTile || anchor.LiquidKind == LiquidKind.Lava)
+            if (anchor.HasTile || anchor.LiquidType == LiquidID.Lava)
             {
                 continue;
             }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
@@ -82,8 +82,7 @@ public sealed class JungleChestsPass : ChunkGenPass
     public override void Apply(ChunkGenContext ctx)
     {
         if (_regionalVersion == ChunkGenerator.RegionalJungleChestsPlacementVersion) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        else ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -195,7 +194,7 @@ public sealed class JungleChestsPass : ChunkGenPass
                 tile.FrameX = 0;
                 tile.FrameY = 0;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
                 tile.Slope = 0;
                 tile.HalfBlock = false;
                 ctx.Chunk[ctx.LocalX(x), ctx.LocalY(y)] = tile;
@@ -228,7 +227,7 @@ public sealed class JungleChestsPass : ChunkGenPass
                 tile.FrameX = 0;
                 tile.FrameY = 0;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
                 tile.Slope = 0;
                 tile.HalfBlock = false;
                 ctx.Chunk[localX, localY] = tile;
@@ -265,7 +264,7 @@ public sealed class JungleChestsPass : ChunkGenPass
                 tile.Slope = 0;
                 tile.HalfBlock = false;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
                 ctx.Chunk[localX, localY] = tile;
             }
         }

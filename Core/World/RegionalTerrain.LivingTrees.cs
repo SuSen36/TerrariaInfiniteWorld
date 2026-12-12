@@ -722,7 +722,6 @@ internal sealed partial class RegionalTerrain
                         }
                         ref TileSnapshot drained = ref StructureTile(num11, num10);
                         drained.LiquidAmount = 0;
-                        if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                         StructureTile(num11, num10).HasTile = false;
                     }
                     if (num10 != j)
@@ -1067,7 +1066,6 @@ internal sealed partial class RegionalTerrain
                     {
                         ref TileSnapshot drained = ref StructureTile(k, l);
                         drained.LiquidAmount = 0;
-                        if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                         StructureTile(k, l).WallType = 244;
                         StructureTile(k, l).HasTile = false;
                     }
@@ -1122,7 +1120,6 @@ internal sealed partial class RegionalTerrain
                     {
                         ref TileSnapshot drained = ref StructureTile(m, n);
                         drained.LiquidAmount = 0;
-                        if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                         StructureTile(m, n).WallType = 244;
                         StructureTile(m, n).HasTile = false;
                     }

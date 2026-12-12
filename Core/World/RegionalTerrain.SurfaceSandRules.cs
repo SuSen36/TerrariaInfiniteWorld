@@ -22,7 +22,6 @@ internal sealed partial class RegionalTerrain
                         TileSnapshot tile = Cell(x, y);
                         if (tile.LiquidAmount == 0) continue;
                         tile.LiquidAmount = 0;
-                        if (tile.LiquidKind == LiquidKind.Water) tile.LiquidKind = LiquidKind.None;
                         Cell(x, y, true) = tile;
                     }
                 }

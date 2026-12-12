@@ -87,12 +87,12 @@ internal sealed partial class RegionalTerrain
                     ulong[] row = visited[y];
                     if (row != null && (row[word] & bit) != 0) continue;
                     ref TileSnapshot tile = ref Cell(x, y);
-                    if (tile.WallType != 0 || tile.LiquidKind == LiquidKind.Shimmer && tile.LiquidAmount > 0)
+                    if (tile.WallType != 0 || tile.LiquidType == LiquidID.Shimmer && tile.LiquidAmount > 0)
                     {
                         _caveCount = _caveLimit;
                         break;
                     }
-                    if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava) _caveLava++;
+                    if (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava) _caveLava++;
                     if (tile.HasTile)
                     {
                         switch (tile.TileType)
@@ -187,7 +187,7 @@ internal sealed partial class RegionalTerrain
                 if (!tile.HasTile)
                 {
                     tile.LiquidAmount = 0;
-                    if (tile.LiquidKind == LiquidKind.Lava) tile.LiquidKind = LiquidKind.Water;
+                    if (tile.LiquidType == LiquidID.Lava) tile.LiquidType = (ushort)LiquidID.Water;
                     if (CaveSolid(x, y + 1) && _random.Next(3) == 0)
                     {
                         if (_random.Next(15) == 0) PlaceSpiderChest(x, y);
@@ -226,7 +226,7 @@ internal sealed partial class RegionalTerrain
         {
             if (CaveSolid(x, y - 1) && _random.Next(3) == 0)
             {
-                if (Cell(x, y).LiquidKind != LiquidKind.Shimmer)
+                if (Cell(x, y).LiquidType != LiquidID.Shimmer)
                 {
                     _random.Next(2);
                     short frame = (short)(108 + _random.Next(3) * 18);

@@ -1,3 +1,4 @@
+using System;
 using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
@@ -28,8 +29,7 @@ public sealed class RemoveWaterFromSandPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)
@@ -46,8 +46,8 @@ public sealed class RemoveWaterFromSandPass : ChunkGenPass
         int chunkBottomY = chunkTopY + height - 1;
 
         // 原版 j 的区间与本 chunk 的可见范围取交集。
-        int fromY = System.Math.Max(ScanTopY, chunkTopY);
-        int toY = System.Math.Min(worldSurface - 1, chunkBottomY);
+        int fromY = Math.Max(ScanTopY, chunkTopY);
+        int toY = Math.Min(worldSurface - 1, chunkBottomY);
         if (toY < fromY)
         {
             return;
@@ -121,7 +121,7 @@ public sealed class RemoveWaterFromSandPass : ChunkGenPass
             }
 
             tile.LiquidAmount = 0;
-            tile.LiquidKind = LiquidKind.None;
+            tile.LiquidType = (ushort)LiquidID.Water;
             ctx.Chunk[localX, localY] = tile;
         }
     }

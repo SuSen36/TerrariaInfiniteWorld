@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ModLoader.IO;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 using BiomeType = TerrariaInfiniteWorld.Core.Biomes.BiomeType;
@@ -250,19 +251,19 @@ public sealed class ChunkData
     public List<StoredSign> Signs { get; } = new();
 
     /// <summary>该 chunk 范围内的图格实体（如传感器、训练假人等）。</summary>
-    public List<StoredTileEntity> TileEntities { get; } = new();
+    public List<StoredTileData> TileEntities { get; } = new();
 
     /// <summary>该 chunk 范围内的加权压力板。</summary>
-    public List<StoredPressurePlate> PressurePlates { get; } = new();
+    public List<GlobalTilePosition> PressurePlates { get; } = new();
 
     /// <summary>该 chunk 范围内保存的 NPC（城镇 NPC 等）。</summary>
-    public List<StoredNpc> Npcs { get; } = new();
+    public List<TagCompound> Npcs { get; } = new();
 
     /// <summary>该 chunk 范围内模组图格/墙的身份数据。</summary>
-    public List<StoredModTileData> ModTiles { get; } = new();
+    public List<StoredTileData> ModTiles { get; } = new();
 
     /// <summary>该 chunk 范围内 tModLoader 容器扩展数据（人体模型装备等）。</summary>
-    public List<StoredModContainerData> ModContainers { get; } = new();
+    public List<StoredTileData> ModContainers { get; } = new();
 
     /// <summary>该 chunk 范围内的液体更新队列。</summary>
     public List<StoredLiquid> Liquids { get; } = new();

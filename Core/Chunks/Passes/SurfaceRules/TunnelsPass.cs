@@ -1,8 +1,3 @@
-using System;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
-using TerrariaInfiniteWorld.Core.World;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>按逻辑区域采样连续地表，在所属区块写入双向泥土轨迹。旧存档沿用原有轨迹。</summary>
@@ -44,54 +39,8 @@ public sealed class TunnelsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalTunnelsVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyTunnels(ctx);
-        }
-        else
-        {
-            long chunkStartX = ctx.ChunkStartX;
-            long chunkEndX = chunkStartX + ctx.Geometry.Width;
-
-            long firstTunnel = ChunkGeometry.FloorDiv(chunkStartX - MaxTunnelHalfSpan, TunnelSpacing);
-            long lastTunnel = ChunkGeometry.FloorDiv(chunkEndX + MaxTunnelHalfSpan, TunnelSpacing);
-
-            for (long tunnel = firstTunnel; tunnel <= lastTunnel; tunnel++)
-            {
-                long startX = tunnel * TunnelSpacing + ctx.HashRange(tunnel, SaltCenterJitter, 0, TunnelSpacing);
-
-                for (int sample = 0; sample < SampleCount; sample++)
-                {
-                    long sampleX = startX;
-                    for (int step = 0; step < sample; step++)
-                    {
-                        sampleX += ctx.HashRange(tunnel, SaltSampleStep + step, MinSampleStep, MaxSampleStep);
-                    }
-
-                    int surfaceY = SurfaceAt(ctx, sampleX);
-                    if (surfaceY <= 0)
-                    {
-                        continue;
-                    }
-
-                    int drop = ctx.HashRange(tunnel, SaltDrop + sample, MinSurfaceDrop, MaxSurfaceDrop);
-                    int sampleY = surfaceY - drop;
-                    if (!ctx.IsInChunkY(sampleY))
-                    {
-                        continue;
-                    }
-
-                    int strengthA = ctx.HashRange(tunnel, SaltStrengthA + sample, MinStrength, MaxStrength);
-                    int stepsA = ctx.HashRange(tunnel, SaltStepsA + sample, MinSteps, MaxSteps);
-                    int strengthB = ctx.HashRange(tunnel, SaltStrengthB + sample, MinStrength, MaxStrength);
-                    int stepsB = ctx.HashRange(tunnel, SaltStepsB + sample, MinSteps, MaxSteps);
-                    int seed = ctx.Hash(tunnel * 31 + sample, SaltSeed);
-
-                    TileRunnerChunk.Run(ctx, sampleX, sampleY, strengthA, stepsA, TileID.Dirt, seed, addTile: true, speedX: -2.0, speedY: -0.3);
-                    TileRunnerChunk.Run(ctx, sampleX, sampleY, strengthB, stepsB, TileID.Dirt, seed ^ 0x5F3759DF, addTile: true, speedX: 2.0, speedY: -0.3);
-                }
-            }
-        }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyTunnels(ctx);
+        
     }
 
     /// <summary>

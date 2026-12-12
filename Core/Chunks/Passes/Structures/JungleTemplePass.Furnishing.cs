@@ -208,7 +208,7 @@ public sealed partial class JungleTemplePass : StructurePass
         tile.Slope = 0;
         tile.HalfBlock = false;
         tile.LiquidAmount = 0;
-        tile.LiquidKind = LiquidKind.None;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
     }
 }

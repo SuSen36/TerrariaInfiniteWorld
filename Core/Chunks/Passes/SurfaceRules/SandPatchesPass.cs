@@ -1,8 +1,3 @@
-using System;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
-using TerrariaInfiniteWorld.Core.World;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>地下沙团。新版按区域重放选点和沙团轨迹，旧存档保留既有生成版本。</summary>
@@ -33,37 +28,7 @@ public sealed class SandPatchesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSandPatchesVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySandPatches(ctx);
-        }
-        else
-        {
-            long chunkStartX = ctx.ChunkStartX;
-            long chunkEndX = chunkStartX + ctx.Geometry.Width;
-
-            // 沙团半径最大 35，因此只有中心落在 [chunkStart - 35, chunkEnd + 35) 的沙团会影响本 chunk。
-            long firstPatch = ChunkGeometry.FloorDiv(chunkStartX - MaxStrength / 2 - 2, PatchSpacing);
-            long lastPatch = ChunkGeometry.FloorDiv(chunkEndX + MaxStrength / 2 + 2, PatchSpacing);
-
-            for (long patch = firstPatch; patch <= lastPatch; patch++)
-            {
-                long centerX = patch * PatchSpacing + ctx.HashRange(patch, SaltCenterJitter, 0, PatchSpacing);
-
-                int surfaceY = (int)ctx.WorldSurfaceBase;
-                int rockY = (int)ctx.RockLayerBase;
-                if (rockY <= surfaceY + 8)
-                {
-                    continue;
-                }
-
-                int centerY = surfaceY + ctx.HashRange(patch, SaltDepth, 0, rockY - surfaceY);
-                int strength = ctx.HashRange(patch, SaltStrength, MinStrength, MaxStrength);
-                int steps = ctx.HashRange(patch, SaltSteps, MinSteps, MaxSteps);
-                int runnerSeed = ctx.Hash(patch, SaltRunnerSeed);
-
-                TileRunnerChunk.Run(ctx, centerX, centerY, strength, steps, TileID.Sand, runnerSeed);
-            }
-        }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySandPatches(ctx);
+        
     }
 }

@@ -1,4 +1,3 @@
-﻿using TerrariaInfiniteWorld.Core.World;
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
@@ -21,8 +20,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 ///     也不会把地下洞穴顶的丛林草当地表（原版同样只处理地表带）。
 ///   - 原版没有群系判断，靠 JungleGrass 图格隐式判群系；这里加列级群系早退，
 ///     方向是保守的：只会少加水，不会在非丛林列凭空造水。
-///   - 原版只写 liquid 字节、不动 liquidType；这里同样只改 LiquidAmount 并保留 LiquidKind，
-///     空气格的 None 落盘时就是水（见 TileSnapshotAdapter.ApplyLiquidKind）。
+///   - 原版只写液量，不重置已有的液体类型。
 ///   - 本 pass 排在 SettleLiquidsPass 之前，写下的满格水会被后续液体结算摊平，
 ///     所以这里只负责"灌满"，不负责水位形状。
 ///   - 写入范围是 TargetChunkOnly：上方两格越出本 chunk 时只写落在 chunk 内的格子。
@@ -58,8 +56,7 @@ public sealed class WetJunglePass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
@@ -58,8 +58,7 @@ public sealed class BeachesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalBeachesVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalBeachesVersion);
     }
 
     /// <summary>
@@ -280,12 +279,10 @@ public sealed class BeachesPass : ChunkGenPass
                     tile.Slope = 0;
                     tile.HalfBlock = false;
                     tile.LiquidAmount = 0;
-                    tile.LiquidKind = LiquidKind.None;
+                    tile.LiquidType = (ushort)LiquidID.Water;
                 }
                 else
                 {
-                    // liquid = 255 整格水。原版这里不动 liquidType，但空气格的 LiquidKind 是 None，
-                    // 不显式写 Water 的话落盘后这一格会被当成无水格。
                     tile.HasTile = false;
                     tile.TileType = 0;
                     tile.FrameX = 0;
@@ -293,7 +290,7 @@ public sealed class BeachesPass : ChunkGenPass
                     tile.Slope = 0;
                     tile.HalfBlock = false;
                     tile.LiquidAmount = byte.MaxValue;
-                    tile.LiquidKind = LiquidKind.Water;
+                    tile.LiquidType = (ushort)LiquidID.Water;
                 }
             }
             else
@@ -306,14 +303,14 @@ public sealed class BeachesPass : ChunkGenPass
                 tile.Slope = 0;
                 tile.HalfBlock = false;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
 
                 if (globalY == seaLevel)
                 {
                     // 原版水面行写 127 而不是 255：半格水让水面不是一个硬边方块，
                     // 也给后面的液体结算一个"这里开始有水"的起点。
                     tile.LiquidAmount = 127;
-                    tile.LiquidKind = LiquidKind.Water;
+                    tile.LiquidType = (ushort)LiquidID.Water;
                 }
             }
 
@@ -348,7 +345,7 @@ public sealed class BeachesPass : ChunkGenPass
             }
 
             tile.LiquidAmount = byte.MaxValue;
-            tile.LiquidKind = LiquidKind.Water;
+            tile.LiquidType = (ushort)LiquidID.Water;
             ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
         }
     }

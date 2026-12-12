@@ -1,5 +1,4 @@
 using System;
-using Terraria;
 using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
@@ -69,8 +68,7 @@ public sealed class JungleTreesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -230,7 +228,7 @@ public sealed class JungleTreesPass : ChunkGenPass
                 leaf.Slope = 0;
                 leaf.HalfBlock = false;
                 leaf.LiquidAmount = 0;
-                leaf.LiquidKind = LiquidKind.None;
+                leaf.LiquidType = (ushort)LiquidID.Water;
                 ctx.Chunk.SetTileWithoutDirty(leafX, leafY, leaf);
             }
         }
@@ -246,7 +244,7 @@ public sealed class JungleTreesPass : ChunkGenPass
         tile.Slope = 0;
         tile.HalfBlock = false;
         tile.LiquidAmount = 0;
-        tile.LiquidKind = LiquidKind.None;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
     }
 

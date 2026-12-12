@@ -1,8 +1,6 @@
-﻿using System;
-using Terraria;
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
@@ -79,8 +77,7 @@ public sealed class OceanCavesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalOceanCavesVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalOceanCavesVersion);
     }
 
     /// <summary>
@@ -389,7 +386,7 @@ public sealed class OceanCavesPass : ChunkGenPass
                 if (dist < waterRadius && globalY > anchorY - 10)
                 {
                     tile.LiquidAmount = byte.MaxValue;
-                    tile.LiquidKind = LiquidKind.Water;
+                    tile.LiquidType = (ushort)LiquidID.Water;
                 }
 
                 ctx.Chunk[localX, localY] = tile;
@@ -421,7 +418,7 @@ public sealed class OceanCavesPass : ChunkGenPass
                 }
 
                 tile.LiquidAmount = byte.MaxValue;
-                tile.LiquidKind = LiquidKind.Water;
+                tile.LiquidType = (ushort)LiquidID.Water;
                 ctx.Chunk[localX, localY] = tile;
             }
         }

@@ -1,5 +1,4 @@
-using TerrariaInfiniteWorld.Core.World;
-using Terraria;
+using System;
 using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
@@ -51,8 +50,7 @@ public sealed class WoodTreeWallsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -66,8 +64,8 @@ public sealed class WoodTreeWallsPass : ChunkGenPass
         }
 
         int chunkTopY = ctx.ChunkStartY;
-        int fromY = System.Math.Max(ScanMargin, chunkTopY);
-        int toY = System.Math.Min(worldSurface - 1, chunkTopY + height - 1);
+        int fromY = Math.Max(ScanMargin, chunkTopY);
+        int toY = Math.Min(worldSurface - 1, chunkTopY + height - 1);
         if (toY < fromY)
         {
             return;

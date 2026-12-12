@@ -1,6 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -80,7 +80,7 @@ internal sealed partial class RegionalTerrain
             VisitMicroCells(data, (x, y) =>
             {
                 MicroClearTile(x, y, false);
-                Cell(x, y, true).LiquidKind = LiquidKind.Water;
+                Cell(x, y, true).LiquidType = (ushort)LiquidID.Water;
                 Cell(x, y, true).LiquidAmount = 0;
                 MicroFrames(x, y, true);
                 if (Cell(x, y).WallType != 0) return;

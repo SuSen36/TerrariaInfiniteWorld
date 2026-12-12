@@ -1,5 +1,4 @@
-﻿using System;
-using TerrariaInfiniteWorld.Core.Biomes;
+﻿using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
@@ -29,12 +28,8 @@ public sealed class DungeonPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regional)
-		{
-			RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
+					RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
 			region.ApplyStructureBatch(ctx, ChunkGenerator.RegionalDungeonVersion);
-		}
-		else ApplyLegacy(ctx);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

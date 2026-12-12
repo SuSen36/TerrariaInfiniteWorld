@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -34,7 +35,7 @@ internal sealed partial class RegionalTerrain
             target.FrameX = target.FrameY = 0;
             if (type == 165)
             {
-                if (Cell(x,y).LiquidKind != LiquidKind.Shimmer)
+                if (Cell(x,y).LiquidType != LiquidID.Shimmer)
                 {
                     bool small = _random.Next(2) == 0;
                     int variant = _random.Next(3);
@@ -68,7 +69,7 @@ internal sealed partial class RegionalTerrain
                     {
                         ref TileSnapshot tile = ref Cell(i,j);
                         if (tile.HasTile && (type != 485 || tile.TileType is not (165 or 187 or 485))) valid = false;
-                        if (type == 485 && tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava) valid = false;
+                        if (type == 485 && tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava) valid = false;
                     }
                 }
                 if (valid)

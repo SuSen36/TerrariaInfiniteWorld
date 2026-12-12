@@ -1,3 +1,4 @@
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -107,7 +108,7 @@ internal sealed partial class RegionalTerrain
                     {
                         if (Cell(k, l).LiquidAmount > 0)
                         {
-                            if (Cell(k, l).LiquidKind is LiquidKind.Honey or LiquidKind.Lava) Cell(k, l, true).LiquidKind = LiquidKind.Water;
+                            if (Cell(k, l).LiquidType is (ushort)LiquidID.Honey or (ushort)LiquidID.Lava) Cell(k, l, true).LiquidType = (ushort)LiquidID.Water;
                         }
                         if (Cell(k, l).TileType == 59)
                         {
@@ -146,7 +147,7 @@ internal sealed partial class RegionalTerrain
                     {
                         Cell(k, l, true).TileType = 1;
                     }
-                    if (l <= num || (Cell(k, l).LiquidAmount != 0 && (Cell(k, l).LiquidKind is LiquidKind.Lava or LiquidKind.Shimmer)))
+                    if (l <= num || (Cell(k, l).LiquidAmount != 0 && (Cell(k, l).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Shimmer)))
                     {
                         continue;
                     }
@@ -170,7 +171,7 @@ internal sealed partial class RegionalTerrain
                 {
                     if (!_region._finalPassIndex!.Has(FinalMask.Special, num8, num7) && !_region._finalPassIndex.Has(FinalMask.AnyLiquid, num8, num7) &&
                         !(_settings.Remix && _region._finalPassIndex.Has(FinalMask.Active, num8, num7))) continue;
-                    if (Cell(num8, num7).LiquidKind == LiquidKind.Honey) Cell(num8, num7, true).LiquidKind = LiquidKind.Water;
+                    if (Cell(num8, num7).LiquidType == LiquidID.Honey) Cell(num8, num7, true).LiquidType = (ushort)LiquidID.Water;
                     if (Cell(num8, num7).TileType == 375)
                     {
                         Cell(num8, num7, true).TileType = 373;

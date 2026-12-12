@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Terraria;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
@@ -130,8 +131,7 @@ public sealed class MossPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -544,7 +544,7 @@ public sealed class MossPass : ChunkGenPass
             for (int y = minY; y <= maxY; y++)
             {
                 TileSnapshot tile = ctx.Chunk[x, y];
-                if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava)
+                if (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava)
                 {
                     count++;
                     if (count > LavaMossThreshold)

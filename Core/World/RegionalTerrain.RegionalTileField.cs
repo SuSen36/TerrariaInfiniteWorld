@@ -54,7 +54,7 @@ internal sealed partial class RegionalTerrain
                     _rowIndex[y] = (_geometry.GetChunkCoord(0,y).Y,_geometry.GetLocalY(y));
             }
             _blocks = new JungleBlock?[_settings.Width / _geometry.Width * _rows];
-            _beeMudGrass = _settings.NotTheBees && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalBeeMudGrassVersion;
+            _beeMudGrass = _settings.NotTheBees;
             _firstChunk = ctx.Coord.X - ChunkGeometry.FloorMod(ctx.ChunkStartX, _settings.Width) / _geometry.Width;
         }
 

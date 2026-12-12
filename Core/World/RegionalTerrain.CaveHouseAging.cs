@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -73,9 +73,9 @@ internal sealed partial class RegionalTerrain
                             mushroom.FrameX = mushroom.FrameY = 0;
                             mushroom.TileColor = mushroom.WallColor = mushroom.Slope = mushroom.LiquidAmount = 0;
                             mushroom.HalfBlock = mushroom.CheckingLiquid = mushroom.InvisibleBlock = mushroom.InvisibleWall = mushroom.FullbrightBlock = mushroom.FullbrightWall = false;
-                            mushroom.LiquidKind = LiquidKind.Water;
+                            mushroom.LiquidType = (ushort)LiquidID.Water;
                         }
-                        else if (material is not (CaveHouseMaterial.Mushroom or CaveHouseMaterial.Jungle) && Cell(x, y).LiquidKind != LiquidKind.Shimmer)
+                        else if (material is not (CaveHouseMaterial.Mushroom or CaveHouseMaterial.Jungle) && Cell(x, y).LiquidType != LiquidID.Shimmer)
                         {
                             PlaceStoneDecoration(x, y, _random.Next(2) == 0, _random.Next(3));
                             if (Cell(x, y).TileType == 165) CheckStoneDecoration(x, y);

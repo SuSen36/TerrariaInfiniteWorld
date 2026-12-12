@@ -73,8 +73,7 @@ public sealed class LifeCrystalsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -219,7 +218,7 @@ public sealed class LifeCrystalsPass : ChunkGenPass
         tile.Slope = 0;
         tile.HalfBlock = false;
         tile.LiquidAmount = 0;
-        tile.LiquidKind = LiquidKind.None;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk[localX, localY] = tile;
     }
 
@@ -240,7 +239,7 @@ public sealed class LifeCrystalsPass : ChunkGenPass
 
     private static bool HasLavaOrShimmer(TileSnapshot tile)
     {
-        return tile.LiquidAmount > 0 && (tile.LiquidKind == LiquidKind.Lava || tile.LiquidKind == LiquidKind.Shimmer);
+        return tile.LiquidAmount > 0 && (tile.LiquidType == LiquidID.Lava || tile.LiquidType == LiquidID.Shimmer);
     }
 
     private static void ClearBlockShape(ref TileSnapshot tile)

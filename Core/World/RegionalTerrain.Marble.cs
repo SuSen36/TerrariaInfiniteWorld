@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -186,7 +187,7 @@ internal sealed partial class RegionalTerrain
 
         private void PlaceStoneTight(int x, int y)
         {
-            if (Cell(x,y).LiquidKind != LiquidKind.Shimmer)
+            if (Cell(x,y).LiquidType != LiquidID.Shimmer)
             {
                 PlaceStoneDecoration(x,y,_random.Next(2) == 0,_random.Next(3));
                 if (Cell(x,y).TileType == 165) CheckStoneDecoration(x,y);

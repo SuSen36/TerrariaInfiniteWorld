@@ -173,7 +173,7 @@ public static class TileRunnerChunk
         if (flood && (globalY < ctx.WaterLine || globalY > ctx.LavaLine))
         {
             tile.LiquidAmount = byte.MaxValue;
-            tile.LiquidKind = globalY > ctx.LavaLine ? LiquidKind.Lava : LiquidKind.Water;
+            tile.LiquidType = (ushort)(globalY > ctx.LavaLine ? LiquidID.Lava : LiquidID.Water);
         }
 
         if (tile.HasTile)

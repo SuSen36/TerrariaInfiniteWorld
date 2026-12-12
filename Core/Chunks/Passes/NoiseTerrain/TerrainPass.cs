@@ -1,4 +1,3 @@
-using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -24,7 +23,7 @@ public sealed class TerrainPass : ChunkGenPass
 		int width = ctx.Geometry.Width;
 
 		ctx.TerrainProfile.FillColumnStates(chunkStartX, width, ctx.SurfaceY, ctx.SurfaceYInt, ctx.RockLayerY,
-			ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion);
+			true);
 
 		// 填充列
 		for (int x = 0; x < width; x++)
@@ -53,8 +52,7 @@ public sealed class TerrainPass : ChunkGenPass
 			double offset = modifier.Compute(new TerrainContext(globalX, ctx.SurfaceYInt[x]));
 			double newSurface = ctx.SurfaceY[x] + offset;
 			ctx.SurfaceY[x] = newSurface;
-			ctx.SurfaceYInt[x] = ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion
-				? (int)newSurface : (int)Math.Round(newSurface);
+			ctx.SurfaceYInt[x] = (int)newSurface;
 
 			// 重新填充该列（用修正后的地表高度）
 			FillColumn(ctx, x, newSurface, ctx.RockLayerY[x]);
@@ -63,9 +61,7 @@ public sealed class TerrainPass : ChunkGenPass
 
 	private static void FillColumn(ChunkGenContext ctx, int x, double worldSurface, double rockLayer)
 	{
-		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion)
-		{
-			TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
+					TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
 			int stride = ctx.Chunk.Width;
 			int surface = (int)worldSurface;
 			for (int y = 0; y < ctx.Geometry.Height; y++)
@@ -79,32 +75,7 @@ public sealed class TerrainPass : ChunkGenPass
 				tile.FrameX = -1;
 				tile.FrameY = -1;
 			}
-		}
-		else
-		{
-			for (int y = 0; y < ctx.Geometry.Height; y++)
-			{
-				int globalY = ctx.GlobalY(y);
-				if (globalY < (int)worldSurface)
-					continue;
-
-				bool isStone = globalY >= (int)rockLayer;
-				bool isSurface = globalY == (int)worldSurface;
-
-				TileSnapshot tile = new()
-				{
-					HasTile = true,
-					TileType = isSurface ? TileID.Grass : isStone ? TileID.Stone : TileID.Dirt,
-					FrameX = -1,
-					FrameY = -1
-				};
-
-				if (globalY > (int)worldSurface)
-					tile.WallType = isStone ? WallID.CaveUnsafe : WallID.DirtUnsafe;
-
-				ctx.Chunk.SetTileWithoutDirty(x, y, tile);
-			}
-		}
+		
 	}
 
 }

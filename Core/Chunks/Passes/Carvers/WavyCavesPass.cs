@@ -16,8 +16,7 @@ public sealed class WavyCavesPass : ChunkGenPass
         if (ctx.TerrainProfile.Regions!.DontStarve)
         {
             RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-            if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.FramedWavyCavesVersion) region.ApplyWaveEffects(ctx);
-            else region.ApplyWavyCaves(ctx);
+            region.ApplyWaveEffects(ctx);
         }
     }
 }

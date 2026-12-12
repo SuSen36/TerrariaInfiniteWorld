@@ -13,9 +13,7 @@ public sealed class JunglePass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleVersion)
-			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyJungle(ctx);
-		else ApplyLegacy(ctx);
+		ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyJungle(ctx);
 	}
 
 	private static void ApplyLegacy(ChunkGenContext ctx)

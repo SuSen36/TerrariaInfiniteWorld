@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    internal readonly record struct MicroProjectile(GlobalTilePosition Tile, bool Wet, LiquidKind Liquid, bool Hive = false);
+    internal readonly record struct MicroProjectile(GlobalTilePosition Tile, bool Wet, ushort Liquid, bool Hive = false);
     internal IReadOnlyList<MicroProjectile> InitialMicroProjectiles => _batch[ChunkGenerator.RegionalMicroBiomesVersion - ChunkGenerator.RegionalMarbleVersion]!.MicroProjectiles;
     internal int PublishedMicroProjectiles { get; set; }
 
@@ -552,7 +553,7 @@ internal sealed partial class RegionalTerrain
                         wet = source.LiquidAmount > 0;
                     }
                     long globalX = checked(_geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0)) + col);
-                    MicroProjectiles.Add(new(new GlobalTilePosition(globalX, row), wet, source.LiquidKind));
+                    MicroProjectiles.Add(new(new GlobalTilePosition(globalX, row), wet, source.LiquidType));
                 }
             }
             if (type == 51 && tile.WallType == 62) _random.Next(4);
@@ -562,7 +563,7 @@ internal sealed partial class RegionalTerrain
             tile.TileColor = tile.TileFrameNumber = 0;
             if (type == 58 && y > _settings.Height - 200 || type == 230 && _settings.Good && _random.Next(2) == 0)
             {
-                tile.LiquidKind = LiquidKind.Lava;
+                tile.LiquidType = (ushort)LiquidID.Lava;
                 tile.LiquidAmount = 128;
             }
             if (_settings.StructureRules.BlocksWaterDrawing(type)) SquareWallFrame(x, y);

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -430,7 +431,7 @@ internal sealed partial class RegionalTerrain
                                 bool hot = row > _region._holeLavaLine && (!_settings.Remix || (row < _region._rockLayer - 80 || row > _settings.Height - 350) &&
                                     (row > (_region._worldSurface + _region._rockLayer) / 2.0 + 40 || col >= BeachDistance && col <= _settings.Width - BeachDistance));
                                 tile.LiquidAmount = byte.MaxValue;
-                                tile.LiquidKind = lava || hot ? LiquidKind.Lava : LiquidKind.Water;
+                                tile.LiquidType = (ushort)(lava || hot ? LiquidID.Lava : LiquidID.Water);
                             }
                             tile.HasTile = false;
                         }
@@ -443,7 +444,7 @@ internal sealed partial class RegionalTerrain
                             if (type == 59 && row > _region._holeWaterLine && tile.LiquidAmount > 0)
                             {
                                 tile.LiquidAmount = 0;
-                                tile.LiquidKind = LiquidKind.None;
+                                tile.LiquidType = (ushort)LiquidID.Water;
                             }
                         }
                     }

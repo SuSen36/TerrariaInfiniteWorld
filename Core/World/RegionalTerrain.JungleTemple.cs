@@ -132,7 +132,6 @@ internal sealed partial class RegionalTerrain
                 editedTile.HasTile = true;
                 editedTile.TileType = 226;
                 editedTile.LiquidAmount = 0;
-                if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                 editedTile.Slope = 0;
                 editedTile.HalfBlock = false;
             }
@@ -199,7 +198,6 @@ internal sealed partial class RegionalTerrain
                             editedTile.HasTile = true;
                             editedTile.TileType = 226;
                             editedTile.LiquidAmount = 0;
-                            if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                             editedTile.Slope = 0;
                             editedTile.HalfBlock = false;
                         }
@@ -392,7 +390,6 @@ internal sealed partial class RegionalTerrain
                                     editedTile.HasTile = true;
                                     editedTile.TileType = 226;
                                     editedTile.LiquidAmount = 0;
-                                    if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                                     editedTile.Slope = 0;
                                     editedTile.HalfBlock = false;
                                 }
@@ -411,7 +408,6 @@ internal sealed partial class RegionalTerrain
                         editedTile.HasTile = true;
                         editedTile.TileType = 226;
                         editedTile.LiquidAmount = 0;
-                        if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                         editedTile.Slope = 0;
                         editedTile.HalfBlock = false;
                     }
@@ -761,7 +757,6 @@ internal sealed partial class RegionalTerrain
                     editedTile.HasTile = true;
                     editedTile.TileType = 226;
                     editedTile.LiquidAmount = 0;
-                    if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                     editedTile.Slope = 0;
                     editedTile.HalfBlock = false;
                 }
@@ -783,7 +778,6 @@ internal sealed partial class RegionalTerrain
                     editedTile.HasTile = true;
                     editedTile.TileType = 226;
                     editedTile.LiquidAmount = 0;
-                    if (editedTile.LiquidKind == LiquidKind.Water) editedTile.LiquidKind = LiquidKind.None;
                     editedTile.Slope = 0;
                     editedTile.HalfBlock = false;
                 }

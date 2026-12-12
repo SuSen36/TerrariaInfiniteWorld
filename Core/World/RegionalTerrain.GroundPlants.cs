@@ -329,7 +329,7 @@ internal sealed partial class RegionalTerrain
                     {
                         if (Cell(i, j).LiquidAmount > 0)
                         {
-                            Cell(i, j, true).LiquidKind = LiquidKind.Honey;
+                            Cell(i, j, true).LiquidType = (ushort)LiquidID.Honey;
                         }
                         if (_random.Next(3) == 0)
                         {
@@ -339,7 +339,7 @@ internal sealed partial class RegionalTerrain
                     if (Cell(i, j).WallType == 62)
                     {
                         Cell(i, j, true).LiquidAmount = 0;
-                        Cell(i, j, true).LiquidKind = LiquidKind.Water;
+                        Cell(i, j, true).LiquidType = (ushort)LiquidID.Water;
                     }
                     if (Cell(i, j).WallType == 62 && !Cell(i, j).HasTile && _random.Next(10) != 0)
                     {

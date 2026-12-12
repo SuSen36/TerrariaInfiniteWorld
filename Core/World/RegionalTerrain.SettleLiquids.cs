@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -68,7 +69,6 @@ internal sealed partial class RegionalTerrain
             foreach ((int x, int y) in IndexedSettleRows((0, _settings.Height - 1), (0, _settings.Width - 1)))
             {
                 ref TileSnapshot tile = ref Cell(x, y);
-                if (tile.LiquidAmount == 0 && tile.LiquidKind == LiquidKind.Water) Cell(x, y, true).LiquidKind = LiquidKind.None;
                 if (tile.LiquidAmount > 0 || tile.CheckingLiquid) IndexSettleColumn(x, y);
             }
             // QuickWater 的帧更新已发出 AddWater；只有进入活动队列的格在入队时清除 SkipLiquid。
@@ -178,7 +178,7 @@ internal sealed partial class RegionalTerrain
             {
                 int dx = x - center.X, dy = y - center.Y;
                 TileSnapshot tile = Cell(x, y);
-                if (dx * dx + dy * dy >= radius * radius || tile.LiquidAmount == 0 || tile.LiquidKind == LiquidKind.Shimmer) continue;
+                if (dx * dx + dy * dy >= radius * radius || tile.LiquidAmount == 0 || tile.LiquidType == LiquidID.Shimmer) continue;
                 Cell(x, y, true).LiquidAmount = 0;
             }
         }
@@ -198,7 +198,6 @@ internal sealed partial class RegionalTerrain
                 else
                 {
                     _settleColumns[x][y / 64] &= ~(1UL << (y & 63));
-                    if (tile.LiquidKind == LiquidKind.Water) Cell(x, y, true).LiquidKind = LiquidKind.None;
                 }
             }
         }

@@ -175,7 +175,7 @@ internal sealed partial class RegionalTerrain
             LiquidCount = previous.LiquidCount;
             _version = version;
             if (_random is FinalGenerationRandom exitRandom) region._exitRandom = exitRandom;
-            if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleTreesVersion && version <= ChunkGenerator.RegionalSpreadingGrassVersion)
+            if (version <= ChunkGenerator.RegionalSpreadingGrassVersion)
                 _region._decorationCandidates ??= new LateDecorationCandidates(_settings, ChunkGeometry.FloorDiv(ctx.ChunkStartX, _settings.Width), _region._worldSurface, _region._holeSurfaceHigh);
             if (version >= ChunkGenerator.RegionalVinesVersion)
             {
@@ -190,10 +190,10 @@ internal sealed partial class RegionalTerrain
                 ApplyBeeMaterials();
             if (version >= ChunkGenerator.RegionalGemCavesVersion && version <= ChunkGenerator.RegionalCaveWallsVersion)
                 (_caveCount, _caveLimit, _caveRock, _caveIce, _caveSand, _caveLava, _caveShroom) = _region.CaveCounts;
-            if (version == ChunkGenerator.RegionalWeedsVersion && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalVinesVersion)
+            if (version == ChunkGenerator.RegionalWeedsVersion)
             {
                 _region._latePassIndex = new LatePassIndex(_settings, _region._worldSurface, ctx.Chunk.GeneratorVersion);
-                if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalWaterPlantsVersion) _region._finalPassIndex = new FinalPassIndex(_settings.Width, _settings.Height,
+                _region._finalPassIndex = new FinalPassIndex(_settings.Width, _settings.Height,
                     _settings.NoTraps || _settings.Anniversary || _settings.Drunk || _settings.NotTheBees || _settings.Good || _settings.Remix);
             }
             switch (version)
@@ -219,7 +219,7 @@ internal sealed partial class RegionalTerrain
                 case ChunkGenerator.RegionalOceanCavesVersion: GenerateOceanCaves(); break;
                 case ChunkGenerator.RegionalShimmerVersion:
                     GenerateShimmer();
-                    if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalCleanUpDirtVersion) PrepareDirtWallCleanup();
+                    PrepareDirtWallCleanup();
                     break;
                 case ChunkGenerator.RegionalCleanUpDirtVersion: PublishDirtWallCleanup(); break;
                 case ChunkGenerator.RegionalPyramidsVersion: GeneratePyramids(); break;
@@ -315,7 +315,7 @@ internal sealed partial class RegionalTerrain
                 case ChunkGenerator.RegionalRandomGemsVersion: GenerateRandomGems(); break;
                 case ChunkGenerator.RegionalMossGrassVersion: GenerateMossGrass(); break;
                 case ChunkGenerator.RegionalJungleMudWallsVersion: GenerateJungleMudWalls(); break;
-                case ChunkGenerator.RegionalLarvaVersion: GenerateLarva(); break;
+                case ChunkGenerator.RegionalLarvaVersion: PlaceHiveLarvae(); break;
                 case ChunkGenerator.RegionalSettleLiquidsAgainVersion: GenerateSettleLiquids(_settings.ReducedMaxLiquids, _settings.WorldGenActive && _settings.GeneratingWorld); break;
                 case ChunkGenerator.RegionalCactusPalmCoralVersion: GenerateCoastalPlants(); break;
                 case ChunkGenerator.RegionalTileCleanupVersion: GenerateTileCleanup(); break;

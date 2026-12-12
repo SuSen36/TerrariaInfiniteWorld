@@ -1,5 +1,5 @@
 using System;
-using TerrariaInfiniteWorld.Core.Chunks;
+using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -12,7 +12,7 @@ internal sealed partial class RegionalTerrain
 
         private void PlaceTight(int x, int y, bool spiders = false)
         {
-            if (Cell(x, y).LiquidKind != LiquidKind.Shimmer)
+            if (Cell(x, y).LiquidType != LiquidID.Shimmer)
             {
                 PlaceUncheckedStalactite(x, y, _random.Next(2) == 0, _random.Next(3), spiders);
                 if (Cell(x, y).TileType == 165)

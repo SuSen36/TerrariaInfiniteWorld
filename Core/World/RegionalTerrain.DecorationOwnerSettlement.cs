@@ -1,7 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
-using TerrariaInfiniteWorld.Core.Chunks;
+using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -49,7 +48,7 @@ internal sealed partial class RegionalTerrain
                             else if (Cell(i, j).LiquidAmount > 0)
                             {
                                 Cell(i, j, true).LiquidAmount = byte.MaxValue;
-                                Cell(i,j,true).LiquidKind = LiquidKind.Lava;
+                                Cell(i,j,true).LiquidType = (ushort)LiquidID.Lava;
                             }
                         }
                         if ((double)j < _region._worldSurface && Cell(i, j).HasTile && Cell(i, j).TileType == 53 && Cell(i, j + 1).WallType == 0 && !LateSolidTile(i, j + 1))

@@ -1,6 +1,4 @@
-using System;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
@@ -25,37 +23,8 @@ public sealed class ClayPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalClayVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyClay(ctx);
-        }
-        else if ((int)ctx.WorldSurfaceBase > 0)
-        {
-            int surfaceY = (int)ctx.WorldSurfaceBase;
-            int rockY = (int)ctx.RockLayerBase;
-            PatchScatterChunk.Run(
-                ctx, SaltUpper, 2e-05 * ChunkTiles, searchRadius: 32,
-                minY: 0, maxY: surfaceY,
-                minStrength: 4, maxStrength: 14,
-                minSteps: 10, maxSteps: 50,
-                type: TileID.ClayBlock);
-
-            PatchScatterChunk.Run(
-                ctx, SaltSurface, 5e-05 * ChunkTiles, searchRadius: 32,
-                minY: Math.Max(1, surfaceY - SurfaceBand), maxY: surfaceY + SurfaceBand,
-                minStrength: 8, maxStrength: 14,
-                minSteps: 15, maxSteps: 45,
-                type: TileID.ClayBlock);
-
-            PatchScatterChunk.Run(
-                ctx, SaltDeep, 2e-05 * ChunkTiles, searchRadius: 32,
-                minY: surfaceY, maxY: Math.Max(surfaceY + 1, rockY),
-                minStrength: 8, maxStrength: 15,
-                minSteps: 5, maxSteps: 50,
-                type: TileID.ClayBlock);
-
-            CleanSurfaceClay(ctx);
-        }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyClay(ctx);
+        
     }
 
     /// <summary>

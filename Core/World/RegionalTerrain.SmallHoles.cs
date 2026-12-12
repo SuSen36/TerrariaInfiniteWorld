@@ -1,4 +1,5 @@
 using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -215,7 +216,7 @@ internal sealed partial class RegionalTerrain
                 if (effect == HoleHit.Water || effect == HoleHit.Lava)
                 {
                     tile.LiquidAmount = byte.MaxValue;
-                    tile.LiquidKind = effect == HoleHit.Lava ? LiquidKind.Lava : LiquidKind.Water;
+                    tile.LiquidType = (ushort)(effect == HoleHit.Lava ? LiquidID.Lava : LiquidID.Water);
                 }
                 tile.HasTile = false;
                 ctx.Chunk[x, y] = tile;

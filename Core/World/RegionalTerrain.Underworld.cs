@@ -226,7 +226,6 @@ internal sealed partial class RegionalTerrain
                         {
                             ref TileSnapshot drained = ref Cell(num13, num17, true);
                             drained.LiquidAmount = 0;
-                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                         }
                         for (int num18 = num14; num18 < _settings.Height; num18++)
                         {
@@ -244,7 +243,6 @@ internal sealed partial class RegionalTerrain
                         {
                             ref TileSnapshot drained = ref Cell(num19, num20, true);
                             drained.LiquidAmount = 0;
-                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                             if (Cell(num19, num20).TileType == 57 && Cell(num19, num20).HasTile && (!Cell(num19 - 1, num20 - 1).HasTile || !Cell(num19, num20 - 1).HasTile || !Cell(num19 + 1, num20 - 1).HasTile || !Cell(num19 - 1, num20).HasTile || !Cell(num19 + 1, num20).HasTile || !Cell(num19 - 1, num20 + 1).HasTile || !Cell(num19, num20 + 1).HasTile || !Cell(num19 + 1, num20 + 1).HasTile))
                             {
                                 Cell(num19, num20, true).TileType = 633;
@@ -407,7 +405,7 @@ internal sealed partial class RegionalTerrain
                 TileSnapshot original = input[i];
                 if ((original.HasTile && original.TileType is not (TileID.Ash or TileID.Hellstone)) ||
                     original.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe ||
-                    (original.LiquidAmount > 0 && original.LiquidKind != LiquidKind.Lava)) continue;
+                    (original.LiquidAmount > 0 && original.LiquidType != LiquidID.Lava)) continue;
 
                 double center = y + 0.5;
                 double signedDepth = (depth[i] - 0.5) * (original.HasTile ? 1 : -1);
@@ -421,7 +419,7 @@ internal sealed partial class RegionalTerrain
                 tile.HalfBlock = false;
                 tile.Slope = 0;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
             }
         }
 
@@ -447,7 +445,7 @@ internal sealed partial class RegionalTerrain
                 int x = origin + direction * offset;
                 int y = top + row;
                 TileSnapshot current = Cell(x, y);
-                if (current.HasTile || current.LiquidAmount > 0 && current.LiquidKind != LiquidKind.Lava ||
+                if (current.HasTile || current.LiquidAmount > 0 && current.LiquidType != LiquidID.Lava ||
                     current.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe ||
                     y < surface && current.LiquidAmount == 0) continue;
 
@@ -456,7 +454,7 @@ internal sealed partial class RegionalTerrain
                 if (current.LiquidAmount != amount)
                 {
                     ref TileSnapshot lava = ref Cell(x, y, true);
-                    lava.LiquidKind = LiquidKind.Lava;
+                    lava.LiquidType = (ushort)LiquidID.Lava;
                     lava.LiquidAmount = amount;
                     if (settling) IndexSettleColumn(x, y);
                 }
@@ -482,7 +480,7 @@ internal sealed partial class RegionalTerrain
                     {
                         TileSnapshot tile = Cell(x, y);
                         if (tile.HasTile || tile.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe) break;
-                        if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava) Cell(x, y, true).LiquidAmount = 0;
+                        if (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava) Cell(x, y, true).LiquidAmount = 0;
                     }
                 }
             }
@@ -745,7 +743,6 @@ internal sealed partial class RegionalTerrain
                             }
                             ref TileSnapshot drained = ref Cell(num22, num23, true);
                             drained.LiquidAmount = 0;
-                            if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                             if (num22 == array[num20] || num22 == array2[num20] || num23 == array3[num21] || num23 == array4[num21])
                             {
                                 Cell(num22, num23, true).HasTile = true;
@@ -998,9 +995,9 @@ internal sealed partial class RegionalTerrain
         private void SetRegionalLava((int X, int Y) position, bool lava)
         {
             ref TileSnapshot tile = ref Cell(position.X, position.Y, true);
-            if (lava) tile.LiquidKind = LiquidKind.Lava;
-            else if (tile.LiquidKind is LiquidKind.Lava or LiquidKind.None or LiquidKind.Water)
-                tile.LiquidKind = tile.LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+            if (lava) tile.LiquidType = (ushort)LiquidID.Lava;
+            else if (tile.LiquidType == LiquidID.Lava)
+                tile.LiquidType = (ushort)LiquidID.Water;
         }
 
         private void RunUnderworldRunner(int x, int y, double strength, int steps, int type, bool addTile = false,
@@ -1074,14 +1071,13 @@ internal sealed partial class RegionalTerrain
             int num = originX;
             int num2 = originY;
 
-            bool flag = tile.LiquidKind == LiquidKind.Honey;
-            bool flag2 = tile.LiquidKind == LiquidKind.Shimmer;
+            bool flag = tile.LiquidType == LiquidID.Honey;
+            bool flag2 = tile.LiquidType == LiquidID.Shimmer;
             int num3 = tile.LiquidAmount;
-            LiquidKind b = tile.LiquidKind;
+            ushort b = tile.LiquidType;
             // 原版水的类型位为零。快照用 None 表示无水，非水类型位即使清空液量也要保留。
             ref TileSnapshot origin = ref Cell(originX, originY, true);
             origin.LiquidAmount = 0;
-            if (origin.LiquidKind == LiquidKind.Water) origin.LiquidKind = LiquidKind.None;
             bool flag3 = true;
             while (true)
             {
@@ -1105,11 +1101,11 @@ internal sealed partial class RegionalTerrain
                 {
                     if (_settings.Remix)
                     {
-                        b = ((num2 > _region._holeLavaLine && ((double)num2 < _region._rockLayer - 80.0 || num2 > _settings.Height - 350) && !OceanDepths(num, num2)) ? LiquidKind.Lava : LiquidKind.Water);
+                        b = (ushort)((num2 > _region._holeLavaLine && ((double)num2 < _region._rockLayer - 80.0 || num2 > _settings.Height - 350) && !OceanDepths(num, num2)) ? LiquidID.Lava : LiquidID.Water);
                     }
                     else if (num2 > _region._holeWaterLine)
                     {
-                        b = LiquidKind.Lava;
+                        b = (ushort)LiquidID.Lava;
                     }
                 }
                 int num4 = -1;
@@ -1143,7 +1139,7 @@ internal sealed partial class RegionalTerrain
                     belowX = probeX; belowY = num2 + 1;
                     tile2 = _blocks[columnSlot + supportRow.Slot] is JungleBlock support
                         ? support.Tiles[columnCell + supportRow.Cell] : Cell(belowX, belowY);
-                    if (tile2.LiquidAmount != 0 && tile2.LiquidAmount != byte.MaxValue && tile2.LiquidKind == b)
+                    if (tile2.LiquidAmount != 0 && tile2.LiquidAmount != byte.MaxValue && tile2.LiquidType == b)
                     {
                         int num8 = 255 - tile2.LiquidAmount;
                         if (num8 > num3)
@@ -1212,11 +1208,11 @@ internal sealed partial class RegionalTerrain
             }
             ref TileSnapshot settled = ref Cell(num, num2, true);
             settled.LiquidAmount = (byte)num3;
-            Cell(num, num2, true).LiquidKind = num3 == 0 && b == LiquidKind.Water ? LiquidKind.None : b;
+            Cell(num, num2, true).LiquidType = b;
             if (settled.LiquidAmount > 0)
             {
                 MarkUnderworldLiquid(num, num2);
-                MergeUnderworldLiquids(num, num2, tile.LiquidKind);
+                MergeUnderworldLiquids(num, num2, tile.LiquidType);
             }
 
         }
@@ -1294,58 +1290,57 @@ internal sealed partial class RegionalTerrain
         }
 
         private static readonly (int X, int Y)[] LiquidNeighbors = [(-1,0),(1,0),(0,-1),(0,1)];
-        private static readonly LiquidKind[] ReactiveLiquids = [LiquidKind.Lava,LiquidKind.Honey,LiquidKind.Shimmer];
+        private static readonly ushort[] ReactiveLiquids = [(ushort)LiquidID.Lava,(ushort)LiquidID.Honey,(ushort)LiquidID.Shimmer];
 
-        private void MergeUnderworldLiquids(int x, int y, LiquidKind original)
+        private void MergeUnderworldLiquids(int x, int y, ushort original)
         {
-            foreach (LiquidKind kind in ReactiveLiquids)
+            foreach (ushort kind in ReactiveLiquids)
             {
                 foreach ((int dx, int dy) in LiquidNeighbors)
                 {
                     TileSnapshot neighbor = Cell(x + dx, y + dy);
-                    if (neighbor.LiquidAmount == 0 || (neighbor.LiquidKind == kind) == (original == kind)) continue;
+                    if (neighbor.LiquidAmount == 0 || (neighbor.LiquidType == kind) == (original == kind)) continue;
                     MergeUnderworldAt(original == kind ? (x,y) : (x+dx,y+dy), kind);
                     break;
                 }
             }
         }
 
-        private void MergeUnderworldAt((int X, int Y) center, LiquidKind kind)
+        private void MergeUnderworldAt((int X, int Y) center, ushort kind)
         {
             (int x, int y) = center;
-            if (_settleCapacity != 0 && kind == LiquidKind.Lava && _settings.GeneratingWorld && !_settings.Remix)
+            if (_settleCapacity != 0 && kind == LiquidID.Lava && _settings.GeneratingWorld && !_settings.Remix)
                 ApplySettleDesertLava(x, y);
             TileSnapshot source = Cell(x, y);
             if (!source.HalfBlock && source.Slope == 0 && (_version is ChunkGenerator.RegionalSpreadingGrassVersion or ChunkGenerator.RegionalSettleLiquidsAgainVersion ? BlocksMovingLiquid(source) : BlocksQuickWater(source))) return;
             int volume = 0;
-            LiquidKind other = LiquidKind.Water;
+            ushort other = (ushort)LiquidID.Water;
             for (int i = 0; i < 3; i++)
             {
                 (int dx, int dy) = LiquidNeighbors[i];
                 TileSnapshot next = Cell(x + dx, y + dy);
-                if (next.LiquidKind == kind) continue;
-                if ((int)next.LiquidKind > (int)other) other = next.LiquidKind;
+                if (next.LiquidType == kind) continue;
+                if ((int)next.LiquidType > (int)other) other = next.LiquidType;
                 volume += next.LiquidAmount;
                 if (next.LiquidAmount > 0)
                 {
                     ref TileSnapshot drained = ref Cell(x + dx, y + dy, true);
                     drained.LiquidAmount = 0;
-                    if (drained.LiquidKind == LiquidKind.Water) drained.LiquidKind = LiquidKind.None;
                 }
             }
             bool below = volume == 0;
             if (below)
             {
                 TileSnapshot lower = Cell(x, y + 1);
-                if (lower.LiquidAmount == 0 || lower.LiquidKind == kind) return;
+                if (lower.LiquidAmount == 0 || lower.LiquidType == kind) return;
                 bool underContainer = source.HasTile && TileID.Sets.IsAContainer[source.TileType] && !TileID.Sets.IsAContainer[lower.TileType];
                 if (lower.HasTile && (_version != ChunkGenerator.RegionalSettleLiquidsAgainVersion || _settings.DecorationRules.CuttableTiles[lower.TileType] || _settings.DecorationRules.ObsidianKill[lower.TileType])) BreakLiquidContactTile(x, y + 1);
                 if (Cell(x, y + 1).HasTile && !underContainer) return;
-                other = lower.LiquidKind;
+                other = lower.LiquidType;
                 volume = source.LiquidAmount;
                 ref TileSnapshot upper = ref Cell(x, y, true);
                 upper.LiquidAmount = 0;
-                if (volume < 24 || upper.LiquidKind == kind || upper.LiquidKind == LiquidKind.Water) upper.LiquidKind = LiquidKind.None;
+                if (volume < 24 || upper.LiquidType == kind) upper.LiquidType = (ushort)LiquidID.Water;
                 y++;
             }
             if (volume < 24) return;
@@ -1354,7 +1349,7 @@ internal sealed partial class RegionalTerrain
             if (!below && tile.HasTile) return;
             Cell(x, y, true);
             tile.LiquidAmount = 0;
-            if (tile.LiquidKind == LiquidKind.Water || !below && tile.LiquidKind == kind) tile.LiquidKind = LiquidKind.None;
+            if (!below && tile.LiquidType == kind) tile.LiquidType = (ushort)LiquidID.Water;
             // 下方反应只清量，PlaceTile 保留下格液体类型，包括零容量的熔岩位。
             if (tile.HasTile && tile.TileType == 488)
             {
@@ -1367,8 +1362,8 @@ internal sealed partial class RegionalTerrain
                 tile.FrameX = tile.FrameY = 0;
             }
             tile.HasTile = true;
-            tile.TileType = (ushort)(kind == LiquidKind.Shimmer || other == LiquidKind.Shimmer ? 659 :
-                kind == LiquidKind.Honey || other == LiquidKind.Honey ? (kind == LiquidKind.Lava || other == LiquidKind.Lava ? 230 : 229) : 56);
+            tile.TileType = (ushort)(kind == LiquidID.Shimmer || other == LiquidID.Shimmer ? 659 :
+                kind == LiquidID.Honey || other == LiquidID.Honey ? (kind == LiquidID.Lava || other == LiquidID.Lava ? 230 : 229) : 56);
             // PlaceTile 成功时先 SquareTileFrame，LiquidCheck 随后独立再调用一次。
             FrameUnderworldReaction(x, y);
             FrameUnderworldReaction(x, y);

@@ -5,6 +5,7 @@ using System.Text;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader.IO;
+using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -15,7 +16,13 @@ namespace TerrariaInfiniteWorld.Core.Chunks;
 /// </summary>
 public static class ChunkSerializer
 {
-    private const int ChunkFormatVersion = 7;
+    private const int LegacyLiquidFormat = 7;
+    private const int ChunkFormatVersion = 8;
+    private const byte LiquidMask = 0x18;
+    private const byte WaterPayload = 0x08;
+    private const byte ByteLiquidPayload = 0x10;
+    private const byte WideLiquidPayload = 0x18;
+    private const byte LegacyShimmer = 0x80;
     private const string ChunkChecksumKey = "checksum";
 
     public static TagCompound SaveTag(ChunkData chunk)
@@ -26,13 +33,13 @@ public static class ChunkSerializer
             List<TagCompound> items = new(chest.Items.Length);
             for (int i = 0; i < chest.Items.Length; i++)
             {
-                StoredItem item = chest.Items[i];
-                if (item?.Tag == null || item.Tag.Count == 0)
+                TagCompound? item = chest.Items[i];
+                if (item == null || item.Count == 0)
                 {
                     continue;
                 }
 
-                TagCompound itemTag = (TagCompound)item.Tag.Clone();
+                TagCompound itemTag = (TagCompound)item.Clone();
                 itemTag["slot"] = (short)i;
                 items.Add(itemTag);
             }
@@ -63,41 +70,16 @@ public static class ChunkSerializer
         }
 
         List<TagCompound> pressurePlates = new(chunk.PressurePlates.Count);
-        foreach (StoredPressurePlate pressurePlate in chunk.PressurePlates)
+        foreach (GlobalTilePosition pressurePlate in chunk.PressurePlates)
         {
             pressurePlates.Add(new TagCompound
             {
-                ["globalX"] = pressurePlate.GlobalX,
+                ["globalX"] = pressurePlate.X,
                 ["y"] = pressurePlate.Y
             });
         }
 
-        List<TagCompound> npcs = new(chunk.Npcs.Count);
-        foreach (StoredNpc npc in chunk.Npcs)
-        {
-            npcs.Add(npc.Tag);
-        }
-
-        byte[] modTileData;
-        if (chunk.ModTiles.Count == 0)
-        {
-            modTileData = [];
-        }
-        else
-        {
-            using MemoryStream stream = new();
-            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            writer.Write(chunk.ModTiles.Count);
-            foreach (StoredModTileData modTile in chunk.ModTiles)
-            {
-                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, modTile.GlobalX, modTile.Y);
-                TagIO.Write(modTile.Tag, writer);
-            }
-
-            modTileData = stream.ToArray();
-        }
+        byte[] modTileData = WriteTileData(chunk, chunk.ModTiles);
 
         byte[] liquidData;
         if (chunk.Liquids.Count == 0)
@@ -152,47 +134,8 @@ public static class ChunkSerializer
             liquidBufferData = stream.ToArray();
         }
 
-        byte[] tileEntityData;
-        if (chunk.TileEntities.Count == 0)
-        {
-            tileEntityData = [];
-        }
-        else
-        {
-            using MemoryStream stream = new();
-            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            writer.Write(chunk.TileEntities.Count);
-            foreach (StoredTileEntity tileEntity in chunk.TileEntities)
-            {
-                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, tileEntity.GlobalX, tileEntity.Y);
-                TagIO.Write(tileEntity.Tag, writer);
-            }
-
-            tileEntityData = stream.ToArray();
-        }
-
-        byte[] modContainerData;
-        if (chunk.ModContainers.Count == 0)
-        {
-            modContainerData = [];
-        }
-        else
-        {
-            using MemoryStream stream = new();
-            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            writer.Write(chunk.ModContainers.Count);
-            foreach (StoredModContainerData modContainer in chunk.ModContainers)
-            {
-                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, modContainer.GlobalX, modContainer.Y);
-                TagIO.Write(modContainer.Tag, writer);
-            }
-
-            modContainerData = stream.ToArray();
-        }
+        byte[] tileEntityData = WriteTileData(chunk, chunk.TileEntities);
+        byte[] modContainerData = WriteTileData(chunk, chunk.ModContainers);
 
         TagCompound chunkTag = new()
         {
@@ -262,9 +205,9 @@ public static class ChunkSerializer
             chunkTag["pressurePlates"] = pressurePlates;
         }
 
-        if (npcs.Count != 0)
+        if (chunk.Npcs.Count != 0)
         {
-            chunkTag["npcs"] = npcs;
+            chunkTag["npcs"] = new List<TagCompound>(chunk.Npcs);
         }
 
         if (modTileData.Length != 0)
@@ -303,7 +246,7 @@ public static class ChunkSerializer
             }
         }
         if (wallFrames != null) chunkTag["wallFrames"] = wallFrames;
-        // v7 主记录省略非重要帧与空格底层类型。附加平面只在该字段与解码缺省值不同时出现。
+        // 主记录省略非重要帧与空格底层类型。附加平面只在该字段与解码缺省值不同时出现。
         byte[]? frameState = null;
         int[]? frameX = null, frameY = null;
         int[]? inactiveTypes = null;
@@ -314,9 +257,8 @@ public static class ChunkSerializer
             {
                 TileSnapshot tile = chunk[x, y];
                 int index = x * chunk.Height + y;
-                int dryKind = tile.LiquidAmount == 0 ? (int)tile.LiquidKind : 0;
-                if (tile.TileFrameNumber > 3 || dryKind > (int)LiquidKind.Shimmer) throw new InvalidDataException("Invalid tile metadata.");
-                byte state = (byte)(tile.TileFrameNumber | dryKind << 2 | (tile.CheckingLiquid ? 32 : 0));
+                if (tile.TileFrameNumber > 3) throw new InvalidDataException("Invalid tile metadata.");
+                byte state = (byte)(tile.TileFrameNumber | (tile.CheckingLiquid ? 32 : 0));
                 if (state != 0) (frameState ??= new byte[count])[index] = state;
                 if (!tile.HasTile && tile.TileType != 0) (inactiveTypes ??= new int[count])[index] = unchecked((short)tile.TileType);
                 if (tile.HasTile && tile.TileType < Main.tileFrameImportant.Length && Main.tileFrameImportant[tile.TileType]) continue;
@@ -335,7 +277,8 @@ public static class ChunkSerializer
 
     public static ChunkData LoadTag(TagCompound tag)
     {
-        if (!tag.ContainsKey("chunkFormatVersion") || tag.GetInt("chunkFormatVersion") != ChunkFormatVersion)
+        int version = tag.ContainsKey("chunkFormatVersion") ? tag.GetInt("chunkFormatVersion") : -1;
+        if (version is not (LegacyLiquidFormat or ChunkFormatVersion))
         {
             throw new InvalidDataException("Unsupported chunk format version.");
         }
@@ -352,7 +295,7 @@ public static class ChunkSerializer
             GeneratorVersion = tag.GetInt("generatorVersion")
         };
 
-        ReadTilesFromBytes(chunk, tag.GetByteArray("tiles"));
+        ReadTilesFromBytes(chunk, (tag.GetByteArray("tiles"), version == LegacyLiquidFormat));
 
         if (tag.ContainsKey("wallFrames"))
         {
@@ -384,11 +327,12 @@ public static class ChunkSerializer
                 TileSnapshot tile = chunk[x, y];
                 byte value = state?[index] ?? 0;
                 int dryKind = (value >> 2) & 7;
-                if ((value & 192) != 0 || dryKind > (int)LiquidKind.Shimmer || dryKind != 0 && tile.LiquidAmount != 0)
+                if ((value & 192) != 0 || dryKind > LiquidID.Shimmer + 1 || dryKind != 0 && (version != LegacyLiquidFormat || tile.LiquidAmount != 0))
                     throw new InvalidDataException("Invalid tile metadata.");
                 tile.TileFrameNumber = (byte)(value & 3);
                 tile.CheckingLiquid = (value & 32) != 0;
-                if (dryKind != 0) tile.LiquidKind = (LiquidKind)dryKind;
+                // v7 在干格状态中以 0 表示默认类型，其余值为原始 ID + 1。
+                if (dryKind != 0) tile.LiquidType = (ushort)(dryKind - 1);
                 if (!tile.HasTile && types != null) tile.TileType = unchecked((ushort)types[index]);
                 if (dx != null) tile.FrameX ^= checked((short)dx[index]);
                 if (dy != null) tile.FrameY ^= checked((short)dy[index]);
@@ -406,7 +350,7 @@ public static class ChunkSerializer
         {
             StructureType type = (StructureType)originTag.GetInt("type");
             int seedHash = originTag.GetInt("seedHash");
-            bool islandLayout = type == StructureType.FloatingIsland && chunk.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion;
+            bool islandLayout = type == StructureType.FloatingIsland;
             chunk.StructureOrigins.Add(new StructureOrigin(
                 type: type,
                 originX: originTag.GetLong("originX"),
@@ -425,24 +369,30 @@ public static class ChunkSerializer
                 originX: refTag.GetLong("originX")));
         }
 
+        Span<int> slotSources = stackalloc int[Chest.maxItems];
         foreach (TagCompound chestTag in GetTagList(tag, "chests"))
         {
-            List<TagCompound> itemTags = GetTagList(chestTag, "items");
-            StoredItem[] items = new StoredItem[Chest.maxItems];
+            IList<TagCompound> itemTags = chestTag.ContainsKey("items") ? chestTag.GetList<TagCompound>("items") : Array.Empty<TagCompound>();
+            int count = 0;
+            if (itemTags.Count > 0) slotSources.Fill(-1);
             for (int i = 0; i < itemTags.Count; i++)
             {
-                int slot = itemTags[i].ContainsKey("slot") ? itemTags[i].GetShort("slot") : i;
-                if (slot < 0 || slot >= items.Length)
-                {
-                    continue;
-                }
+                TagCompound item = itemTags[i];
+                int slot = item.ContainsKey("slot") ? item.GetShort("slot") : i;
+                if (slot < 0 || slot >= Chest.maxItems) continue;
+                // 旧档可能乱序或重复写入同一槽，仍以最后一条有效记录为准。
+                slotSources[slot] = i;
+                count = Math.Max(count, slot + 1);
+            }
 
-                TagCompound itemTag = itemTags[i];
+            TagCompound?[] items = count == 0 ? Array.Empty<TagCompound?>() : new TagCompound?[count];
+            for (int slot = 0; slot < count; slot++)
+            {
+                int source = slotSources[slot];
+                if (source < 0) continue;
+                TagCompound itemTag = (TagCompound)itemTags[source].Clone();
                 itemTag.Remove("slot");
-                items[slot] = new StoredItem
-                {
-                    Tag = itemTag
-                };
+                items[slot] = itemTag;
             }
 
             chunk.Chests.Add(new StoredChest
@@ -464,81 +414,38 @@ public static class ChunkSerializer
             });
         }
 
-        if (tag.ContainsKey("tileEntityData"))
+        void ReadTileData(string key, List<StoredTileData> entries)
         {
-            using MemoryStream stream = new(tag.GetByteArray("tileEntityData"), writable: false);
+            using MemoryStream stream = new(tag.GetByteArray(key), writable: false);
             using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
             long chunkStartX = chunk.Coord.X * chunk.Width;
             int chunkStartY = chunk.Coord.Y * chunk.Height;
             int count = reader.ReadInt32();
+            if (count < 0) throw new InvalidDataException($"Invalid {key} count.");
             for (int i = 0; i < count; i++)
             {
                 ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
-                chunk.TileEntities.Add(new StoredTileEntity
-                {
-                    HasPosition = true,
-                    GlobalX = globalX,
-                    Y = y,
-                    Tag = TagIO.Read(reader)
-                });
+                entries.Add(new StoredTileData(globalX, y, TagIO.Read(reader)));
             }
+            if (stream.Position != stream.Length) throw new InvalidDataException($"Trailing {key} payload.");
         }
+
+        if (tag.ContainsKey("tileEntityData"))
+            ReadTileData("tileEntityData", chunk.TileEntities);
 
         foreach (TagCompound pressurePlateTag in GetTagList(tag, "pressurePlates"))
         {
-            chunk.PressurePlates.Add(new StoredPressurePlate
-            {
-                GlobalX = pressurePlateTag.GetLong("globalX"),
-                Y = pressurePlateTag.GetInt("y")
-            });
+            chunk.PressurePlates.Add(new GlobalTilePosition(pressurePlateTag.GetLong("globalX"), pressurePlateTag.GetInt("y")));
         }
 
-        foreach (TagCompound npcTag in GetTagList(tag, "npcs"))
-        {
-            chunk.Npcs.Add(new StoredNpc
-            {
-                Tag = npcTag
-            });
-        }
+        if (tag.ContainsKey("npcs"))
+            chunk.Npcs.AddRange(tag.GetList<TagCompound>("npcs"));
 
         if (tag.ContainsKey("modTileData"))
-        {
-            using MemoryStream stream = new(tag.GetByteArray("modTileData"), writable: false);
-            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            int count = reader.ReadInt32();
-            for (int i = 0; i < count; i++)
-            {
-                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
-                chunk.ModTiles.Add(new StoredModTileData
-                {
-                    GlobalX = globalX,
-                    Y = y,
-                    Tag = TagIO.Read(reader)
-                });
-            }
-        }
+            ReadTileData("modTileData", chunk.ModTiles);
 
         if (tag.ContainsKey("modContainerData"))
-        {
-            using MemoryStream stream = new(tag.GetByteArray("modContainerData"), writable: false);
-            using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
-            long chunkStartX = chunk.Coord.X * chunk.Width;
-            int chunkStartY = chunk.Coord.Y * chunk.Height;
-            int count = reader.ReadInt32();
-            for (int i = 0; i < count; i++)
-            {
-                ReadChunkPosition(reader, chunk, chunkStartX, chunkStartY, out long globalX, out int y);
-                chunk.ModContainers.Add(new StoredModContainerData
-                {
-                    HasPosition = true,
-                    GlobalX = globalX,
-                    Y = y,
-                    Tag = TagIO.Read(reader)
-                });
-            }
-        }
+            ReadTileData("modContainerData", chunk.ModContainers);
 
         if (tag.ContainsKey("liquidData"))
         {
@@ -636,7 +543,7 @@ public static class ChunkSerializer
         return result;
     }
 
-    private static byte[] WriteBiomeMap(Biomes.BiomeType[,] map)
+    private static byte[] WriteBiomeMap(BiomeType[,] map)
     {
         int width = map.GetLength(0);
         int height = map.GetLength(1);
@@ -651,7 +558,7 @@ public static class ChunkSerializer
         return buffer;
     }
 
-    private static void ReadBiomeMap(byte[] data, Biomes.BiomeType[,] map)
+    private static void ReadBiomeMap(byte[] data, BiomeType[,] map)
     {
         int width = map.GetLength(0);
         int height = map.GetLength(1);
@@ -663,7 +570,7 @@ public static class ChunkSerializer
         {
             for (int y = 0; y < height; y++)
             {
-                map[x, y] = (Biomes.BiomeType)data[y * width + x];
+                map[x, y] = (BiomeType)data[y * width + x];
             }
         }
     }
@@ -672,7 +579,8 @@ public static class ChunkSerializer
     {
         using MemoryStream stream = new();
         using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
-        byte[] buffer = new byte[18];
+        // 四级标头、带帧和颜色的图格、宽墙与颜色、液量与宽 ID、两字节重复数。
+        byte[] buffer = new byte[4 + 7 + 3 + 3 + 2];
         for (int x = 0; x < chunk.Width; x++)
         {
             for (int y = 0; y < chunk.Height; y++)
@@ -696,7 +604,7 @@ public static class ChunkSerializer
                         || tile.TileColor != nextTile.TileColor
                         || tile.WallColor != nextTile.WallColor
                         || tile.LiquidAmount != nextTile.LiquidAmount
-                        || tile.LiquidKind != nextTile.LiquidKind
+                        || tile.LiquidType != nextTile.LiquidType
                         || tile.Slope != nextTile.Slope
                         || tile.HalfBlock != nextTile.HalfBlock
                         || tile.WireRed != nextTile.WireRed
@@ -742,15 +650,17 @@ public static class ChunkSerializer
         return stream.ToArray();
     }
 
-    private static void ReadTilesFromBytes(ChunkData chunk, byte[] data)
+    private static void ReadTilesFromBytes(ChunkData chunk, (byte[] Data, bool Legacy) payload)
     {
-        using MemoryStream stream = new(data, writable: false);
+        using MemoryStream stream = new(payload.Data, writable: false);
         using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
         for (int x = 0; x < chunk.Width; x++)
         {
             for (int y = 0; y < chunk.Height; y++)
             {
-                TileSnapshot tile = ReadTile(reader, out int repeatCount);
+                (TileSnapshot tile, int repeatCount) = ReadTile(reader, payload.Legacy);
+                if ((uint)repeatCount >= chunk.Height - y)
+                    throw new InvalidDataException("Invalid tile run length.");
                 chunk.SetTileWithoutDirty(x, y, tile);
                 while (repeatCount > 0)
                 {
@@ -760,6 +670,28 @@ public static class ChunkSerializer
                 }
             }
         }
+        if (stream.Position != stream.Length)
+            throw new InvalidDataException("Trailing tile payload.");
+    }
+
+    private static byte[] WriteTileData(ChunkData chunk, List<StoredTileData> entries)
+    {
+        byte[] data = [];
+        if (entries.Count != 0)
+        {
+            using MemoryStream stream = new();
+            using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+            long chunkStartX = chunk.Coord.X * chunk.Width;
+            int chunkStartY = chunk.Coord.Y * chunk.Height;
+            writer.Write(entries.Count);
+            foreach (StoredTileData entry in entries)
+            {
+                WriteChunkPosition(writer, chunk, chunkStartX, chunkStartY, entry.GlobalX, entry.Y);
+                TagIO.Write(entry.Tag, writer);
+            }
+            data = stream.ToArray();
+        }
+        return data;
     }
 
     private static void WriteChunkPosition(BinaryWriter writer, ChunkData chunk, long chunkStartX, int chunkStartY, long globalX, int y)
@@ -859,25 +791,20 @@ public static class ChunkSerializer
             }
         }
 
-        if (tile.LiquidAmount != 0)
+        // v8 将类型和液量一起按列游程压缩。默认干格不写，水只写液量，其他类型即使干燥也写原值。
+        if (tile.LiquidType != LiquidID.Water)
         {
-            if (tile.LiquidKind == LiquidKind.Shimmer)
-            {
-                flags2 |= 0x80;
-                header |= 8;
-            }
-            else
-            {
-                header |= tile.LiquidKind switch
-                {
-                    LiquidKind.Lava => (byte)0x10,
-                    LiquidKind.Honey => (byte)0x18,
-                    _ => (byte)8
-                };
-            }
-
-            buffer[length] = tile.LiquidAmount;
-            length++;
+            bool wide = tile.LiquidType > byte.MaxValue;
+            header |= wide ? WideLiquidPayload : ByteLiquidPayload;
+            buffer[length++] = tile.LiquidAmount;
+            buffer[length++] = (byte)tile.LiquidType;
+            if (wide)
+                buffer[length++] = (byte)(tile.LiquidType >> 8);
+        }
+        else if (tile.LiquidAmount != 0)
+        {
+            header |= WaterPayload;
+            buffer[length++] = tile.LiquidAmount;
         }
 
         if (tile.WireRed)
@@ -971,7 +898,7 @@ public static class ChunkSerializer
         return length;
     }
 
-    private static TileSnapshot ReadTile(BinaryReader reader, out int repeatCount)
+    private static (TileSnapshot Tile, int RepeatCount) ReadTile(BinaryReader reader, bool legacy)
     {
         byte header = reader.ReadByte();
         byte flags1 = (header & 1) != 0 ? reader.ReadByte() : (byte)0;
@@ -1021,18 +948,16 @@ public static class ChunkSerializer
             }
         }
 
-        byte liquidType = (byte)((header & 0x18) >> 3);
-        if (liquidType != 0)
+        int liquid = header & LiquidMask;
+        if ((flags2 & LegacyShimmer) != 0 && (!legacy || liquid != WaterPayload))
+            throw new InvalidDataException("Invalid shimmer flag.");
+        if (liquid != 0)
         {
             tile.LiquidAmount = reader.ReadByte();
-            tile.LiquidKind = (flags2 & 0x80) == 0x80
-                ? LiquidKind.Shimmer
-                : liquidType switch
-                {
-                    2 => LiquidKind.Lava,
-                    3 => LiquidKind.Honey,
-                    _ => LiquidKind.Water
-                };
+            if (legacy)
+                tile.LiquidType = (ushort)(((flags2 & LegacyShimmer) != 0) ? LiquidID.Shimmer : (liquid >> 3) - 1);
+            else if (liquid != WaterPayload)
+                tile.LiquidType = liquid == WideLiquidPayload ? reader.ReadUInt16() : reader.ReadByte();
         }
 
         if (flags2 > 1)
@@ -1076,13 +1001,13 @@ public static class ChunkSerializer
             }
         }
 
-        repeatCount = (byte)((header & 0xC0) >> 6) switch
+        int repeatCount = (byte)((header & 0xC0) >> 6) switch
         {
             0 => 0,
             1 => reader.ReadByte(),
             _ => reader.ReadInt16()
         };
-        return tile;
+        return (tile, repeatCount);
     }
 
     private static List<TagCompound> GetTagList(TagCompound tag, string key)

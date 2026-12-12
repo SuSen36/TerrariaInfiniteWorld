@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -104,7 +105,7 @@ internal sealed partial class RegionalTerrain
                         tile.HalfBlock = tile.HasTile = tile.Inactive = false;
                         tile.WallType = wall;
                     }
-                    if (tile.LiquidAmount > 0 && lava) tile.LiquidKind = LiquidKind.Lava;
+                    if (tile.LiquidAmount > 0 && lava) tile.LiquidType = (ushort)LiquidID.Lava;
                 }
             List<Point> isolated = new();
             for (int i = left; i <= right; i++)

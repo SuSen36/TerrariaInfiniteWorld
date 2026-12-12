@@ -4,7 +4,7 @@ namespace TerrariaInfiniteWorld.Core.Biomes;
 
 /// <summary>
 /// 群系数据定义。
-/// 定义群系的所有可配置属性，全部用 C# 代码定义（不使用 JSON）。
+/// 定义群系的所有可配置属性，全部用代码定义而不是JSON。
 /// 结算时遍历 chunk 中每个 Tile，按群系查表替换。
 /// </summary>
 public class BiomeData

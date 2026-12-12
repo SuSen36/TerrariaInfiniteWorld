@@ -112,9 +112,9 @@ public class ChunkGenPipeline
 		{
 			// 已按区域候选投影的结构只使用注册表登记起点。
 			if (origin.Type == StructureType.FloatingIsland ||
-				origin.Type == StructureType.JungleTemple && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalJungleTempleVersion ||
-				origin.Type == StructureType.Hive && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalHivesVersion ||
-				origin.Type == StructureType.Dungeon && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalDungeonVersion ||
+				origin.Type == StructureType.JungleTemple ||
+				origin.Type == StructureType.Hive ||
+				origin.Type == StructureType.Dungeon ||
 				origin.Type == StructureType.Pyramid && GetPass("Pyramids") is PyramidsPass { UsesRegionalTerrain: true } ||
 				origin.Type == StructureType.LivingTree && GetPass("LivingTrees") is LivingTreesPass { UsesRegionalTerrain: true })
 				continue;

@@ -36,7 +36,7 @@ internal sealed partial class RegionalTerrain
             TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
             int stride = ctx.Chunk.Width;
             // 本次调用只改墙，active 可在相邻三列间复用；每次 Apply 都重新读取输入。
-            int cachedRows = rowEnd + 1;
+            int cachedRows = rowEnd;
             byte[] activeColumns = new byte[DirtWallCachedColumns * cachedRows];
             Func<int, int, bool> active = IsActive;
             for (int column = first; column < end; column++)
@@ -87,20 +87,8 @@ internal sealed partial class RegionalTerrain
     private bool HasDirtWallRoof((int X, int Y) tile, Func<int, int, bool> active)
     {
         (int x, int y) = tile;
-        bool roof = false;
-        if (active(x, y) && active(x, y - 1))
-        {
-            bool left = Aligned(x - 1);
-            bool right = Aligned(x + 1);
-            roof = left && right;
-            // 连续世界的隧道顶可能逐列错一格。只在中列下方为空、且两侧各有相接的两层顶时补墙。
-            if (!roof && Settings.ColumnMode == TerrainColumnMode.Continuous && y >= 2 && !active(x, y + 1))
-                roof = (left || Staggered(x - 1)) && (right || Staggered(x + 1));
-        }
-        return roof;
-
-        bool Aligned(int column) => active(column, y) && active(column, y - 1);
-        bool Staggered(int column) => (active(column, y - 1) && active(column, y - 2)) ||
-            (active(column, y) && active(column, y + 1));
+        return active(x, y) && active(x, y - 1) &&
+            active(x - 1, y) && active(x - 1, y - 1) &&
+            active(x + 1, y) && active(x + 1, y - 1);
     }
 }

@@ -1,8 +1,6 @@
 ﻿using System;
-using Terraria;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -48,8 +46,7 @@ public sealed class GemsInIceBiomePass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -58,7 +55,7 @@ public sealed class GemsInIceBiomePass : ChunkGenPass
         int height = ctx.Geometry.Height;
         int surfaceBase = (int)ctx.WorldSurfaceBase;
         int rockBase = (int)ctx.RockLayerBase;
-        RegionalTerrain? region = ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSnowVersion ? ctx.TerrainProfile.RegionAt(ctx.ChunkStartX) : null;
+        RegionalTerrain? region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
         int start = region == null ? 0 : ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
         int minY = region?.Snow.GemMinY ?? (surfaceBase + rockBase) / 2;
         int maxY = region?.Snow.GemEndY ?? Math.Min(ctx.LavaLine, ctx.MaxTilesY - 1);

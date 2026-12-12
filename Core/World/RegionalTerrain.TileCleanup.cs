@@ -127,8 +127,8 @@ internal sealed partial class RegionalTerrain
             for (int d = 2; d <= reach; d++)
             {
                 TileSnapshot source = Cell(x, y - d);
-                if (source.LiquidAmount < 128 || source.LiquidKind == LiquidKind.Shimmer || _random.Next(d) > 1) continue;
-                type = Cell(x, y).WallType == 86 || source.LiquidKind == LiquidKind.Honey ? (ushort)375 : source.LiquidKind == LiquidKind.Lava ? (ushort)374 : (ushort)373;
+                if (source.LiquidAmount < 128 || source.LiquidType == LiquidID.Shimmer || _random.Next(d) > 1) continue;
+                type = Cell(x, y).WallType == 86 || source.LiquidType == LiquidID.Honey ? (ushort)375 : source.LiquidType == LiquidID.Lava ? (ushort)374 : (ushort)373;
                 break;
             }
             if (type == 0)
@@ -137,8 +137,8 @@ internal sealed partial class RegionalTerrain
                 for (int d = 1; d <= reach; d++)
                 {
                     TileSnapshot source = Cell(x, y + d);
-                    if (source.LiquidAmount < 200 || source.LiquidKind == LiquidKind.Shimmer || _random.Next(d * 3) > 1) continue;
-                    type = source.LiquidKind == LiquidKind.Honey ? (ushort)375 : source.LiquidKind == LiquidKind.Lava ? (ushort)374 : (ushort)373;
+                    if (source.LiquidAmount < 200 || source.LiquidType == LiquidID.Shimmer || _random.Next(d * 3) > 1) continue;
+                    type = source.LiquidType == LiquidID.Honey ? (ushort)375 : source.LiquidType == LiquidID.Lava ? (ushort)374 : (ushort)373;
                     break;
                 }
             }

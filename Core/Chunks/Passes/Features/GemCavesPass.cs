@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -81,7 +82,7 @@ public sealed class GemCavesPass : StructurePass
     }
 
     internal GemCavesPass(int regionalVersion)
-        : base("Gem Caves", global::TerrariaInfiniteWorld.Core.Chunks.StructureType.Custom, 20, 1.0f,
+        : base("Gem Caves", StructureType.Custom, 20, 1.0f,
         writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
     {
         _regionalVersion = regionalVersion;
@@ -89,8 +90,7 @@ public sealed class GemCavesPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -241,7 +241,7 @@ public sealed class GemCavesPass : StructurePass
                 tile.Slope = 0;
                 tile.HalfBlock = false;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
             }
 
             ctx.Chunk[x, y] = tile;

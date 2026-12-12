@@ -27,15 +27,7 @@ public sealed class RocksInDirtPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalRocksInDirtVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyRocksInDirt(ctx);
-        }
-        else
-        {
-            ApplyLegacy(ctx);
-        }
-    }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyRocksInDirt(ctx);    }
 
     private static void ApplyLegacy(ChunkGenContext ctx)
     {

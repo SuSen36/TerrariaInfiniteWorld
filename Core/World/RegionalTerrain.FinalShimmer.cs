@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -15,14 +16,13 @@ internal sealed partial class RegionalTerrain
             int left = Math.Max(0, center.X - 150), right = Math.Min(_settings.Width - 1, center.X + 150);
             if (_settings.GeneratingWorld)
             {
-                for (int x = left; x <= right; x++)
-                foreach (int y in _region._finalPassIndex!.Rows(FinalMask.Water, x, Math.Max(0, center.Y - 150), Math.Min(_settings.Height, center.Y + 76)))
+                for (int x = left; x <= right; x++) 
+                    foreach (int y in _region._finalPassIndex!.Rows(FinalMask.Water, x, Math.Max(0, center.Y - 150), Math.Min(_settings.Height, center.Y + 76)))
                 {
                     int dx = x - center.X, dy = y - center.Y;
-                    if (dx * dx + dy * dy < 150 * 150 && Cell(x, y).LiquidKind != LiquidKind.Shimmer)
+                    if (dx * dx + dy * dy < 150 * 150 && Cell(x, y).LiquidType != LiquidID.Shimmer)
                     {
                         Cell(x, y, true).LiquidAmount = 0;
-                        if (Cell(x, y).LiquidKind == LiquidKind.Water) Cell(x, y, true).LiquidKind = LiquidKind.None;
                     }
                 }
             }
@@ -42,7 +42,7 @@ internal sealed partial class RegionalTerrain
             }
             byte amount = 127;
             int row = center.Y;
-            while (row < _settings.Height && (Cell(center.X, row).LiquidAmount <= amount || Cell(center.X, row).LiquidKind != LiquidKind.Shimmer))
+            while (row < _settings.Height && (Cell(center.X, row).LiquidAmount <= amount || Cell(center.X, row).LiquidType != LiquidID.Shimmer))
             {
                 for (int x = center.X; x >= 0 && !Cell(x, row).HasTile; x--) Fill(x);
                 for (int x = center.X; x < _settings.Width && !Cell(x, row).HasTile; x++) Fill(x);
@@ -56,18 +56,18 @@ internal sealed partial class RegionalTerrain
                 for (int y = center.Y + 40; y < _settings.Height - 430; y++)
                 {
                     if (Cell(x, y).TileType is 373 or 374 or 375) Cell(x, y, true).HasTile = false;
-                    if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidKind != LiquidKind.Shimmer) FloodFinalShimmer(x, y);
+                    if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidType != LiquidID.Shimmer) FloodFinalShimmer(x, y);
                 }
             }
             RefreshFinalIndex();
-            for (int x = 10; x < _settings.Width - 10; x++)
-            foreach (int y in _region._finalPassIndex!.Rows(FinalMask.ShimmerTree, x, 10, _settings.Height - 10))
-                if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidKind == LiquidKind.Shimmer && Cell(x, y).TileType == 5) KillDecorationTile(x, y);
+            for (int x = 10; x < _settings.Width - 10; x++) 
+                foreach (int y in _region._finalPassIndex!.Rows(FinalMask.ShimmerTree, x, 10, _settings.Height - 10)) 
+                    if (Cell(x, y).LiquidAmount > 0 && Cell(x, y).LiquidType == LiquidID.Shimmer && Cell(x, y).TileType == 5) KillDecorationTile(x, y);
 
             void Fill(int x)
             {
                 Cell(x, row, true).LiquidAmount = amount;
-                Cell(x, row, true).LiquidKind = LiquidKind.Shimmer;
+                Cell(x, row, true).LiquidType = (ushort)LiquidID.Shimmer;
             }
         }
 
@@ -130,7 +130,7 @@ internal sealed partial class RegionalTerrain
             {
                 if (p.X <= 1 || p.X >= _settings.Width - 1 || p.Y <= 1 || p.Y >= _settings.Height - 1) { bounded = false; break; }
                 TileSnapshot tile = Cell(p.X, p.Y);
-                if (!(tile.HasTile && tile.TileType == 56) && (CoastalSolid(p.X, p.Y) || tile.LiquidKind == LiquidKind.Shimmer || tile.LiquidAmount == 0)) continue;
+                if (!(tile.HasTile && tile.TileType == 56) && (CoastalSolid(p.X, p.Y) || tile.LiquidType == LiquidID.Shimmer || tile.LiquidAmount == 0)) continue;
                 if (!connected.Add(p)) continue;
                 work.Push(new Point(p.X, p.Y + 1));
                 work.Push(new Point(p.X, p.Y - 1));
@@ -141,7 +141,7 @@ internal sealed partial class RegionalTerrain
                 foreach (Point p in connected)
                 {
                     ref TileSnapshot tile = ref Cell(p.X, p.Y, true);
-                    tile.LiquidKind = LiquidKind.Shimmer;
+                    tile.LiquidType = (ushort)LiquidID.Shimmer;
                     tile.LiquidAmount = 255;
                     if (tile.TileType is 5 or 56 || tile.TileType != 28 && _settings.DecorationRules.CuttableTiles[tile.TileType]) KillDecorationTile(p.X, p.Y);
                 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -29,7 +30,7 @@ internal sealed partial class RegionalTerrain
                 {
                     ref TileSnapshot liquid = ref Cell(x, y, true);
                     liquid.LiquidAmount = 255;
-                    liquid.LiquidKind = LiquidKind.Lava;
+                    liquid.LiquidType = (ushort)LiquidID.Lava;
                 }
                 ushort type = Cell(x, y).TileType;
                 if (type is 485 or 187 or 165 or 28 or 10 or 11 or 26 or 323 or 5 or 72 or >= 583 and <= 589 or 596 or 616 or 634)
@@ -67,11 +68,11 @@ internal sealed partial class RegionalTerrain
                 if (Cell(x, y).TileType == 323 && Cell(x, y).LiquidAmount != 0) KillDecorationTile(x, y);
                 if (_settings.StructureRules.IsDungeonWall(Cell(x, y).WallType))
                 {
-                    if (Cell(x, y).LiquidKind == LiquidKind.Lava) Cell(x, y, true).LiquidKind = Cell(x, y).LiquidAmount == 0 ? LiquidKind.None : LiquidKind.Water;
+                    if (Cell(x, y).LiquidType == LiquidID.Lava) Cell(x, y, true).LiquidType = (ushort)LiquidID.Water;
                     if (Cell(x, y).HasTile && Cell(x, y).TileType == 56)
                     {
                         KillDecorationTile(x, y);
-                        Cell(x, y, true).LiquidKind = LiquidKind.Water;
+                        Cell(x, y, true).LiquidType = (ushort)LiquidID.Water;
                         Cell(x, y, true).LiquidAmount = 255;
                     }
                 }
@@ -80,7 +81,6 @@ internal sealed partial class RegionalTerrain
                     {
                         ref TileSnapshot track = ref Cell(x, row, true);
                         track.LiquidAmount = 0;
-                        if (track.LiquidKind == LiquidKind.Water) track.LiquidKind = LiquidKind.None;
                     }
                 if (Cell(x, y).HasTile && Cell(x, y).TileType == 332 && y + 1 < _settings.Height && !Cell(x, y + 1).HasTile)
                 {
@@ -95,7 +95,6 @@ internal sealed partial class RegionalTerrain
                     if (west.LiquidAmount < 255 && east.LiquidAmount < 255 && below.LiquidAmount < 255 && !clouds[west.TileType] && !clouds[east.TileType] && !clouds[below.TileType])
                     {
                         Cell(x, y, true).LiquidAmount = 0;
-                        if (Cell(x, y).LiquidKind == LiquidKind.Water) Cell(x, y, true).LiquidKind = LiquidKind.None;
                     }
                 }
             }

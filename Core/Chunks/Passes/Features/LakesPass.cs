@@ -97,8 +97,7 @@ public sealed class LakesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalLakesVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalLakesVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -395,7 +394,7 @@ public sealed class LakesPass : ChunkGenPass
     private static void FillLiquid(ChunkGenContext ctx, int localX, int localY, ref TileSnapshot tile, bool lava)
     {
         tile.LiquidAmount = byte.MaxValue;
-        tile.LiquidKind = lava ? LiquidKind.Lava : LiquidKind.Water;
+        tile.LiquidType = (ushort)(lava ? LiquidID.Lava : LiquidID.Water);
         ctx.Chunk[localX, localY] = tile;
     }
 

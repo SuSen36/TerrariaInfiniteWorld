@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -114,7 +115,7 @@ internal sealed partial class RegionalTerrain
                                     editedTile.HasTile = true;
                                     editedTile.TileType = hutMaterial;
                                     editedTile.LiquidAmount = 0;
-                                    if (editedTile.LiquidKind is LiquidKind.Water or LiquidKind.Lava) editedTile.LiquidKind = LiquidKind.None;
+                                    if (editedTile.LiquidType == LiquidID.Lava) editedTile.LiquidType = (ushort)LiquidID.Water;
                                 }
                             }
                         }

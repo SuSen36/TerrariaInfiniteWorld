@@ -1509,7 +1509,7 @@ internal sealed partial class RegionalTerrain
             y--;
             if (deep || x < 3 || x >= _settings.Width - 3 || y < 3 || y >= _settings.Height - 3) return false;
             TileSnapshot plate = Cell(x, y);
-            if (plate.WallType == 87 || (plate.LiquidAmount > 0 && plate.LiquidKind == LiquidKind.Lava)) return false;
+            if (plate.WallType == 87 || (plate.LiquidAmount > 0 && plate.LiquidType == LiquidID.Lava)) return false;
             if (!_region.StructureNoTraps)
                 for (int col = Math.Max(0, x - 20); col <= Math.Min(_settings.Width - 1, x + 20); col++)
                     for (int row = Math.Max(0, y - 20); row <= Math.Min(_settings.Height - 1, y + 20); row++)

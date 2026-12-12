@@ -101,25 +101,21 @@ internal sealed partial class RegionalTerrain
         private int[] CollectNativeDirtWallStarts()
         {
             int width = _settings.Width, limit = _region._worldSurface;
-            bool continuous = _settings.ColumnMode == TerrainColumnMode.Continuous;
-            int inputEnd = continuous ? limit + 1 : limit;
             int[] surface = Array.ConvertAll(_region.Surface, s => (int)s);
             Dictionary<(int X, int Y), bool> overrides = new();
             foreach (((int x, int y), TileSnapshot tile) in _region._dunes.Value.SelectMany(group => group))
-                if (y < inputEnd && tile.HasTile != (y >= surface[x])) overrides.Add((x, y), tile.HasTile);
+                if (y < limit && tile.HasTile != (y >= surface[x])) overrides.Add((x, y), tile.HasTile);
             foreach ((int x, int y) in _region._tunnels.Value.Concat(_region._mountains.Value).SelectMany(group => group))
             {
-                if (y >= inputEnd) continue;
+                if (y >= limit) continue;
                 if (y < surface[x]) overrides[(x, y)] = true;
                 else overrides.Remove((x, y));
             }
 
-            // 纯地表剖面只命中对齐的顶。错位顶必须包含改变 active 的事件，
-            // 最远会读取顶下方一行或顶上方两行。
+            // 纯地表从三列中最深的地表再下一行开始铺墙。只在地形改写处复核双层实心顶。
             int[] starts = new int[width];
             Array.Fill(starts, limit);
             Func<int, int, bool> active = Active;
-            int earliestOffset = continuous ? -1 : 0;
             for (int x = 1; x < width - 1; x++)
             {
                 int y = 1 + Math.Max(0, Math.Max(surface[x], Math.Max(surface[x - 1], surface[x + 1])));
@@ -128,7 +124,7 @@ internal sealed partial class RegionalTerrain
             foreach ((int x, int y) in overrides.Keys)
             {
                 for (int col = Math.Max(1, x - 1); col <= Math.Min(width - 2, x + 1); col++)
-                    for (int row = Math.Max(1, y + earliestOffset); row <= y + 2 && row < starts[col]; row++)
+                    for (int row = Math.Max(1, y); row <= y + 2 && row < starts[col]; row++)
                         if (_region.HasDirtWallRoof((col, row), active)) starts[col] = row;
             }
             return starts;

@@ -3,9 +3,9 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using Terraria;
 using Terraria.ID;
-using Terraria.ObjectData;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
+using Terraria.ObjectData;
 using Terraria.Utilities;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
@@ -25,7 +25,7 @@ public sealed partial class RegionalStructureAdapter : IRegionalStructureAdapter
     public bool DiesInLiquid(TileSnapshot tile)
     {
         ushort type = tile.TileType;
-        bool lava = tile.LiquidKind == LiquidKind.Lava;
+        bool lava = tile.LiquidType == LiquidID.Lava;
         bool dies = lava ? Main.tileLavaDeath[type] : Main.tileWaterDeath[type];
         TileObjectData definition = TileObjectData.GetTileData(type, int.MaxValue);
         if (definition != null)
@@ -171,13 +171,15 @@ public sealed partial class RegionalStructureAdapter : IRegionalStructureAdapter
     {
         if (!chunk.Chests.Exists(chest => chest.GlobalX == anchor.X && chest.Y == anchor.Y))
         {
-            StoredItem[] payload = new StoredItem[items.Length];
-            for (int slot = 0; slot < items.Length; slot++)
+            // 生成期间仍需完整槽位供后续添加物品，只在写入区块时裁掉末尾空槽。
+            int count = items.Length;
+            while (count > 0 && items[count - 1].Length == 0) count--;
+            TagCompound?[] payload = count == 0 ? Array.Empty<TagCompound?>() : new TagCompound?[count];
+            for (int slot = 0; slot < count; slot++)
             {
-                payload[slot] = new StoredItem();
                 if (items[slot].Length == 0) continue;
                 using MemoryStream stream = new(items[slot], writable: false);
-                payload[slot].Tag = TagIO.FromStream(stream, compressed: false);
+                payload[slot] = TagIO.FromStream(stream, compressed: false);
             }
             chunk.Chests.Add(new StoredChest { GlobalX = anchor.X, Y = anchor.Y, Items = payload });
         }

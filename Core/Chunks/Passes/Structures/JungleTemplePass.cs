@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
@@ -89,26 +90,11 @@ public sealed partial class JungleTemplePass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regionalVersion > 0)
-		{
-			// 祭坛仅投影图格；外壳和内部摆件还要投影结构起源、引用或箱子。
-			if (_observation == Observation.Altars)
-				ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-			else
-				ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-		}
-		else if (_observation == Observation.Furnishing)
-		{
-			ApplyLegacyFurnishing(ctx);
-		}
-		else if (_observation == Observation.Altars)
-		{
-			ApplyLegacyAltars(ctx);
-		}
+		// 祭坛仅投影图格；外壳和内部摆件还要投影结构起源、引用或箱子。
+		if (_observation == Observation.Altars)
+			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
 		else
-		{
-			ApplyLegacy(ctx);
-		}
+			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)
@@ -291,7 +277,7 @@ public sealed partial class JungleTemplePass : StructurePass
 		tile.FrameX = 0;
 		tile.FrameY = 0;
 		tile.LiquidAmount = 0;
-		tile.LiquidKind = LiquidKind.None;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
 	}
 
@@ -307,7 +293,7 @@ public sealed partial class JungleTemplePass : StructurePass
 		tile.FrameY = 0;
 		// 清空液体：不排掉的话挖到水袋会把整座神庙灌满，房间就失去可读的层次。
 		tile.LiquidAmount = 0;
-		tile.LiquidKind = LiquidKind.None;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
 	}
 
@@ -322,7 +308,7 @@ public sealed partial class JungleTemplePass : StructurePass
 		tile.FrameX = 0;
 		tile.FrameY = 0;
 		tile.LiquidAmount = 0;
-		tile.LiquidKind = LiquidKind.None;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
 	}
 

@@ -1,4 +1,3 @@
-using System;
 using Terraria;
 using Terraria.ID;
 
@@ -58,8 +57,7 @@ public sealed class IcePass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -92,7 +90,7 @@ public sealed class IcePass : ChunkGenPass
                 }
 
                 // 原版外层 !lava() 与函数内的 lava()&amp;&amp;!remix 是同一个判断：岩浆只在 remix 世界结冰。
-                if (tile.LiquidKind == LiquidKind.Lava && !WorldGen.remixWorldGen)
+                if (tile.LiquidType == LiquidID.Lava && !WorldGen.remixWorldGen)
                 {
                     continue;
                 }

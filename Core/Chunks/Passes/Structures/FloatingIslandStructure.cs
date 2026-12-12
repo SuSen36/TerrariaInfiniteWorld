@@ -412,7 +412,7 @@ public sealed class FloatingIslandStructure : IStructure
 				{
 					var tile = ctx.Chunk[lx42, ly43];
 					tile.LiquidAmount = 255;
-					tile.LiquidKind = LiquidKind.Water;
+					tile.LiquidType = (ushort)LiquidID.Water;
 					ctx.Chunk.SetTileWithoutDirty(lx42, ly43, tile);
 				}
 			}
@@ -421,8 +421,8 @@ public sealed class FloatingIslandStructure : IStructure
 			if (ly43 >= 0 && ly43 < h)
 			{
 				var tile = ctx.Chunk[lx42, ly43];
-				if (tile.LiquidKind == LiquidKind.Lava)
-					tile.LiquidKind = LiquidKind.Water;
+				if (tile.LiquidType == LiquidID.Lava)
+					tile.LiquidType = (ushort)LiquidID.Water;
 				ctx.Chunk.SetTileWithoutDirty(lx42, ly43, tile);
 			}
 		}
@@ -558,7 +558,7 @@ public sealed class FloatingIslandStructure : IStructure
 		tile.HasTile = false;
 		tile.TileType = 0;
 		tile.LiquidAmount = 255;
-		tile.LiquidKind = LiquidKind.Water;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
 	}
 
@@ -626,7 +626,7 @@ public sealed class FloatingIslandStructure : IStructure
 				t.HasTile = true;
 				t.TileType = TileID.Sunplate;
 				t.LiquidAmount = 0;
-				t.LiquidKind = LiquidKind.Water;
+				t.LiquidType = (ushort)LiquidID.Water;
 				t.WallType = 0;
 				t.HalfBlock = false;
 				t.Slope = 0;
@@ -719,7 +719,7 @@ public sealed class FloatingIslandStructure : IStructure
 					t.HasTile = true;
 					t.TileType = TileID.Sunplate;
 					t.LiquidAmount = 0;
-					t.LiquidKind = LiquidKind.Water;
+					t.LiquidType = (ushort)LiquidID.Water;
 					t.WallType = 0;
 					t.HalfBlock = false;
 					t.Slope = 0;
@@ -866,10 +866,10 @@ public sealed class FloatingIslandStructure : IStructure
 				ctx.Chunk.SetTileWithoutDirty(lx, ly, t);
 			}
 		}
-		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalFloatingIslandsVersion && ctx.Geometry.GetChunkCoord(gx, gy) == ctx.Coord &&
+		if (ctx.Geometry.GetChunkCoord(gx, gy) == ctx.Coord &&
 			!ctx.Chunk.Chests.Exists(chest => chest.GlobalX == gx && chest.Y == gy))
 		{
-			StoredItem reward = new() { Tag = ItemIO.Save(new Item(itemId)) };
+			TagCompound reward = ItemIO.Save(new Item(itemId));
 			ctx.Chunk.Chests.Add(new StoredChest { GlobalX = gx, Y = gy, Items = new[] { reward } });
 		}
 	}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Terraria;
 using Terraria.ID;
@@ -268,7 +268,7 @@ public sealed class JungleChestsPlacementPass : ChunkGenPass
                 tile.HalfBlock = false;
                 tile.Inactive = false;
                 tile.LiquidAmount = 0;
-                tile.LiquidKind = LiquidKind.None;
+                tile.LiquidType = (ushort)LiquidID.Water;
                 ctx.Chunk[localX + dx, localY + dy] = tile;
             }
         }

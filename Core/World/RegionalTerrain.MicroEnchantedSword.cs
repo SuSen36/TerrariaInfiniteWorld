@@ -1,6 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -71,7 +71,7 @@ internal sealed partial class RegionalTerrain
             {
                 if (x < val.X - 40 || x > val.X + 40 || y < val.Y || y > val.Y + 40) return;
                 if (Cell(x, y).HasTile) return;
-                Cell(x, y, true).LiquidKind = LiquidKind.Water;
+                Cell(x, y, true).LiquidType = (ushort)LiquidID.Water;
                 Cell(x, y, true).LiquidAmount = byte.MaxValue;
             });
             VisitMicroCells(shapeData, (x, y) =>

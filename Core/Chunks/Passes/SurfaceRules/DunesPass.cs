@@ -223,14 +223,14 @@ public sealed class DunesPass : ChunkGenPass
                 tile.TileType = 0;
                 tile.FrameX = 0;
                 tile.FrameY = 0;
-                ctx.Chunk[localX, y] = ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion ? default : tile;
+                ctx.Chunk[localX, y] = default;
             }
         }
 
         int rise = surfaceGlobalY - topGlobalY;
         int edgeDepth = (int)(Math.Sqrt(Math.Max(1, rise)) * 3.0);
         int fillTop = Math.Max(0, localTop);
-        bool vanillaWrites = ctx.Chunk.GeneratorVersion >= ChunkGenerator.VanillaTileWritesVersion;
+        bool vanillaWrites = true;
         int fillBottom = Math.Min(height - 1, localSurface + edgeDepth - (vanillaWrites ? 1 : 0));
         for (int y = fillTop; y <= fillBottom; y++)
         {

@@ -137,7 +137,7 @@ internal sealed partial class RegionalTerrain
             tile.FrameX = tile.FrameY = 0;
             tile.LiquidAmount = tile.TileColor = tile.WallColor = tile.Slope = 0;
             tile.HalfBlock = tile.CheckingLiquid = tile.InvisibleBlock = tile.InvisibleWall = tile.FullbrightBlock = tile.FullbrightWall = false;
-            tile.LiquidKind = LiquidKind.Water;
+            tile.LiquidType = (ushort)LiquidID.Water;
             if (tile.WallType == 0) tile.WallFrameBits &= 3;
             FrameHouseBlock(at.X, at.Y);
         }

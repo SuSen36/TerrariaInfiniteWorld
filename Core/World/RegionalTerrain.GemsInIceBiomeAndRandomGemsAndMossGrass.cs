@@ -32,7 +32,7 @@ internal sealed partial class RegionalTerrain
             {
                 int x = _random.Next(20, _settings.Width - 20), y = _random.Next(_region._rockLayer, _settings.Height - 300);
                 TileSnapshot tile = Cell(x, y);
-                if (tile.HasTile || tile.LiquidKind == LiquidKind.Lava || tile.WallType == 27 || _settings.StructureRules.IsDungeonWall(tile.WallType)) continue;
+                if (tile.HasTile || tile.LiquidType == LiquidID.Lava || tile.WallType == 27 || _settings.StructureRules.IsDungeonWall(tile.WallType)) continue;
                 int roll = _random.Next(12);
                 PlaceLateGrowth((x, y), 178, roll switch { < 3 => 0, < 6 => 1, < 8 => 2, < 10 => 3, 10 => 4, _ => 5 });
             }
@@ -40,7 +40,7 @@ internal sealed partial class RegionalTerrain
             {
                 int x = _random.Next(20, _settings.Width - 20), y = _random.Next(_region._worldSurface, _settings.Height - 300);
                 TileSnapshot tile = Cell(x, y);
-                if (tile.HasTile || tile.LiquidKind == LiquidKind.Lava || tile.WallType is not (216 or 187)) continue;
+                if (tile.HasTile || tile.LiquidType == LiquidID.Lava || tile.WallType is not (216 or 187)) continue;
                 int minX = x - _random.Next(1, 4), maxX = x + _random.Next(1, 4);
                 int minY = y - _random.Next(1, 4), maxY = y + _random.Next(1, 4);
                 for (int col = minX; col < maxX; col++)

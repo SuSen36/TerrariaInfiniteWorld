@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
@@ -15,11 +15,8 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 封死的蜜块（2x2 蜂蜜被蜂巢块包住），最后一个端点做幼虫台；撒点成功后还会在
 /// 30..90 格距离上追加 0..4 个蜜块斑块。
 ///
-/// 无限世界：撒点次数与世界宽度线性相关，所以把「世界宽度 / 数量」折算成固定列间隔，
-/// 每个 band 一个候选点，只有落在 Jungle 的候选才真的凿。蜂巢形态完全由 band 索引决定，
-/// 同一 band 在任何 chunk 里都重放出同一形状，各 chunk 只落笔自己范围内的格子，接缝天然对齐。
-///
-/// 区域生成在所有附属蜜池完成后，用实际写入边界登记同一座蜂巢。
+/// 区域生成在第49项登记蜂巢和幼虫位置。第98项读取当时的地形重建支撑并放置幼虫。
+/// 旧版按固定间隔重放蜂巢，在建巢时直接放置幼虫。
 /// </summary>
 public sealed class HivesPass : StructurePass
 {
@@ -48,23 +45,44 @@ public sealed class HivesPass : StructurePass
 	private const int SaltCenterY = 4401;
 	private const int SaltShape = 4402;
 
+	internal enum Observation
+	{
+		Hive,
+		Larva
+	}
+
+	private readonly Observation _observation;
 	private readonly int _regionalVersion;
 
 	public HivesPass() : this(0)
 	{
 	}
 
-	public HivesPass(int regionalVersion) : base("Hives", StructureType.Hive, 40, 1.0,
-		category: regionalVersion > 0 ? PassCategory.TerrainShape : PassCategory.StructureAndMacro,
-		writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
+	public HivesPass(int regionalVersion)
+		: this(regionalVersion == ChunkGenerator.RegionalLarvaVersion ? Observation.Larva : Observation.Hive, regionalVersion)
 	{
+	}
+
+	internal HivesPass(Observation observation, int regionalVersion)
+		: base(observation == Observation.Larva ? "Larva" : "Hives",
+			observation == Observation.Larva ? StructureType.Custom : StructureType.Hive,
+			priority: observation == Observation.Larva ? 60 : 40,
+			weight: observation == Observation.Larva ? 0.3 : 1.0,
+			category: observation == Observation.Larva ? PassCategory.ResourceAndObject : regionalVersion > 0 ? PassCategory.TerrainShape : PassCategory.StructureAndMacro,
+			writeScope: observation == Observation.Hive && regionalVersion <= 0 ? PassWriteScope.CrossChunkDirectWrite : PassWriteScope.TargetChunkOnly,
+			randomMode: observation == Observation.Larva && regionalVersion <= 0 ? PassRandomMode.DeterministicHashApproximation : PassRandomMode.CoordinateSeeded)
+	{
+		_observation = observation;
 		_regionalVersion = regionalVersion;
 	}
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-		else ApplyLegacy(ctx);
+		RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
+		if (_observation == Observation.Larva)
+			region.ApplyBatch(ctx, _regionalVersion);
+		else
+			region.ApplyStructureBatch(ctx, _regionalVersion);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)
@@ -316,7 +334,7 @@ public sealed class HivesPass : StructurePass
 		// 原版空腔会带"honey 标记但液体量为 0"的中间态；
 		// 区块模型里没有这个中间态，直接按量决定液体种类，避免序列化出量 0 的蜂蜜。
 		tile.LiquidAmount = filled ? byte.MaxValue : (byte)0;
-		tile.LiquidKind = filled ? LiquidKind.Honey : LiquidKind.None;
+		tile.LiquidType = (ushort)(filled ? LiquidID.Honey : LiquidID.Water);
 		tile.WallType = WallID.HiveUnsafe;
 		tile.Slope = 0;
 		tile.HalfBlock = false;
@@ -336,7 +354,7 @@ public sealed class HivesPass : StructurePass
 		tile.HasTile = true;
 		tile.TileType = TileID.Hive;
 		tile.LiquidAmount = 0;
-		tile.LiquidKind = LiquidKind.None;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		tile.Slope = 0;
 		tile.HalfBlock = false;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
@@ -361,7 +379,7 @@ public sealed class HivesPass : StructurePass
 		tile.HasTile = true;
 		tile.TileType = tileType;
 		tile.LiquidAmount = 0;
-		tile.LiquidKind = LiquidKind.None;
+		tile.LiquidType = (ushort)LiquidID.Water;
 		tile.Slope = 0;
 		tile.HalfBlock = false;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);
@@ -376,7 +394,7 @@ public sealed class HivesPass : StructurePass
 		tile.HasTile = false;
 		tile.TileType = 0;
 		tile.LiquidAmount = amount;
-		tile.LiquidKind = amount > 0 ? LiquidKind.Honey : LiquidKind.None;
+		tile.LiquidType = (ushort)(amount > 0 ? LiquidID.Honey : LiquidID.Water);
 		tile.Slope = 0;
 		tile.HalfBlock = false;
 		ctx.Chunk.SetTileWithoutDirty(lx, ly, tile);

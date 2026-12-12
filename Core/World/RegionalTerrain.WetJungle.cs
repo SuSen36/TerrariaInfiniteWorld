@@ -19,10 +19,9 @@ internal sealed partial class RegionalTerrain
                         for (int row = y - 1; row >= y - 2; row--)
                         {
                             ref TileSnapshot liquid = ref Cell(x, row);
-                            if (liquid.LiquidAmount == byte.MaxValue && liquid.LiquidKind != LiquidKind.None) continue;
+                            if (liquid.LiquidAmount == byte.MaxValue) continue;
                             Cell(x, row, true);
                             liquid.LiquidAmount = byte.MaxValue;
-                            if (liquid.LiquidKind == LiquidKind.None) liquid.LiquidKind = LiquidKind.Water;
                         }
                     }
                     break;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -22,7 +23,7 @@ internal sealed partial class RegionalTerrain
                     FinalMask.Active => tile.HasTile,
                     FinalMask.Water => tile.LiquidAmount != 0,
                     FinalMask.Typed => tile.TileType != 0,
-                    FinalMask.Shimmer => tile.LiquidKind == LiquidKind.Shimmer,
+                    FinalMask.Shimmer => tile.LiquidType == LiquidID.Shimmer,
                     FinalMask.Sapling => tile.TileType == 590,
                     _ => throw new ArgumentOutOfRangeException(nameof(mask))
                 };

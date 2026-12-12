@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -44,7 +45,7 @@ internal sealed partial class RegionalTerrain
             tile.TileColor = tile.WallColor = tile.LiquidAmount = tile.Slope = 0;
             tile.HalfBlock = tile.CheckingLiquid = false;
             tile.InvisibleBlock = tile.InvisibleWall = tile.FullbrightBlock = tile.FullbrightWall = false;
-            tile.LiquidKind = LiquidKind.None;
+            tile.LiquidType = (ushort)LiquidID.Water;
         }
 
         private void PlaceEntranceWall(int x, int y, ushort wall)

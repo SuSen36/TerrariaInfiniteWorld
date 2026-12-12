@@ -1409,7 +1409,7 @@ internal sealed partial class RegionalTerrain
                 {
                     TileSnapshot neighbor = Cell(x,y);
                     if (!neighbor.HasTile || !SolidGenerationMaterial(neighbor.TileType)) sealedIn = false;
-                    if (neighbor.LiquidAmount > 0 && neighbor.LiquidKind == LiquidKind.Lava) { sealedIn = true; break; }
+                    if (neighbor.LiquidAmount > 0 && neighbor.LiquidType == LiquidID.Lava) { sealedIn = true; break; }
                 }
             }
             if (sealedIn || !TileID.Sets.CanBeClearedDuringGeneration[seed.TileType] || grass is (23 or 661 or 199 or 662) && Cell(i,j-1).TileType == 27) return;

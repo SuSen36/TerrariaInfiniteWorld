@@ -93,8 +93,7 @@ public sealed class OasisPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion is int version) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, version);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion!.Value);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -429,7 +428,7 @@ public sealed class OasisPass : ChunkGenPass
         tile.Slope = 0;
         tile.HalfBlock = false;
         tile.LiquidAmount = 0;
-        tile.LiquidKind = LiquidKind.None;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
     }
 
@@ -469,7 +468,7 @@ public sealed class OasisPass : ChunkGenPass
         int localY = ctx.LocalY(globalY);
         TileSnapshot tile = ctx.Chunk[localX, localY];
         tile.LiquidAmount = amount;
-        tile.LiquidKind = LiquidKind.Water;
+        tile.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk.SetTileWithoutDirty(localX, localY, tile);
     }
 

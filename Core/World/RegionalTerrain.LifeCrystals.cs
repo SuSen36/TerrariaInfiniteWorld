@@ -1,4 +1,4 @@
-using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -26,7 +26,7 @@ internal sealed partial class RegionalTerrain
                     TileSnapshot right = Cell(x, y), left = Cell(x - 1, y);
                     if (!left.HasTile || left.Inactive || right.Inactive || !SupportsCrystal(left.TileType)) continue;
                     TileSnapshot upperRight = Cell(x, y - 2), upperLeft = Cell(x - 1, y - 2);
-                    if (upperRight.LiquidKind is LiquidKind.Lava or LiquidKind.Shimmer || upperLeft.LiquidKind == LiquidKind.Lava) continue;
+                    if (upperRight.LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Shimmer || upperLeft.LiquidType == LiquidID.Lava) continue;
                     TileSnapshot lowerRight = Cell(x, y - 1);
                     if (upperRight.HasTile || upperLeft.HasTile || lowerRight.HasTile || Cell(x - 1, y - 1).HasTile) continue;
                     if (lowerRight.WallType is (>= 7 and <= 9) or (>= 94 and <= 99)) continue;

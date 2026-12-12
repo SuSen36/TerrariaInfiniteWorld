@@ -19,15 +19,7 @@ public sealed class DirtWallBackgroundsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalDirtWallBackgroundsVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyDirtWallBackgrounds(ctx);
-        }
-        else
-        {
-            ApplyLegacy(ctx);
-        }
-    }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyDirtWallBackgrounds(ctx);    }
 
     private static void ApplyLegacy(ChunkGenContext ctx)
     {

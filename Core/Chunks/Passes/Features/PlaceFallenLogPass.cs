@@ -1,5 +1,6 @@
 using System;
 using Terraria;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
@@ -75,8 +76,7 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -216,7 +216,7 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
         anchor.Slope = 0;
         anchor.HalfBlock = false;
         anchor.LiquidAmount = 0;
-        anchor.LiquidKind = LiquidKind.None;
+        anchor.LiquidType = (ushort)LiquidID.Water;
         ctx.Chunk[localX, anchorLocalY] = anchor;
     }
 

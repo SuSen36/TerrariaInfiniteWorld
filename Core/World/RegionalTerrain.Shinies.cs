@@ -103,7 +103,7 @@ internal sealed partial class RegionalTerrain
                 && (original != TileID.Sand || y >= _region._worldSurface);
 
             // overRide 控制改类型；addTile 的激活、排液、清熔岩位独立执行。
-            bool fill = web && (!tile.HasTile || tile.LiquidAmount != 0 || tile.LiquidKind is LiquidKind.Lava or LiquidKind.Water);
+            bool fill = web && (!tile.HasTile || tile.LiquidAmount != 0 || tile.LiquidType == LiquidID.Lava);
             if (replace || fill)
             {
                 ref TileSnapshot edited = ref Cell(x, y, true);
@@ -112,7 +112,7 @@ internal sealed partial class RegionalTerrain
                 {
                     edited.HasTile = true;
                     edited.LiquidAmount = 0;
-                    if (edited.LiquidKind is LiquidKind.Lava or LiquidKind.Water) edited.LiquidKind = LiquidKind.None;
+                    if (edited.LiquidType == LiquidID.Lava) edited.LiquidType = (ushort)LiquidID.Water;
                 }
             }
         }

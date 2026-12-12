@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -51,7 +52,7 @@ internal sealed partial class RegionalTerrain
                 if (t.TileType != Sand || y >= _worldSurface) t.TileType = 0;
                 t.HasTile = true;
                 t.LiquidAmount = 0;
-                t.LiquidKind = LiquidKind.None;
+                t.LiquidType = (ushort)LiquidID.Water;
             }
             if ((layers & WaveLayer.Mountain) != 0 && !t.HasTile) { t.TileType = 0; t.HasTile = true; }
             if ((layers & WaveLayer.Stone) != 0 && (t.TileType == 0 || t.TileType == Sand && y >= _worldSurface)) t.TileType = 1;
@@ -72,14 +73,13 @@ internal sealed partial class RegionalTerrain
                 if (hit >= (int)HoleHit.Water)
                 {
                     t.LiquidAmount = byte.MaxValue;
-                    t.LiquidKind = hit == (int)HoleHit.Lava ? LiquidKind.Lava : LiquidKind.Water;
+                    t.LiquidType = (ushort)(hit == (int)HoleHit.Lava ? LiquidID.Lava : LiquidID.Water);
                 }
             }
             if ((layers & (WaveLayer.SurfaceTunnel | WaveLayer.WetTunnel)) != 0 || (layers & WaveLayer.SurfaceRunner) != 0 && t.TileType != Sand) t.HasTile = false;
             if ((layers & WaveLayer.WetTunnel) != 0)
             {
                 t.LiquidAmount = byte.MaxValue;
-                if (t.LiquidKind == LiquidKind.None) t.LiquidKind = LiquidKind.Water;
             }
             cell.Initialized = true;
         }

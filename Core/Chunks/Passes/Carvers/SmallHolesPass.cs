@@ -29,10 +29,7 @@ public sealed class SmallHolesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSmallHolesVersion)
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyHoleMask(ctx, RegionalCave.SmallHoles);
-        else
-            ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyHoleMask(ctx, RegionalCave.SmallHoles);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

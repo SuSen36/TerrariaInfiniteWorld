@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -86,8 +87,7 @@ public sealed class CaveWallsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -286,7 +286,7 @@ public sealed class CaveWallsPass : ChunkGenPass
             for (int y = minY; y <= maxY; y++)
             {
                 TileSnapshot tile = ctx.Chunk[x, y];
-                if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava)
+                if (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava)
                 {
                     return true;
                 }

@@ -126,7 +126,6 @@ internal sealed partial class RegionalTerrain
         {
             ref TileSnapshot tile = ref Cell(x, y, true);
             tile.LiquidAmount = byte.MaxValue;
-            if (tile.LiquidKind == LiquidKind.None) tile.LiquidKind = LiquidKind.Water;
         }
     }
 }

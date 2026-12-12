@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -14,7 +15,7 @@ internal sealed partial class RegionalTerrain
             {
                 if (x < 10 || x >= _settings.Width - 10 || y < _region._worldSurface || y >= _settings.Height - 100) continue;
                 TileSnapshot start = Cell(x, y);
-                if (start.HasTile || start.LiquidAmount == 0 || start.LiquidKind == LiquidKind.Lava && !_settings.Remix) continue;
+                if (start.HasTile || start.LiquidAmount == 0 || start.LiquidType == LiquidID.Lava && !_settings.Remix) continue;
                 int floor = y;
                 while (floor <= _settings.Height - 50 && !Cell(x, floor).HasTile && Cell(x, floor).LiquidAmount > 0) floor++;
                 if (floor > _settings.Height - 50 || Cell(x, floor).TileType is not (147 or 161)) continue;

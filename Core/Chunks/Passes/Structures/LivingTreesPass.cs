@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 
@@ -16,7 +15,7 @@ public sealed class LivingTreesPass : StructurePass
 	private const int SearchRadius = 3;
 
 	private readonly int _regionalVersion;
-	internal bool UsesRegionalTerrain => _regionalVersion > 0;
+	internal bool UsesRegionalTerrain => true;
 
 	public LivingTreesPass() : this(0)
 	{
@@ -36,8 +35,7 @@ public sealed class LivingTreesPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-		else ApplyLegacy(ctx);
+		ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

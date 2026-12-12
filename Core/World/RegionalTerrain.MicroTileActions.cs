@@ -263,7 +263,7 @@ internal sealed partial class RegionalTerrain
                     long globalX = checked(_geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0)) + left);
                     // 31×31 蜂巢在两列两行内测湿，下一行的液面需高于格内第 7.5 像素。
                     bool wet = false;
-                    LiquidKind liquid = default;
+                    ushort liquid = default;
                     for (int col = left; !wet && col < left + 2; col++)
                     for (int row = top; !wet && row < top + 2; row++)
                     {
@@ -274,7 +274,7 @@ internal sealed partial class RegionalTerrain
                             wet = source.LiquidAmount > 0;
                         }
                         else wet = source.LiquidAmount > (row == top ? 0 : 136);
-                        liquid = source.LiquidKind;
+                        liquid = source.LiquidType;
                     }
                     MicroProjectiles.Add(new(new GlobalTilePosition(globalX, top), wet, liquid, true));
                 }
@@ -297,8 +297,8 @@ internal sealed partial class RegionalTerrain
                     4 => ground.TileType is 53 or 116, 5 => ground.TileType is 57 or 633,
                     6 => ground.TileType is 147 or 161 or 163 or 164 or 200, _ => true
                 };
-                if (style == 5 && herb.TileType != 82 && herb.LiquidKind == LiquidKind.Lava) herb.TileType = (ushort)(herb.LiquidAmount > 16 ? 84 : 83);
-                if (style is >= 0 and <= 6 && style != 5 && herb.LiquidKind == LiquidKind.Lava && herb.LiquidAmount > 0) valid = false;
+                if (style == 5 && herb.TileType != 82 && herb.LiquidType == LiquidID.Lava) herb.TileType = (ushort)(herb.LiquidAmount > 16 ? 84 : 83);
+                if (style is >= 0 and <= 6 && style != 5 && herb.LiquidType == LiquidID.Lava && herb.LiquidAmount > 0) valid = false;
             }
             if (!valid && _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion) KillDecorationTile(x, y);
             else if (!valid) ExcavateMicroTrack(x, y);

@@ -112,7 +112,7 @@ internal sealed partial class RegionalTerrain
                             }
                             else
                             {
-                                if (Cell(num2, j).LiquidKind != LiquidKind.Shimmer)
+                                if (Cell(num2, j).LiquidType != LiquidID.Shimmer)
                                 {
                                     PlaceLateObject(num2,j,(ushort)num3,num4);
                                 }
@@ -436,7 +436,7 @@ internal sealed partial class RegionalTerrain
                             {
                                 flag5 = true;
                             }
-                            else if (Cell(num33, num34).LiquidKind != LiquidKind.Shimmer)
+                            else if (Cell(num33, num34).LiquidType != LiquidID.Shimmer)
                             {
                                 flag5 = PlaceLatePile(num33, num34, num36, num35, 185);
                             }
@@ -828,7 +828,7 @@ internal sealed partial class RegionalTerrain
         private bool PlaceLatePile(int x, int y, int style, int rowStyle, ushort type)
                 {
                     int width = rowStyle == 1 ? 2 : 1;
-                    bool valid = Cell(x, y).LiquidKind != LiquidKind.Lava;
+                    bool valid = Cell(x, y).LiquidType != LiquidID.Lava;
                     for (int col = x; col < x + width; col++) valid &= !Cell(col, y).HasTile && LateSupport(col,y+1);
                     if (valid)
                         for (int offset = 0; offset < width; offset++)

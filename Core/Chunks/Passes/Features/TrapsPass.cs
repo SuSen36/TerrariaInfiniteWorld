@@ -1,5 +1,6 @@
 using System;
 using Terraria;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
@@ -93,7 +94,7 @@ public sealed class TrapsPass : StructurePass
     }
 
     internal TrapsPass(int regionalVersion)
-        : base("Traps", global::TerrariaInfiniteWorld.Core.Chunks.StructureType.Custom, 15, 1.0f,
+        : base("Traps", StructureType.Custom, 15, 1.0f,
         writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
     {
         _regionalVersion = regionalVersion;
@@ -101,8 +102,7 @@ public sealed class TrapsPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
@@ -154,7 +154,7 @@ public sealed class TrapsPass : StructurePass
             int type = PickType(ctx, band, ctx.GlobalY(anchor));
 
             // 原版 5792-5799：num 处有岩浆时只允许 type 3。
-            bool lavaAtAnchor = anchorTile.LiquidAmount > 0 && anchorTile.LiquidKind == LiquidKind.Lava;
+            bool lavaAtAnchor = anchorTile.LiquidAmount > 0 && anchorTile.LiquidType == LiquidID.Lava;
             if (lavaAtAnchor && type != 3)
             {
                 continue;
@@ -306,7 +306,7 @@ public sealed class TrapsPass : StructurePass
             tile.Slope = 0;
             tile.HalfBlock = false;
             tile.LiquidAmount = 0;
-            tile.LiquidKind = LiquidKind.None;
+            tile.LiquidType = (ushort)LiquidID.Water;
             ctx.Chunk[localX + dx, anchor] = tile;
         }
 

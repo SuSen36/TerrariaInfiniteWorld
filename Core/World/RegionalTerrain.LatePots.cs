@@ -1,6 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -27,7 +25,7 @@ internal sealed partial class RegionalTerrain
 				{
 				}
 				j--;
-				if (Cell(num2, j).LiquidKind != LiquidKind.Shimmer)
+				if (Cell(num2, j).LiquidType != LiquidID.Shimmer)
 				{
 					PlaceTrapObject(num2,j,138,0);
 					PlaceTrapObject(num2 + 2,j,138,0);
@@ -60,7 +58,7 @@ internal sealed partial class RegionalTerrain
                         {
                             if (!flag2)
                             {
-                                if (Cell(x, l).HasTile && LateSolid(Cell(x, l).TileType) && Cell(x, l - 1).LiquidKind != LiquidKind.Lava && Cell(x, l - 1).LiquidKind != LiquidKind.Shimmer)
+                                if (Cell(x, l).HasTile && LateSolid(Cell(x, l).TileType) && Cell(x, l - 1).LiquidType != LiquidID.Lava && Cell(x, l - 1).LiquidType != LiquidID.Shimmer)
                                 {
                                     flag2 = true;
                                 }
@@ -115,7 +113,7 @@ internal sealed partial class RegionalTerrain
                                 {
                                     style = _random.Next(13, 16);
                                 }
-                                if (!OceanDepths(x, l) && Cell(x, l).LiquidKind != LiquidKind.Shimmer && TryLatePot(x, l, style))
+                                if (!OceanDepths(x, l) && Cell(x, l).LiquidType != LiquidID.Shimmer && TryLatePot(x, l, style))
                                 {
                                     flag = true;
                                     break;

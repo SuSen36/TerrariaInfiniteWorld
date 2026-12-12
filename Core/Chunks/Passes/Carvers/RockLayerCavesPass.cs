@@ -1,5 +1,4 @@
 using TerrariaInfiniteWorld.Core.World;
-using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 
@@ -23,18 +22,7 @@ public sealed class RockLayerCavesPass : ChunkGenPass
     {
         int rockY = (int)ctx.RockLayerBase;
         int maxY = ctx.MaxTilesY - 1;
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalRockLayerCavesVersion)
-        {
-            ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyHoleMask(ctx, RegionalCave.RockLayer);
-        }
-        else if (rockY < maxY)
-        {
-            PatchScatterChunk.Run(
-                ctx, SaltCave, 0.00013 * ChunkTiles, searchRadius: 12,
-                minY: rockY, maxY: maxY,
-                minStrength: 6, maxStrength: 20,
-                minSteps: 50, maxSteps: 300,
-                typeSelector: band => ctx.Hash(band, SaltFlood) % 10 == 0 ? -2 : -1);
-        }
+                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyHoleMask(ctx, RegionalCave.RockLayer);
+        
     }
 }

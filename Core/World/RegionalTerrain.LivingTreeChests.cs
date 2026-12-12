@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
 
@@ -67,7 +68,7 @@ internal sealed partial class RegionalTerrain
             int leftSlope = -1, rightSlope = -1;
             for (; k < _settings.Height - 10; k++)
             {
-                if (Cell(i, k).LiquidKind == LiquidKind.Shimmer) return false;
+                if (Cell(i, k).LiquidType == LiquidID.Shimmer) return false;
                 leftSlope = rightSlope = -1;
                 if (trySlope && Cell(i, k).HasTile && SolidGenerationMaterial(Cell(i, k).TileType))
                 {
@@ -154,7 +155,7 @@ internal sealed partial class RegionalTerrain
             {
                 if (!StructureSupport(x, k) || _settings.StructureRules.IsBoulder(Cell(x, k).TileType)) allowed = false;
                 for (int y = k - 2; y < k; y++)
-                    if (Cell(x, y).HasTile && !BreaksForChest(Cell(x, y).TileType) || Cell(x, y).LiquidAmount != 0 && Cell(x, y).LiquidKind == LiquidKind.Lava) allowed = false;
+                    if (Cell(x, y).HasTile && !BreaksForChest(Cell(x, y).TileType) || Cell(x, y).LiquidAmount != 0 && Cell(x, y).LiquidType == LiquidID.Lava) allowed = false;
             }
             if (allowed && nearCheck)
                 for (int x = Math.Max(0, i - 27); x < Math.Min(_settings.Width, i + 23) && allowed; x++)

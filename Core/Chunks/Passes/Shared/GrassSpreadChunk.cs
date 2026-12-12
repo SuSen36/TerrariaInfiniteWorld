@@ -69,7 +69,7 @@ public static class GrassSpreadChunk
                     break;
                 }
 
-                if (neighbour.LiquidAmount > 0 && neighbour.LiquidKind == LiquidKind.Lava)
+                if (neighbour.LiquidAmount > 0 && neighbour.LiquidType == LiquidID.Lava)
                 {
                     allSolid = true;
                     break;

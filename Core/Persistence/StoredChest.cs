@@ -1,3 +1,6 @@
+using System;
+using Terraria.ModLoader.IO;
+
 namespace TerrariaInfiniteWorld.Core.Persistence;
 
 /// <summary>
@@ -14,6 +17,6 @@ public sealed class StoredChest
 	/// <summary>箱子的自定义名称。</summary>
 	public string Name { get; set; } = string.Empty;
 
-	/// <summary>箱子内的物品数组。</summary>
-	public StoredItem[] Items { get; set; } = System.Array.Empty<StoredItem>();
+	/// <summary>下标对应原版槽位，中间空槽为 null，末尾空槽省略。</summary>
+	public TagCompound?[] Items { get; set; } = Array.Empty<TagCompound?>();
 }

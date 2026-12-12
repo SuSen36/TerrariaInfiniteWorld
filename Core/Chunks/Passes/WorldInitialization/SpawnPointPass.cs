@@ -25,7 +25,7 @@ public sealed class SpawnPointPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSpawnPointVersion && ctx.ChunkStartX >= 0 && ctx.ChunkStartX < ctx.TerrainProfile.Regions!.Width)
+        if (ctx.ChunkStartX >= 0 && ctx.ChunkStartX < ctx.TerrainProfile.Regions!.Width)
             ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalSpawnPointVersion);
     }
 }

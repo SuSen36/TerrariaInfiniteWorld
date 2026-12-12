@@ -1,7 +1,6 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
-using TerrariaInfiniteWorld.Core.Chunks;
+using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -44,7 +43,7 @@ internal sealed partial class RegionalTerrain
                         if (Cell(col, row).LiquidAmount == 0) return;
                         if (Cell(col, row).HasTile && Cell(col, row).TileType is (21 or 467 or 226 or 237)) return;
                         MicroSetTile(col, row, 162, true);
-                        Cell(col, row, true).LiquidKind = LiquidKind.Water;
+                        Cell(col, row, true).LiquidType = (ushort)LiquidID.Water;
                         Cell(col, row, true).LiquidAmount = 0;
                     });
                 });

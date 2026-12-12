@@ -1,7 +1,7 @@
 ﻿using System;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -35,14 +35,13 @@ public sealed class SlushPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regional) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalSlushVersion);
-        else ApplyLegacy(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalSlushVersion);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)
     {
         // 原版 snowTop 就是 worldSurface，雪原从地表那一行开始。
-        RegionalTerrain? region = ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSnowVersion ? ctx.TerrainProfile.RegionAt(ctx.ChunkStartX) : null;
+        RegionalTerrain? region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
         int start = region == null ? 0 : ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
         int topY = region?.Snow.Top ?? (int)ctx.WorldSurfaceBase;
         if (topY <= 0 || topY >= ctx.MaxTilesY)

@@ -390,13 +390,7 @@ internal static class VanillaPersistenceAdapter
 				}
 
 				TagCompound tag = SaveTileEntity(tileEntity);
-				chunk.TileEntities.Add(new StoredTileEntity
-				{
-					HasPosition = true,
-					GlobalX = globalX,
-					Y = tileEntity.Position.Y,
-					Tag = tag
-				});
+				chunk.TileEntities.Add(new StoredTileData(globalX, tileEntity.Position.Y, tag));
 			}
 		}
 	}
@@ -418,11 +412,7 @@ internal static class VanillaPersistenceAdapter
 					continue;
 				}
 
-				chunk.PressurePlates.Add(new StoredPressurePlate
-				{
-					GlobalX = globalX,
-					Y = point.Y
-				});
+				chunk.PressurePlates.Add(new GlobalTilePosition(globalX, point.Y));
 			}
 		}
 	}
@@ -450,10 +440,7 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			chunk.Npcs.Add(new StoredNpc
-			{
-				Tag = SaveNpc(npc, window)
-			});
+			chunk.Npcs.Add(SaveNpc(npc, window));
 		}
 	}
 
@@ -489,12 +476,7 @@ internal static class VanillaPersistenceAdapter
 					continue;
 				}
 
-				chunk.ModTiles.Add(new StoredModTileData
-				{
-					GlobalX = globalX,
-					Y = localY,
-					Tag = tag
-				});
+				chunk.ModTiles.Add(new StoredTileData(globalX, localY, tag));
 			}
 		}
 	}
@@ -531,13 +513,7 @@ internal static class VanillaPersistenceAdapter
 					continue;
 				}
 
-				chunk.ModContainers.Add(new StoredModContainerData
-				{
-					HasPosition = true,
-					GlobalX = globalX,
-					Y = localY,
-					Tag = tag
-				});
+				chunk.ModContainers.Add(new StoredTileData(globalX, localY, tag));
 			}
 		}
 	}
@@ -563,17 +539,12 @@ internal static class VanillaPersistenceAdapter
 				continue;
 			}
 
-			chunk.ModContainers.Add(new StoredModContainerData
+			TagCompound tag = new()
 			{
-				HasPosition = true,
-				GlobalX = globalX,
-				Y = itemFrame.Position.Y,
-				Tag = new TagCompound
-				{
-					["kind"] = "itemFrame",
-					["item"] = itemTag
-				}
-			});
+				["kind"] = "itemFrame",
+				["item"] = itemTag
+			};
+			chunk.ModContainers.Add(new StoredTileData(globalX, itemFrame.Position.Y, tag));
 		}
 	}
 
@@ -655,21 +626,18 @@ internal static class VanillaPersistenceAdapter
 		return deferredLiquids;
 	}
 
-	private static StoredItem[] CaptureItems(Item[] items)
+	private static TagCompound?[] CaptureItems(Item[] items)
 	{
-		StoredItem[] storedItems = new StoredItem[Chest.maxItems];
-		for (int i = 0; i < storedItems.Length; i++)
+		int count = Math.Min(items.Length, Chest.maxItems);
+		while (count > 0 && (items[count - 1] == null || items[count - 1].IsAir)) count--;
+		TagCompound?[] slots = count == 0 ? Array.Empty<TagCompound?>() : new TagCompound?[count];
+		for (int i = 0; i < count; i++)
 		{
-			Item item = i < items.Length ? items[i] : null;
-			storedItems[i] = new StoredItem
-			{
-				Tag = item == null || item.IsAir
-					? new TagCompound()
-					: ItemIO.Save(item)
-			};
+			Item item = items[i];
+			if (item == null || item.IsAir) continue;
+			slots[i] = ItemIO.Save(item);
 		}
-
-		return storedItems;
+		return slots;
 	}
 
 	private static TagCompound SaveTileEntity(TileEntity tileEntity)
@@ -1142,7 +1110,8 @@ internal static class VanillaPersistenceAdapter
 			};
 			for (int i = 0; i < Chest.maxItems; i++)
 			{
-				chest.item[i] = RestoreItem(i < storedChest.Items.Length ? storedChest.Items[i] : null);
+				TagCompound? item = i < storedChest.Items.Length ? storedChest.Items[i] : null;
+				chest.item[i] = item is { Count: > 0 } ? ItemIO.Load(item) : new Item();
 			}
 
 			Main.chest[index] = chest;
@@ -1183,24 +1152,11 @@ internal static class VanillaPersistenceAdapter
 	{
 		lock (TileEntity.EntityCreationLock)
 		{
-			foreach (StoredTileEntity storedTileEntity in chunk.TileEntities)
+			foreach (StoredTileData entry in chunk.TileEntities)
 			{
-				TagCompound tag = storedTileEntity.Tag;
-				if (storedTileEntity.HasPosition)
-				{
-					tag["globalX"] = storedTileEntity.GlobalX;
-					tag["y"] = storedTileEntity.Y;
-				}
-
-				long globalX = tag.GetLong("globalX");
-				int y = tag.GetInt("y");
-				if (!window.ContainsGlobal(globalX, y))
-				{
-					continue;
-				}
-				int localX = window.ToLocalX(globalX);
-
-				TileEntity tileEntity = RestoreTileEntity(tag, localX, y);
+				if (!window.ContainsGlobal(entry.GlobalX, entry.Y)) continue;
+				int localX = window.ToLocalX(entry.GlobalX);
+				TileEntity tileEntity = RestoreTileEntity(entry.Tag, new Point16(localX, entry.Y));
 				if (tileEntity == null)
 				{
 					continue;
@@ -1222,15 +1178,15 @@ internal static class VanillaPersistenceAdapter
 	{
 		lock (PressurePlateHelper.EntityCreationLock)
 		{
-			foreach (StoredPressurePlate storedPressurePlate in chunk.PressurePlates)
+			foreach (GlobalTilePosition plate in chunk.PressurePlates)
 			{
-				if (!window.ContainsGlobal(storedPressurePlate.GlobalX, storedPressurePlate.Y))
+				if (!window.ContainsGlobal(plate.X, plate.Y))
 				{
 					continue;
 				}
-				int localX = window.ToLocalX(storedPressurePlate.GlobalX);
+				int localX = window.ToLocalX(plate.X);
 
-				PressurePlateHelper.PressurePlatesPressed[new Point(localX, storedPressurePlate.Y)] = new bool[255];
+				PressurePlateHelper.PressurePlatesPressed[new Point(localX, plate.Y)] = new bool[255];
 				PressurePlateHelper.NeedsFirstUpdate = true;
 			}
 		}
@@ -1238,9 +1194,8 @@ internal static class VanillaPersistenceAdapter
 
 	private static void RestoreNpcs(ChunkData chunk, ActiveWindow window, IReadOnlySet<NpcPersistenceKey>? carriedNpcs)
 	{
-		foreach (StoredNpc storedNpc in chunk.Npcs)
+		foreach (TagCompound tag in chunk.Npcs)
 		{
-			TagCompound tag = storedNpc.Tag;
 			long globalTileX = tag.GetLong("globalTileX");
 			int tileY = tag.GetInt("tileY");
 			if (!window.ContainsGlobal(globalTileX, tileY))
@@ -1267,7 +1222,7 @@ internal static class VanillaPersistenceAdapter
 
 	private static void RestoreModTiles(ChunkData chunk, ActiveWindow window)
 	{
-		foreach (StoredModTileData storedModTile in chunk.ModTiles)
+		foreach (StoredTileData storedModTile in chunk.ModTiles)
 		{
 			if (!window.ContainsGlobal(storedModTile.GlobalX, storedModTile.Y))
 			{
@@ -1281,40 +1236,35 @@ internal static class VanillaPersistenceAdapter
 
 	private static void RestoreModContainers(ChunkData chunk, ActiveWindow window)
 	{
-		foreach (StoredModContainerData storedModContainer in chunk.ModContainers)
+		foreach (StoredTileData entry in chunk.ModContainers)
 		{
-			TagCompound tag = storedModContainer.Tag;
-			if (storedModContainer.HasPosition)
-			{
-				tag["globalX"] = storedModContainer.GlobalX;
-				tag["y"] = storedModContainer.Y;
-			}
-
-			string kind = tag.GetString("kind");
+			if (!window.ContainsGlobal(entry.GlobalX, entry.Y)) continue;
+			Point16 position = new(window.ToLocalX(entry.GlobalX), entry.Y);
+			string kind = entry.Tag.GetString("kind");
 			if (kind == "mannequin")
-			{
-				RestoreMannequinEquipment(tag, window);
-			}
-			else if (kind == "itemFrame")
-			{
-				RestoreItemFrame(tag, window);
-			}
+				RestoreMannequinEquipment(entry.Tag, position);
+			else if (kind == "itemFrame" && TileEntity.ByPosition.TryGetValue(position, out TileEntity entity) && entity is TEItemFrame frame)
+				ItemIO.Load(frame.item, entry.Tag.GetCompound("item"));
 		}
 	}
 
 	internal static void RestoreLiquids(ChunkData chunk, ActiveWindow window, int start = 0)
 	{
-		List<StoredLiquid> restoredDeferredLiquids = new();
-		for (int index = start; index < chunk.Liquids.Count; index++)
+		List<StoredLiquid> liquids = chunk.Liquids;
+		int removed = 0;
+		int index = start;
+		for (; index < liquids.Count && Liquid.numLiquid < Main.liquid.Length; index++)
 		{
-			StoredLiquid storedLiquid = chunk.Liquids[index];
+			StoredLiquid storedLiquid = liquids[index];
+			// 按原槽位压紧已处理段，避免误删 start 之前或尚未入队的同值记录。
+			if (removed > 0) liquids[index - removed] = storedLiquid;
 			if (!window.ContainsGlobal(storedLiquid.GlobalX, storedLiquid.Y))
 			{
 				continue;
 			}
 
 			int localX = window.ToLocalX(storedLiquid.GlobalX);
-			if (!IsSafeLiquidUpdateLocation(localX, storedLiquid.Y) || Liquid.numLiquid >= Main.liquid.Length)
+			if (!IsSafeLiquidUpdateLocation(localX, storedLiquid.Y))
 			{
 				continue;
 			}
@@ -1332,32 +1282,25 @@ internal static class VanillaPersistenceAdapter
 			liquid.kill = storedLiquid.Kill;
 			liquid.delay = storedLiquid.Delay;
 			Liquid.numLiquid++;
-			if (storedLiquid.Deferred)
-			{
-				restoredDeferredLiquids.Add(storedLiquid);
-			}
+			if (storedLiquid.Deferred) removed++;
 		}
 
-		foreach (StoredLiquid restoredDeferredLiquid in restoredDeferredLiquids)
+		if (removed > 0)
 		{
-			chunk.Liquids.Remove(restoredDeferredLiquid);
-		}
-
-		if (restoredDeferredLiquids.Count > 0)
-		{
+			liquids.RemoveRange(index - removed, removed);
 			chunk.Dirty = true;
 		}
 	}
 
 	internal static void RestoreLiquidBuffers(ChunkData chunk, ActiveWindow window, int start = 0)
 	{
-		for (int index = start; index < chunk.LiquidBuffers.Count; index++)
+		for (int index = start; index < chunk.LiquidBuffers.Count && LiquidBuffer.numLiquidBuffer < Main.liquidBuffer.Length; index++)
 		{
 			StoredLiquidBuffer storedLiquidBuffer = chunk.LiquidBuffers[index];
 			if (!window.ContainsGlobal(storedLiquidBuffer.GlobalX, storedLiquidBuffer.Y))
 				continue;
 			int localX = window.ToLocalX(storedLiquidBuffer.GlobalX);
-			if (!IsSafeLiquidUpdateLocation(localX, storedLiquidBuffer.Y) || LiquidBuffer.numLiquidBuffer >= Main.liquidBuffer.Length)
+			if (!IsSafeLiquidUpdateLocation(localX, storedLiquidBuffer.Y))
 			{
 				continue;
 			}
@@ -1384,16 +1327,9 @@ internal static class VanillaPersistenceAdapter
 			&& y <= chunkBottom;
 	}
 
-	private static Item RestoreItem(StoredItem? storedItem)
+	private static TileEntity? RestoreTileEntity(TagCompound tag, Point16 position)
 	{
-		return storedItem == null || storedItem.Tag.Count == 0
-			? new Item()
-			: ItemIO.Load(storedItem.Tag);
-	}
-
-	private static TileEntity? RestoreTileEntity(TagCompound tag, int localX, int y)
-	{
-		TileEntity tileEntity;
+		TileEntity? tileEntity;
 		if (tag.GetString("mod") == "Terraria")
 		{
 			if (tag.ContainsKey("binary"))
@@ -1404,39 +1340,30 @@ internal static class VanillaPersistenceAdapter
 			{
 				int type = tag.GetInt("type");
 				tileEntity = TileEntity.manager.GenerateInstance(type);
-				if (tileEntity == null)
-				{
-					return null;
-				}
-
-				tileEntity.type = (byte)type;
+				if (tileEntity != null) tileEntity.type = (byte)type;
 			}
-
-			if (tileEntity == null)
-			{
-				return null;
-			}
-		}
-		else if (ModContent.TryFind<ModTileEntity>(tag.GetString("mod"), tag.GetString("name"), out ModTileEntity modTileEntity))
-		{
-			tileEntity = ModTileEntity.ConstructFromBase(modTileEntity);
-			tileEntity.type = (byte)modTileEntity.Type;
 		}
 		else
 		{
-			UnloadedTileEntity unloadedTileEntity = ModContent.GetInstance<UnloadedTileEntity>();
-			tileEntity = ModTileEntity.ConstructFromBase(unloadedTileEntity);
-			tileEntity.type = (byte)unloadedTileEntity.Type;
+			// 占位实体把原模组身份保存在 data 中。旧存档可能经过多次缺模组读写。
+			ModTileEntity found;
+			while (ModContent.TryFind(tag.GetString("mod"), tag.GetString("name"), out found)
+				&& found is UnloadedTileEntity && tag.ContainsKey("data"))
+			{
+				tag = tag.GetCompound("data");
+			}
+			ModTileEntity prototype = found ?? ModContent.GetInstance<UnloadedTileEntity>();
+			tileEntity = ModTileEntity.ConstructFromBase(prototype);
+			tileEntity.type = (byte)prototype.Type;
 		}
 
-		tileEntity.Position = new Point16(localX, y);
-		if (tileEntity is UnloadedTileEntity)
+		if (tileEntity != null)
 		{
-			tileEntity.LoadData(tag);
-		}
-		else if (tag.ContainsKey("data"))
-		{
-			tileEntity.LoadData(tag.GetCompound("data"));
+			tileEntity.Position = position;
+			if (tileEntity is UnloadedTileEntity)
+				tileEntity.LoadData((TagCompound)tag.Clone());
+			else if (tag.ContainsKey("data"))
+				tileEntity.LoadData((TagCompound)tag.GetCompound("data").Clone());
 		}
 
 		return tileEntity;
@@ -1585,14 +1512,10 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
-	private static void RestoreMannequinEquipment(TagCompound tag, ActiveWindow window)
+	private static void RestoreMannequinEquipment(TagCompound tag, Point16 location)
 	{
-		long globalX = tag.GetLong("globalX");
-		int y = tag.GetInt("y");
-		if (!window.ContainsGlobal(globalX, y))
-			return;
-		int localX = window.ToLocalX(globalX);
-
+		int localX = location.X;
+		int y = location.Y;
 		Tile left = Main.tile[localX, y];
 		if (!left.HasTile || (left.TileType != TileID.Mannequin && left.TileType != TileID.Womannequin))
 		{
@@ -1626,21 +1549,6 @@ internal static class VanillaPersistenceAdapter
 		{
 			left.TileFrameX += (short)(100 * slot);
 		}
-	}
-
-	private static void RestoreItemFrame(TagCompound tag, ActiveWindow window)
-	{
-		long globalX = tag.GetLong("globalX");
-		int y = tag.GetInt("y");
-		if (!window.ContainsGlobal(globalX, y))
-			return;
-		int localX = window.ToLocalX(globalX);
-		if (!TileEntity.ByPosition.TryGetValue(new Point16(localX, y), out TileEntity tileEntity) || tileEntity is not TEItemFrame itemFrame)
-		{
-			return;
-		}
-
-		ItemIO.Load(itemFrame.item, tag.GetCompound("item"));
 	}
 
 	private static TileEntity RestoreTileEntityBinary(byte[] data)

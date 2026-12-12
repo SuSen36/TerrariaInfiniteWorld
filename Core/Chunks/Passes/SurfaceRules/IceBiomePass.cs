@@ -1,7 +1,7 @@
 ﻿using Terraria;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.World;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
@@ -20,9 +20,7 @@ public sealed class IceBiomePass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalSnowVersion)
-		{
-			RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
+					RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
 			RegionalTerrain.RegionalSnow snow = region.Snow;
 			int start = ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
 			for (int y = 0; y < ctx.Geometry.Height; y++)
@@ -44,8 +42,6 @@ public sealed class IceBiomePass : BiomePass
 					ctx.Chunk.SetTileWithoutDirty(x, y, tile);
 				}
 			}
-		}
-		else ApplyLegacy(ctx);
 	}
 
 	private static void ApplyLegacy(ChunkGenContext ctx)

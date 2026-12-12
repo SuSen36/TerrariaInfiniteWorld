@@ -137,7 +137,7 @@ internal sealed partial class RegionalTerrain
             {
                 return result;
             }
-            if ((Cell(x, num).HasTile && Cell(x, num).TileType != 71) || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidKind is not (LiquidKind.None or LiquidKind.Water))
+            if ((Cell(x, num).HasTile && Cell(x, num).TileType != 71) || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidType != LiquidID.Water)
             {
                 return result;
             }
@@ -146,7 +146,7 @@ internal sealed partial class RegionalTerrain
                 num--;
             }
             num++;
-            if (Cell(x, num).HasTile || Cell(x, num - 1).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidKind is not (LiquidKind.None or LiquidKind.Water))
+            if (Cell(x, num).HasTile || Cell(x, num - 1).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidType != LiquidID.Water)
             {
                 return result;
             }

@@ -178,7 +178,7 @@ internal sealed partial class RegionalTerrain
                     for (int j = top; j < bottom; j++)
                     {
                         double dy = (j-cy)*2.3, distance = Math.Sqrt(dx*dx + dy*dy);
-                        if (distance < radius*0.8 && Cell(i,j).LiquidKind == LiquidKind.Lava) Cell(i,j,true).LiquidAmount = 0;
+                        if (distance < radius*0.8 && Cell(i,j).LiquidType == LiquidID.Lava) Cell(i,j,true).LiquidAmount = 0;
                         bool carve = distance < radius*0.2 && j < cy;
                         if (!carve && distance >= radius*0.4*(0.95 + _random.NextDouble()*0.1)) continue;
                         ref TileSnapshot tile = ref Cell(i,j,true);
@@ -215,7 +215,7 @@ internal sealed partial class RegionalTerrain
             if (y > _region._holeWaterLine && tile.LiquidAmount > 0)
             {
                 tile.LiquidAmount = 0;
-                if (tile.LiquidKind is LiquidKind.Lava or LiquidKind.Water) tile.LiquidKind = LiquidKind.None;
+                if (tile.LiquidType == LiquidID.Lava) tile.LiquidType = (ushort)LiquidID.Water;
             }
         }
 
@@ -236,7 +236,7 @@ internal sealed partial class RegionalTerrain
                             {
                                 ref TileSnapshot near = ref Cell(col,row);
                                 if (!near.HasTile || near.TileType is 165 or 187 or 484 or 485) exposed = true;
-                                if (near.LiquidKind == LiquidKind.Lava && near.LiquidAmount > 0) { exposed = false; break; }
+                                if (near.LiquidType == LiquidID.Lava && near.LiquidAmount > 0) { exposed = false; break; }
                             }
                         if (exposed)
                         {

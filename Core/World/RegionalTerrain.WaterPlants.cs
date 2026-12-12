@@ -1,4 +1,5 @@
 using System.Drawing;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -229,7 +230,7 @@ internal sealed partial class RegionalTerrain
             }
             for (int i = 0; i < 3; i++)
             {
-                if (Cell(x, y - i).LiquidAmount == 0 || Cell(x, y - i).LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+                if (Cell(x, y - i).LiquidAmount == 0 || Cell(x, y - i).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
                 {
                     return false;
                 }
@@ -302,7 +303,7 @@ internal sealed partial class RegionalTerrain
             num = num2 - 1;
             while (Cell(x, num).LiquidAmount > 0 && num > 50)
             {
-                if ((Cell(x, num).HasTile && Cell(x, num).TileType != 519) || Cell(x, num).LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+                if ((Cell(x, num).HasTile && Cell(x, num).TileType != 519) || Cell(x, num).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
                 {
                     flag = true;
                 }
@@ -485,7 +486,7 @@ internal sealed partial class RegionalTerrain
             {
                 return false;
             }
-            if (Cell(x, num).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+            if (Cell(x, num).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
             {
                 return false;
             }
@@ -494,7 +495,7 @@ internal sealed partial class RegionalTerrain
                 num--;
             }
             num++;
-            if (Cell(x, num).HasTile || Cell(x, num - 1).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+            if (Cell(x, num).HasTile || Cell(x, num - 1).HasTile || Cell(x, num).LiquidAmount == 0 || Cell(x, num).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
             {
                 return false;
             }
@@ -596,7 +597,7 @@ internal sealed partial class RegionalTerrain
 
         private void CheckLilyPad(int x, int y)
         {
-            if (Cell(x, y).LiquidKind is LiquidKind.Lava or LiquidKind.Honey or LiquidKind.Shimmer)
+            if (Cell(x, y).LiquidType is (ushort)LiquidID.Lava or (ushort)LiquidID.Honey or (ushort)LiquidID.Shimmer)
             {
                 KillDecorationTile(x, y);
                 return;
