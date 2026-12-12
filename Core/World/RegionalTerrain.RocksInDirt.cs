@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -56,6 +55,7 @@ internal sealed partial class RegionalTerrain
             int y = random.Next(_surfaceHigh, _rockHigh + 1);
             runner.Run((x, y), (random.Next(2, 7), random.Next(2, 23), 0, 0));
         }
+        BlendMaterialFootprintAtRegionEdges(runner.Touched, TileID.Stone);
         return runner.Touched.ToLookup(point => geometry.GetChunkCoord(point.X, point.Y));
     }
 }

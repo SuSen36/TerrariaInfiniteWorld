@@ -49,6 +49,8 @@ internal sealed partial class RegionalTerrain
             }
         }
 
+        BlendMaterialFootprintAtRegionEdges(runner.Touched, TileID.ClayBlock);
+
         // 前两项只改类型。仅浅层有命中的列需要从前序地形查询首个实块。
         SurfaceTileReader terrain = new(this, includeMountains: true);
         int[] firstActive = new int[Settings.Width];
@@ -56,7 +58,8 @@ internal sealed partial class RegionalTerrain
         int stop = _worldSurface - 1;
         foreach (int x in runner.Touched.Where(p => p.Y < stop + ClaySurfaceDepth - 1).Select(p => p.X).Distinct())
         {
-            if (x < ClayEdgeMargin || x >= Settings.Width - ClayEdgeMargin) continue;
+            if (Settings.ColumnMode != TerrainColumnMode.Continuous &&
+                (x < ClayEdgeMargin || x >= Settings.Width - ClayEdgeMargin)) continue;
             int y = 1;
             while (y < stop && !terrain.Read(x, y).Active) y++;
             if (y < stop) firstActive[x] = y;

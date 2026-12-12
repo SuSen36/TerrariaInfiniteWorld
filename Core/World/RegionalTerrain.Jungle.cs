@@ -85,18 +85,18 @@ internal sealed partial class RegionalTerrain
             JungleBlock block = new();
             WaveCell[] cells = _region.LoadSurfaceCaveChunk(key);
             int left = x - x % _geometry.Width, top = y - y % _geometry.Height;
+            Func<int, int, bool> active = (col, row) => _mountains.Read(col, row).Active;
             for (int col = left; col < left + _geometry.Width; col++)
             {
                 int limit = _region._worldSurface + Math.Min(MaxDirtWallDepth, _region._dirtWallDepths.Value[col] + 1);
                 if (_wallStart[col] < 0 && top < limit && col > 0 && col < _settings.Width - 1)
                 {
-                    bool last = false;
                     _wallStart[col] = limit;
-                    for (int row = 0; row < limit; row++)
+                    for (int row = 1; row < limit; row++)
                     {
-                        bool active = _mountains.Read(col - 1, row).Active && _mountains.Read(col, row).Active && _mountains.Read(col + 1, row).Active;
-                        if (last && active) { _wallStart[col] = row; break; }
-                        last = active;
+                        if (!_region.HasDirtWallRoof((col, row), active)) continue;
+                        _wallStart[col] = row;
+                        break;
                     }
                 }
                 for (int row = top; row < Math.Min(top + _geometry.Height, _settings.Height); row++)

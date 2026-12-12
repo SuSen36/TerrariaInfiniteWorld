@@ -2908,7 +2908,7 @@ internal sealed partial class RegionalTerrain
                 FrameDecorationMaterial(x, y, reset);
                 if (_version < ChunkGenerator.RegionalVinesVersion && before.HasTile && before.TileType == 178) FrameDecorationGem(x, y);
                 else if (before.HasTile && before.TileType == 443) FrameDecorationGeyser(x, y);
-                else if (_suffixSolid == null && before.HasTile && before.TileType == 165 && !_checkingDecoration) CheckTight(x, y);
+                else if (_latePassSolid == null && before.HasTile && before.TileType == 165 && !_checkingDecoration) CheckTight(x, y);
                 else if (before.HasTile && before.TileType is 5 or 72) CheckTree(x, y);
                 else if (before.HasTile && before.TileType is 616 or 596) CheckTreeWithSettings(x, y, before.TileType);
                 else if (_version == ChunkGenerator.RegionalStalacVersion && before.HasTile && before.TileType is >= 583 and <= 589) FrameFinalTree(x, y, before.TileType);

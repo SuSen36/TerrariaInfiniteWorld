@@ -40,10 +40,10 @@ internal sealed partial class RegionalTerrain
             _settleCapacity = reducedMaxLiquids ? 5000 : ActiveLiquidLimit + 1;
             if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion)
             {
-                _suffixSolid![10] = _suffixSolid[138] = _suffixSolid[190] = _suffixSolid[191] = _suffixSolid[192] = _suffixSolid[484] = _suffixSolid[546] = false;
-                _suffixSolid[379] = true;
-                SuffixCandidates suffix = _region._suffixCandidates!;
-                _underworldWetRows = suffix.LiquidRows ?? throw new InvalidOperationException("Missing post-Larva liquid index.");
+                _latePassSolid![10] = _latePassSolid[138] = _latePassSolid[190] = _latePassSolid[191] = _latePassSolid[192] = _latePassSolid[484] = _latePassSolid[546] = false;
+                _latePassSolid[379] = true;
+                LatePassIndex latePass = _region._latePassIndex!;
+                _underworldWetRows = latePass.LiquidRows ?? throw new InvalidOperationException("Missing post-Larva liquid index.");
             }
             else
             {
@@ -80,7 +80,7 @@ internal sealed partial class RegionalTerrain
                     IndexSettleColumn(x, y);
                 }
             }
-            if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion) _region._suffixCandidates!.LiquidRows = null;
+            if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion) _region._latePassIndex!.LiquidRows = null;
             _underworldWetRows = [];
             _settleActive = new();
             _settleBuffer = new();
@@ -88,6 +88,8 @@ internal sealed partial class RegionalTerrain
             int removalThreshold = _settings.LiquidServerMode ? SettleCycles : 8;
             for (int round = 0; round <= 10; round++)
             {
+                if (round == 10 && _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion &&
+                    _settings.ColumnMode == TerrainColumnMode.Continuous) ApplyUnderworldSeamPools();
                 RebuildSettleQueue();
                 if (round == 10) break;
                 int budget = (_settleActive.Count + _settleBuffer.Count) * 5;

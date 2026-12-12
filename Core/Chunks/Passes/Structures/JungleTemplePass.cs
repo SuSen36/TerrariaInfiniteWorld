@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Biomes;
 
@@ -7,14 +7,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// <summary>
 /// 丛林神庙放置器。对应原版 "Jungle Temple"（WorldGen.cs L11932-12022 → makeTemple L26739）。
 ///
-/// 两条路径按 _regionalVersion 分流：
-///   - 新世界（GeneratorVersion=115）在管线里注册两次：版本 56 走 RegionalTerrain.GenerateJungleTemple
-///     建外壳、房间与地表入口竖井，版本 76 走 FurnishTemple 放宝箱、压力板/飞镖机关、雕像与家具。
-///     丛林蜥蜴砖门、3×2 祭坛 frame 与被洞穴打穿后的破口修补（CleanTempleBrick）都在区域实现里。
-///     神庙实体（丛林蜥蜴、飞蛇、石巨人）按原版语义在运行时刷怪，生成期只经 TempleState → GenVars
-///     传递结构范围，不放置 NPC。
-///   - 旧存档走 ApplyLegacy 的简化实现：固定三层房间 + 一条错位竖直走廊，只在顶层房间侧壁留门洞，
-///     祭坛单格占位；不建竖井、砖门、宝箱机关与多格 frame。
+/// 三个观察边界只共享实现类型，不合并调度：先建造神庙，随后布置内部，最后展开祭坛。
+/// 区域路径分别消费版本 56、76、110 的结果，旧版本在对应边界保留原有的简化算法。
+/// 祭坛单格占位与后续展开分离；区域祭坛读取 TempleState，而非扫描图格。
 ///
 /// legacy 为什么不再是"世界唯一"：
 ///   原版这个 Pass 全世界只跑一次：按 dungeonSide 取反侧、在岩层与 Main.maxTilesY-500 之间
@@ -27,8 +22,15 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// legacy 跨 chunk 规则：起源只由锚点 chunk 创建并登记；邻 chunk 一律重放（注册表命中、或按锚点坐标
 ///   重新推导），所有写入都裁剪到 [chunkMinX, chunkMaxX)，不做跨 chunk 直写。
 /// </summary>
-public sealed class JungleTemplePass : StructurePass
+public sealed partial class JungleTemplePass : StructurePass
 {
+	internal enum Observation
+	{
+		Shell,
+		Furnishing,
+		Altars
+	}
+
 	// 226 = TileID.LihzahrdBrick；87 = WallID.LihzahrdBrickUnsafe；237 = TileID.LihzahrdAltar。
 	private const ushort LihzahrdBrickTile = 226;
 	private const ushort LihzahrdBrickWall = 87;
@@ -55,23 +57,58 @@ public sealed class JungleTemplePass : StructurePass
 	private const int SaltCorridor = 7105;
 	private const int SaltDoor = 7106;
 
+	private readonly Observation _observation;
 	private readonly int _regionalVersion;
 
 	public JungleTemplePass() : this(0)
 	{
 	}
 
-	public JungleTemplePass(int regionalVersion) : base(regionalVersion == ChunkGenerator.RegionalTempleVersion ? "Temple" : "Jungle Temple", StructureType.JungleTemple, priority: 90, 1.5,
-		category: regionalVersion > 0 ? PassCategory.TerrainShape : PassCategory.StructureAndMacro,
-		writeScope: regionalVersion > 0 ? PassWriteScope.TargetChunkOnly : PassWriteScope.CrossChunkDirectWrite)
+	public JungleTemplePass(int regionalVersion)
+		: this(regionalVersion == ChunkGenerator.RegionalTempleVersion ? Observation.Furnishing : Observation.Shell, regionalVersion)
 	{
+	}
+
+	internal JungleTemplePass(Observation observation, int regionalVersion)
+		: base(observation switch
+		{
+			Observation.Furnishing => "Temple",
+			Observation.Altars => "Lihzahrd Altars",
+			_ => "Jungle Temple"
+		}, StructureType.JungleTemple,
+		priority: observation == Observation.Furnishing && regionalVersion <= 0 ? 95 : 90,
+		weight: observation == Observation.Altars || (observation == Observation.Furnishing && regionalVersion <= 0) ? 0.5 : 1.5,
+		category: observation != Observation.Altars && regionalVersion > 0 ? PassCategory.TerrainShape : PassCategory.StructureAndMacro,
+		readScope: observation != Observation.Shell && regionalVersion <= 0 ? PassReadScope.TargetChunkOnly : PassReadScope.GlobalLogicalWorld,
+		writeScope: observation == Observation.Shell && regionalVersion <= 0 ? PassWriteScope.CrossChunkDirectWrite : PassWriteScope.TargetChunkOnly,
+		randomMode: observation != Observation.Shell && regionalVersion <= 0 ? PassRandomMode.DeterministicHashApproximation : PassRandomMode.CoordinateSeeded)
+	{
+		_observation = observation;
 		_regionalVersion = regionalVersion;
 	}
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-		else ApplyLegacy(ctx);
+		if (_regionalVersion > 0)
+		{
+			// 祭坛仅投影图格；外壳和内部摆件还要投影结构起源、引用或箱子。
+			if (_observation == Observation.Altars)
+				ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+			else
+				ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+		}
+		else if (_observation == Observation.Furnishing)
+		{
+			ApplyLegacyFurnishing(ctx);
+		}
+		else if (_observation == Observation.Altars)
+		{
+			ApplyLegacyAltars(ctx);
+		}
+		else
+		{
+			ApplyLegacy(ctx);
+		}
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)
@@ -212,8 +249,8 @@ public sealed class JungleTemplePass : StructurePass
 		// 祭坛摆在最底层房间正中：原版也是最后才生成祭坛房，位置语义保持一致。
 		PutAltar(ctx, cx, innerMaxY, chunkMinX, chunkMaxX);
 
-		// 门洞开在顶层房间侧壁。原版这条缺口接的是地表竖井（未实现），所以只凿穿侧壁厚度，
-		// 留一个 2 宽 4 高的入口，但不向外延伸任何通道。
+		// legacy 路径未建地表竖井：门洞只凿穿顶层房间侧壁厚度，留 2 宽 4 高入口，不向外延伸通道。
+		// 区域版本（RegionalTerrain.JungleTemple.cs:700-813）已实现完整入口通道，不经此段。
 		int doorSide = ctx.HashRange(seed, SaltDoor, 0, 2) == 0 ? -1 : 1;
 		long doorEdge = doorSide < 0 ? cx - HalfWidth : cx + HalfWidth;
 		for (int dy = 10; dy < 14; dy++)

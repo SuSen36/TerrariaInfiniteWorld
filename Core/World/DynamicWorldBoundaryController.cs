@@ -1,6 +1,5 @@
 using System;
 using Terraria;
-using TerrariaInfiniteWorld.Core.Config;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -15,11 +14,11 @@ public sealed class DynamicWorldBoundaryController
 	private const float VanillaPlayerBorderPixels = 640f;
 	/// <summary>边界预留像素余量，避免玩家精确到达边缘时触发重新居中。</summary>
 	private const float PlayerBoundarySlackPixels = 96f;
-	private readonly InfiniteWorldConfig _config;
+	private readonly int _recenterThresholdTiles;
 
-	public DynamicWorldBoundaryController(InfiniteWorldConfig config)
+	public DynamicWorldBoundaryController(int recenterThresholdTiles)
 	{
-		_config = config;
+		_recenterThresholdTiles = recenterThresholdTiles;
 	}
 
 	public void Apply(ActiveWindow? window, bool generated, bool leftEdgeGenerated, bool rightEdgeGenerated)
@@ -30,8 +29,8 @@ public sealed class DynamicWorldBoundaryController
 			return;
 		}
 
-		float lockedLeftWorld = Math.Max(0f, _config.RecenterThresholdTiles * TileSizeInPixels - VanillaPlayerBorderPixels - PlayerBoundarySlackPixels);
-		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _config.RecenterThresholdTiles) * TileSizeInPixels + VanillaPlayerBorderPixels + PlayerBoundarySlackPixels);
+		float lockedLeftWorld = Math.Max(0f, _recenterThresholdTiles * TileSizeInPixels - VanillaPlayerBorderPixels - PlayerBoundarySlackPixels);
+		float lockedRightWorld = Math.Min(window.Width * TileSizeInPixels, (window.Width - _recenterThresholdTiles) * TileSizeInPixels + VanillaPlayerBorderPixels + PlayerBoundarySlackPixels);
 		// 玩家碰撞与群系查询仍以当前 Main.tile 为界，加载完相邻块后由窗口平移开放新区域。
 		Main.leftWorld = leftEdgeGenerated ? 0f : lockedLeftWorld;
 		Main.rightWorld = rightEdgeGenerated ? window.Width * TileSizeInPixels : lockedRightWorld;

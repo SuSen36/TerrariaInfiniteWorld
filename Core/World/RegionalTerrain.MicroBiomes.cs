@@ -32,7 +32,7 @@ internal sealed partial class RegionalTerrain
         private void GenerateMicroBiomes()
         {
             _lateInput = _region._batch[ChunkGenerator.RegionalPilesVersion - ChunkGenerator.RegionalMarbleVersion]!._lateInput;
-            _lateSolid = _suffixSolid;
+            _lateSolid = _latePassSolid;
             _smoothFrameTables = CreateSmoothFrameMaterials(_settings);
             Array.Copy(_lateSolid, _smoothFrameTables.Solid, _smoothFrameTables.Solid.Length);
             _coastalFrameEnabled = true;

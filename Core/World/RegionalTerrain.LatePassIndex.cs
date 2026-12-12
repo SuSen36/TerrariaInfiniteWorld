@@ -6,11 +6,11 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private SuffixCandidates? _suffixCandidates;
+    private LatePassIndex? _latePassIndex;
     private FinalPassIndex? _finalPassIndex;
     internal (long Min, long Max)? InitialLateJungleBounds { get; private set; }
 
-    private sealed class SuffixCandidates(TerrainRegionSettings settings, int surface, int target)
+    private sealed class LatePassIndex(TerrainRegionSettings settings, int surface, int target)
     {
         internal readonly int Target = target;
         internal ulong[][]? LiquidRows = target >= ChunkGenerator.RegionalSettleLiquidsAgainVersion ? new ulong[settings.Height][] : null;
@@ -60,9 +60,9 @@ internal sealed partial class RegionalTerrain
 
     private sealed partial class BatchField
     {
-        internal bool[]? _suffixSolid;
+        internal bool[]? _latePassSolid;
 
-        private void ObserveSuffix(SuffixCandidates index, long globalX, int y, TileSnapshot tile)
+        private void ObserveLatePass(LatePassIndex index, long globalX, int y, TileSnapshot tile)
         {
             if (_version < ChunkGenerator.RegionalSettleLiquidsAgainVersion && index.LiquidRows is { } rows)
             {

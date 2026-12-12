@@ -22,6 +22,7 @@ internal sealed partial class RegionalTerrain
             int y = random.Next(_rockLow, Settings.Height);
             runner.Run((x, y), (random.Next(2, 6), random.Next(2, 40), 0, 0));
         }
+        BlendMaterialFootprintAtRegionEdges(runner.Touched, TileID.Dirt);
         // 颠倒世界各列的起始行使用最后一条轨迹之后的随机状态。
         int[] remixStart = Settings.Remix ? new int[Settings.Width] : Array.Empty<int>();
         for (int x = 0; x < remixStart.Length; x++) remixStart[x] = _worldSurface + random.Next(-1, 3);

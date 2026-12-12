@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -25,7 +22,7 @@ internal sealed partial class RegionalTerrain
                 int style = roll switch { < 3 => 0, < 6 => 1, < 8 => 2, < 10 => 3, 10 => 4, _ => 5 };
                 for (int col = minX; col < maxX; col++)
                 for (int row = minY; row < maxY; row++)
-                    if (!Cell(col, row).HasTile) PlaceSuffixGrowth((col, row), 178, style);
+                    if (!Cell(col, row).HasTile) PlaceLateGrowth((col, row), 178, style);
             }
         }
 
@@ -37,7 +34,7 @@ internal sealed partial class RegionalTerrain
                 TileSnapshot tile = Cell(x, y);
                 if (tile.HasTile || tile.LiquidKind == LiquidKind.Lava || tile.WallType == 27 || _settings.StructureRules.IsDungeonWall(tile.WallType)) continue;
                 int roll = _random.Next(12);
-                PlaceSuffixGrowth((x, y), 178, roll switch { < 3 => 0, < 6 => 1, < 8 => 2, < 10 => 3, 10 => 4, _ => 5 });
+                PlaceLateGrowth((x, y), 178, roll switch { < 3 => 0, < 6 => 1, < 8 => 2, < 10 => 3, 10 => 4, _ => 5 });
             }
             for (int attempt = 0; attempt < _settings.Width; attempt++)
             {
@@ -48,27 +45,27 @@ internal sealed partial class RegionalTerrain
                 int minY = y - _random.Next(1, 4), maxY = y + _random.Next(1, 4);
                 for (int col = minX; col < maxX; col++)
                 for (int row = minY; row < maxY; row++)
-                    if (!Cell(col, row).HasTile) PlaceSuffixGrowth((col, row), 178, 6);
+                    if (!Cell(col, row).HasTile) PlaceLateGrowth((col, row), 178, 6);
             }
         }
 
         private void GenerateMossGrass()
         {
-            foreach ((long globalX, ulong[]?[] groups) in _region._suffixCandidates!.Columns)
+            foreach ((long globalX, ulong[]?[] groups) in _region._latePassIndex!.Columns)
             {
                 int x = ChunkGeometry.FloorMod(globalX, _settings.Width);
-                foreach (int y in SuffixCandidates.Rows(groups[6]))
+                foreach (int y in LatePassIndex.Rows(groups[6]))
                 {
                     if (!InsideDecorationRegion(x, y, 5) || !Cell(x, y).HasTile) continue;
-                    if (!Cell(x - 1, y).HasTile) PlaceSuffixGrowth((x - 1, y), 184, 0);
-                    if (!Cell(x + 1, y).HasTile) PlaceSuffixGrowth((x + 1, y), 184, 0);
-                    if (!Cell(x, y - 1).HasTile) PlaceSuffixGrowth((x, y - 1), 184, 0);
-                    if (!Cell(x, y + 1).HasTile) PlaceSuffixGrowth((x, y + 1), 184, 0);
+                    if (!Cell(x - 1, y).HasTile) PlaceLateGrowth((x - 1, y), 184, 0);
+                    if (!Cell(x + 1, y).HasTile) PlaceLateGrowth((x + 1, y), 184, 0);
+                    if (!Cell(x, y - 1).HasTile) PlaceLateGrowth((x, y - 1), 184, 0);
+                    if (!Cell(x, y + 1).HasTile) PlaceLateGrowth((x, y + 1), 184, 0);
                 }
             }
         }
 
-        private void PlaceSuffixGrowth((int X, int Y) at, ushort type, int style)
+        private void PlaceLateGrowth((int X, int Y) at, ushort type, int style)
         {
             (int x, int y) = at;
             if (!PreparePlantPlacement(at, type)) return;
@@ -93,16 +90,16 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        internal void FrameSuffixDecoration(int x, int y, int material)
+        internal void FrameLateDecoration(int x, int y, int material)
         {
             if (material == 165) CheckTight(x, y);
             else if (material == 178) FrameDecorationGem(x, y);
-            else if (material == 184) FrameSuffixMoss(x, y);
+            else if (material == 184) FrameLateMoss(x, y);
             else if (material == 185) FrameSmallPile(x, y);
             else if (!_destroyingPile) CheckLargePile(x, y);
         }
 
-        private void FrameSuffixMoss(int x, int y)
+        private void FrameLateMoss(int x, int y)
         {
             int variant = _random.Next(3) * 18;
             for (int side = 0; side <= 4; side++)

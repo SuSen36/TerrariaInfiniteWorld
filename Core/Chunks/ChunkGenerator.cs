@@ -417,7 +417,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new MossPass(ActiveVersion >= RegionalMossVersion ? RegionalMossVersion : 0));
 
 		// === 阶段16: 墙壁/树 ===
-		pipeline.AddPass(ActiveVersion >= RegionalTempleVersion ? new JungleTemplePass(RegionalTempleVersion) : new TemplePass());
+		pipeline.AddPass(new JungleTemplePass(JungleTemplePass.Observation.Furnishing, ActiveVersion >= RegionalTempleVersion ? RegionalTempleVersion : 0));
 		pipeline.AddPass(new CaveWallsPass(ActiveVersion >= RegionalCaveWallsVersion ? RegionalCaveWallsVersion : 0));
 		pipeline.AddPass(new JungleTreesPass(ActiveVersion >= RegionalJungleTreesVersion ? RegionalJungleTreesVersion : 0));
 		if (ActiveVersion >= RegionalFloatingIslandHousesVersion)
@@ -461,7 +461,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new SettleLiquidsAgainPass(ActiveVersion >= RegionalSettleLiquidsAgainVersion ? RegionalSettleLiquidsAgainVersion : 0));
 		pipeline.AddPass(new CactusPalmCoralPass(ActiveVersion >= RegionalCactusPalmCoralVersion ? RegionalCactusPalmCoralVersion : 0));
 		pipeline.AddPass(new TileCleanupPass(ActiveVersion >= RegionalTileCleanupVersion ? RegionalTileCleanupVersion : 0));
-		pipeline.AddPass(new LihzahrdAltarsPass(ActiveVersion >= RegionalLihzahrdAltarsVersion ? RegionalLihzahrdAltarsVersion : 0));
+		pipeline.AddPass(new JungleTemplePass(JungleTemplePass.Observation.Altars, ActiveVersion >= RegionalLihzahrdAltarsVersion ? RegionalLihzahrdAltarsVersion : 0));
 		pipeline.AddPass(new MicroBiomesPass(ActiveVersion >= RegionalMicroBiomesVersion ? RegionalMicroBiomesVersion : 0));
 		pipeline.AddPass(new WaterPlantsPass(ActiveVersion >= RegionalWaterPlantsVersion ? RegionalWaterPlantsVersion : 0));
 		pipeline.AddPass(new StalacPass(ActiveVersion >= RegionalStalacVersion ? RegionalStalacVersion : 0));

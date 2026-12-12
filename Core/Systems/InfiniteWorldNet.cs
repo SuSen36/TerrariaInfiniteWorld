@@ -19,7 +19,14 @@ internal enum InfiniteWorldPacketType : byte
 	GlobalPingBroadcast,
 	PrepareRespawn,
 	RespawnPrepared,
-	LayoutAcknowledged
+	LayoutAcknowledged,
+	PlayerRestoreResult,
+	PlayerRestoreApplied,
+	PrepareLayout,
+	LayoutPrepared,
+	CancelLayout,
+	LayoutProjected,
+	LayoutReady
 }
 
 /// <summary>玩家全局位置同步状态。</summary>
@@ -67,7 +74,7 @@ internal static class InfiniteWorldNet
 
 	public static void SendPlayerRestorePosition(int playerId, InfiniteWorldPlayerSyncState state)
 	{
-		if (Main.netMode != NetmodeID.MultiplayerClient || !state.HasPosition)
+		if (Main.netMode != NetmodeID.MultiplayerClient)
 		{
 			return;
 		}
@@ -75,8 +82,12 @@ internal static class InfiniteWorldNet
 		ModPacket packet = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
 		packet.Write((byte)InfiniteWorldPacketType.PlayerRestorePosition);
 		packet.Write((byte)playerId);
-		packet.Write(state.GlobalPixelX);
-		packet.Write(state.PixelY);
+		packet.Write(state.HasPosition);
+		if (state.HasPosition)
+		{
+			packet.Write(state.GlobalPixelX);
+			packet.Write(state.PixelY);
+		}
 		packet.Send();
 	}
 
@@ -148,11 +159,20 @@ internal static class InfiniteWorldNet
 					player.AwaitingRespawn = false;
 				}
 				break;
-			case InfiniteWorldPacketType.LayoutAcknowledged when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
-				long revision = reader.ReadInt64();
+			case InfiniteWorldPacketType.LayoutPrepared or InfiniteWorldPacketType.LayoutProjected or InfiniteWorldPacketType.LayoutAcknowledged
+				when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				long token = type == InfiniteWorldPacketType.LayoutPrepared ? reader.ReadUInt32() : reader.ReadInt64();
 				InfiniteWorldPlayer sender = Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>();
-				if (sender.PendingLayoutRevision == revision)
-					sender.PendingLayoutRevision = null;
+				if (Netplay.Clients[whoAmI].State == InfiniteWorldSystem.PlayingState && Netplay.Clients[whoAmI].IsConnected() &&
+					ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
+					sender.Handoff = sender.Handoff.Confirm(type, token);
+				break;
+			case InfiniteWorldPacketType.PrepareLayout when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().PrepareClientLayout(reader.ReadInt64(),
+					(reader.ReadUInt32(), reader.ReadInt32(), reader.ReadInt32()));
+				break;
+			case InfiniteWorldPacketType.CancelLayout or InfiniteWorldPacketType.LayoutReady when Main.netMode == NetmodeID.MultiplayerClient:
+				ModContent.GetInstance<InfiniteWorldSystem>().ReceiveLayoutSignal(type, reader.ReadInt64());
 				break;
 			case InfiniteWorldPacketType.WindowState:
 				ReceiveWindowState(reader);
@@ -162,6 +182,21 @@ internal static class InfiniteWorldNet
 				break;
 			case InfiniteWorldPacketType.PlayerRestorePosition:
 				ReceivePlayerRestorePosition(reader, whoAmI);
+				break;
+			case InfiniteWorldPacketType.PlayerRestoreResult when Main.netMode == NetmodeID.MultiplayerClient:
+				bool placed = reader.ReadBoolean();
+				long restoreRevision = placed ? reader.ReadInt64() : -1;
+				InfiniteWorldPlayerSyncState result = placed ? new(true, reader.ReadDouble(), reader.ReadSingle()) : default;
+				Main.LocalPlayer.GetModPlayer<InfiniteWorldPlayer>().ReceiveRestoreResult(result, restoreRevision);
+				break;
+			case InfiniteWorldPacketType.PlayerRestoreApplied when Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers:
+				InfiniteWorldPlayer joining = Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>();
+				if (joining.AwaitingRestoreAck && joining.JoinPlaced)
+				{
+					joining.AwaitingRestoreAck = false;
+					joining.JoinPlaced = false;
+					joining.JoinTarget = null;
+				}
 				break;
 			case InfiniteWorldPacketType.TownNpcHomeTruth:
 				ReceiveTownNpcHomeTruth(reader);
@@ -180,14 +215,10 @@ internal static class InfiniteWorldNet
 		if (Main.netMode == NetmodeID.MultiplayerClient)
 		{
 			InfiniteWorldWindowSyncState state = InfiniteWorldWindowSyncState.Read(reader, (Main.maxTilesX, Main.maxTilesY));
-			ModContent.GetInstance<InfiniteWorldSystem>().ReceiveWindowState(state);
+			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+			system.ReceiveWindowState(state);
 			if (state.IsInfiniteWorld && state.Initialized)
-			{
-				ModPacket ack = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
-				ack.Write((byte)InfiniteWorldPacketType.LayoutAcknowledged);
-				ack.Write(state.Revision);
-				ack.Send();
-			}
+				system.ReceiveLayoutSignal(InfiniteWorldPacketType.WindowState, state.Revision);
 		}
 	}
 
@@ -199,46 +230,49 @@ internal static class InfiniteWorldNet
 			? new InfiniteWorldPlayerSyncState(true, reader.ReadDouble(), reader.ReadSingle())
 			: default;
 
-		if (playerId < 0 || playerId >= Main.maxPlayers)
-		{
+		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+		if (playerId >= Main.maxPlayers || !system.IsInfiniteWorld)
 			return;
-		}
 
-		if (Main.netMode == NetmodeID.Server && playerId != whoAmI)
+		Player player = Main.player[playerId];
+		InfiniteWorldPlayer peer = player.GetModPlayer<InfiniteWorldPlayer>();
+		if (Main.netMode == NetmodeID.Server && playerId == whoAmI && Netplay.Clients[whoAmI].State == InfiniteWorldSystem.PlayingState
+			&& !peer.Handoff.Suspended && !peer.AwaitingRestoreAck)
 		{
-			return;
+			// 客户端的位置变化只触发广播。坐标由服务端已接受的移动和当前映射共同确定。
+			InfiniteWorldPlayerSyncState position = system.TryCapturePlayerPosition(player, out double globalX, out float pixelY)
+				? new InfiniteWorldPlayerSyncState(true, globalX, pixelY) : default;
+			SendPlayerPosition(playerId, position, ignoreClient: whoAmI);
 		}
-
-		Main.player[playerId].GetModPlayer<InfiniteWorldPlayer>().ReceiveNetPosition(state);
-		if (Main.netMode == NetmodeID.Server)
+		else if (Main.netMode == NetmodeID.MultiplayerClient && (!hasPosition || (double.IsFinite(state.GlobalPixelX) && float.IsFinite(state.PixelY))))
 		{
-			SendPlayerPosition(playerId, state, ignoreClient: whoAmI);
+			peer.ReceiveNetPosition(state);
 		}
 	}
 
 	private static void ReceivePlayerRestorePosition(BinaryReader reader, int whoAmI)
 	{
 		int playerId = reader.ReadByte();
-		double globalPixelX = reader.ReadDouble();
-		float pixelY = reader.ReadSingle();
-		if (Main.netMode != NetmodeID.Server || playerId < 0 || playerId >= Main.maxPlayers || playerId != whoAmI)
+		InfiniteWorldPlayerSyncState requested = reader.ReadBoolean() ? new(true, reader.ReadDouble(), reader.ReadSingle()) : default;
+		if (Main.netMode == NetmodeID.Server && (uint)whoAmI < Main.maxPlayers && playerId == whoAmI)
 		{
-			return;
+			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+			InfiniteWorldPlayer joining = Main.player[whoAmI].GetModPlayer<InfiniteWorldPlayer>();
+			(bool placed, long revision, InfiniteWorldPlayerSyncState actual) = system.RestoreServerJoin(joining, requested);
+			// 预热或握手未完成也要应答。普通位置广播不承担确认职责。
+			ModPacket reply = ModContent.GetInstance<TerrariaInfiniteWorld>().GetPacket();
+			reply.Write((byte)InfiniteWorldPacketType.PlayerRestoreResult);
+			reply.Write(placed);
+			if (placed)
+			{
+				reply.Write(revision);
+				reply.Write(actual.GlobalPixelX);
+				reply.Write(actual.PixelY);
+				SendPlayerPosition(playerId, actual, ignoreClient: whoAmI);
+				NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: whoAmI, number: playerId);
+			}
+			reply.Send(whoAmI);
 		}
-
-		Player player = Main.player[playerId];
-		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
-		if (!system.TryRestorePlayerPosition(player, globalPixelX, pixelY))
-		{
-			return;
-		}
-
-		if (system.TryCapturePlayerPosition(player, out double syncedGlobalPixelX, out float syncedPixelY))
-		{
-			SendPlayerPosition(playerId, new InfiniteWorldPlayerSyncState(true, syncedGlobalPixelX, syncedPixelY));
-		}
-
-		NetMessage.SendData(MessageID.PlayerControls, remoteClient: -1, ignoreClient: -1, number: playerId);
 	}
 
 	private static void ReceiveGlobalPingRequest(BinaryReader reader, int whoAmI)

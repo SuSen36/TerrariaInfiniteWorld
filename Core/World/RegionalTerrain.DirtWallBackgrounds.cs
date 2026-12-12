@@ -36,24 +36,20 @@ internal sealed partial class RegionalTerrain
             TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
             int stride = ctx.Chunk.Width;
             // 本次调用只改墙，active 可在相邻三列间复用；每次 Apply 都重新读取输入。
-            byte[] activeColumns = new byte[DirtWallCachedColumns * rowEnd];
+            int cachedRows = rowEnd + 1;
+            byte[] activeColumns = new byte[DirtWallCachedColumns * cachedRows];
+            Func<int, int, bool> active = IsActive;
             for (int column = first; column < end; column++)
             {
-                Array.Clear(activeColumns, ((column + 1) % DirtWallCachedColumns) * rowEnd, rowEnd);
+                Array.Clear(activeColumns, ((column + 1) % DirtWallCachedColumns) * cachedRows, cachedRows);
                 int limit = Math.Min(rowEnd, _worldSurface + depths[column] + 1);
                 int x = column - columnStart;
                 int firstWall = limit;
-                bool previousTriplet = false;
-                for (int row = 0; row < limit; row++)
+                for (int row = 1; row < limit; row++)
                 {
-                    bool triplet = HasActiveTriplet(column, row);
-                    // 连续两行各三格 active 时，第二行就是母本首次写墙的行。
-                    if (previousTriplet && triplet)
-                    {
-                        firstWall = row;
-                        break;
-                    }
-                    previousTriplet = triplet;
+                    if (!HasDirtWallRoof((column, row), active)) continue;
+                    firstWall = row;
+                    break;
                 }
 
                 // 上方区块的真实前序只有泥、石、沙；遇到空气时延用上一实块的墙种。
@@ -69,29 +65,42 @@ internal sealed partial class RegionalTerrain
                 }
             }
 
-            bool HasActiveTriplet(int column, int row)
+            bool IsActive(int sample, int row)
             {
-                bool active = true;
-                int y = ctx.LocalY(row);
-                for (int sample = column - 1; sample <= column + 1 && active; sample++)
+                int index = (sample % DirtWallCachedColumns) * cachedRows + row;
+                byte state = activeColumns[index];
+                if (state == 0)
                 {
-                    int index = (sample % DirtWallCachedColumns) * rowEnd + row;
-                    byte state = activeColumns[index];
-                    if (state == 0)
-                    {
-                        int x = sample - columnStart;
-                        active = (uint)x < (uint)ctx.Geometry.Width && (uint)y < (uint)ctx.Geometry.Height
-                            ? tiles[y * stride + x].HasTile
-                            : neighbors.Read(sample, row).Active;
-                        activeColumns[index] = active ? (byte)2 : (byte)1;
-                    }
-                    else
-                    {
-                        active = state == 2;
-                    }
+                    int x = sample - columnStart;
+                    int y = ctx.LocalY(row);
+                    bool occupied = (uint)x < (uint)ctx.Geometry.Width && (uint)y < (uint)ctx.Geometry.Height
+                        ? tiles[y * stride + x].HasTile
+                        : neighbors.Read(sample, row).Active;
+                    state = occupied ? (byte)2 : (byte)1;
+                    activeColumns[index] = state;
                 }
-                return active;
+                return state == 2;
             }
         }
+    }
+
+    private bool HasDirtWallRoof((int X, int Y) tile, Func<int, int, bool> active)
+    {
+        (int x, int y) = tile;
+        bool roof = false;
+        if (active(x, y) && active(x, y - 1))
+        {
+            bool left = Aligned(x - 1);
+            bool right = Aligned(x + 1);
+            roof = left && right;
+            // 连续世界的隧道顶可能逐列错一格。只在中列下方为空、且两侧各有相接的两层顶时补墙。
+            if (!roof && Settings.ColumnMode == TerrainColumnMode.Continuous && y >= 2 && !active(x, y + 1))
+                roof = (left || Staggered(x - 1)) && (right || Staggered(x + 1));
+        }
+        return roof;
+
+        bool Aligned(int column) => active(column, y) && active(column, y - 1);
+        bool Staggered(int column) => (active(column, y - 1) && active(column, y - 2)) ||
+            (active(column, y) && active(column, y + 1));
     }
 }

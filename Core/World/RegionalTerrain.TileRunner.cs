@@ -5,7 +5,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed class RegionalTileRunner(TerrainRegionSettings settings, Random random, Action<int, int, bool>? carve = null, SandPatchPlan? sand = null)
+    private sealed class RegionalTileRunner(TerrainRegionSettings settings, Random random, Action<int, int, bool>? carve = null, SandPatchPlan? sand = null, bool continuousEdge = false)
     {
         internal readonly HashSet<(int X, int Y)> Touched = new();
 
@@ -39,8 +39,8 @@ internal sealed partial class RegionalTerrain
                 }
                 double size = strength * ((double)remaining / steps);
                 remaining--;
-                int left = Math.Max(1, (int)(cx - size * 0.5));
-                int right = Math.Min(settings.Width - 1, (int)(cx + size * 0.5));
+                int left = continuousEdge ? (int)Math.Floor(cx - size * 0.5) : Math.Max(1, (int)(cx - size * 0.5));
+                int right = continuousEdge ? (int)Math.Floor(cx + size * 0.5) : Math.Min(settings.Width - 1, (int)(cx + size * 0.5));
                 int top = Math.Max(1, (int)(cy - size * 0.5));
                 int bottom = Math.Min(settings.Height - 1, (int)(cy + size * 0.5));
                 // 酒醉世界的灰烬在此高度以上直接跳过，连逐格半径抽样也不消耗。
@@ -53,7 +53,7 @@ internal sealed partial class RegionalTerrain
                 {
                     for (int col = left; col < right; col++)
                     {
-                        if (lava && (col < BeachDistance + 50 || col >= settings.Width - BeachDistance - 50)) lava = false;
+                        if (lava && !continuousEdge && (col < BeachDistance + 50 || col >= settings.Width - BeachDistance - 50)) lava = false;
                         for (int row = top; row < bottom; row++)
                         {
                             double limit = strength * 0.5 * (1.0 + random.Next(-10, 11) * 0.015);

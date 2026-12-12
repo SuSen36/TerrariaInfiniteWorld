@@ -676,26 +676,15 @@ internal sealed partial class RegionalTerrain
                     FillOuterTemple(num54, num55);
                 }
             }
-            for (int num56 = right; num56 >= left; num56--)
+            // 填砖只修改中心，且中心原本没有神庙墙，因此不会改变邻域中的空神庙墙格。
+            // 重访的中心要么已经填砖，要么仍无法填砖。只需保留后续遍历首次覆盖的边缘。
+            for (int row = top; row < bottom / 2; row++)
             {
-                for (int num57 = top; num57 < bottom / 2; num57++)
-                {
-                    FillOuterTemple(num56, num57);
-                }
+                FillOuterTemple(right, row);
             }
-            for (int num58 = top; num58 < bottom; num58++)
+            for (int column = left; column < right; column++)
             {
-                for (int num59 = left; num59 < right; num59++)
-                {
-                    FillOuterTemple(num59, num58);
-                }
-            }
-            for (int num60 = bottom; num60 >= top; num60--)
-            {
-                for (int num61 = left; num61 < right; num61++)
-                {
-                    FillOuterTemple(num61, num60);
-                }
+                FillOuterTemple(column, bottom);
             }
             int num62 = startY;
             direction = -initialDirection;

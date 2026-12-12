@@ -9,7 +9,8 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.WorldInitialization;
 /// 无限世界没有「世界中线」：出生点由 `InfiniteWorldSystem` 的窗口初始化决定
 /// （`TryCaptureWorldSpawnTruthFromMain` / `WorldSpawnGlobalXKey`），
 /// 而且必须与活动窗口的全局坐标绑定，无法在单 chunk 生成期确定。
-/// 因此本 Pass 不实现，出生点归 WorldInitialization 阶段处理。
+/// 本 Pass 在区域版本中只确定出生点候选列与尝试次数（`SpawnCandidate` / `SpawnAttempts`），
+/// 最终出生点由 `WorldInitialization` 消费这些值后确定。以下 geometry 说明描述的是旧存档路径。
 /// </summary>
 public sealed class SpawnPointPass : ChunkGenPass
 {

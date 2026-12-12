@@ -72,7 +72,7 @@ internal sealed partial class RegionalTerrain
             bool solid = tile.HasTile && !tile.Inactive && SolidGenerationMaterial(type) && type != 192 &&
                 (_version == ChunkGenerator.RegionalSettleLiquidsVersion ? type != 137 : type != 190) &&
                 (_version != ChunkGenerator.RegionalLifeCrystalsVersion || type is not (162 or 226) && (!_settings.Good || type != 56));
-            if (_suffixSolid != null) solid = tile.HasTile && !tile.Inactive && _suffixSolid[type] && !_settings.StructureRules.IsSolidTop(type);
+            if (_latePassSolid != null) solid = tile.HasTile && !tile.Inactive && _latePassSolid[type] && !_settings.StructureRules.IsSolidTop(type);
             if (_version == ChunkGenerator.RegionalQuickCleanupVersion) solid = tile.HasTile && !tile.Inactive && _lateInput.Solid[type] && !_settings.StructureRules.IsSolidTop(type);
             if ((solid || TileID.Sets.CrackedBricks[type]) && !TileID.Sets.Ore[type] && type is not (123 or 40))
             {

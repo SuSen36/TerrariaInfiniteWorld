@@ -12,7 +12,7 @@ internal sealed partial class RegionalTerrain
 
         private void GenerateBeaches(ChunkGenContext ctx)
         {
-            long region = ChunkGeometry.FloorDiv(ctx.ChunkStartX, _settings.Width);
+            long region = _region.RegionIndex;
             OceanEdges? reference = region != 0 && _settings.ColumnMode == TerrainColumnMode.LegacyRegional ? ctx.TerrainProfile.ReadInitialOceanEdges(ctx) : null;
             OceanEdge leftEdge = default, rightEdge = default;
             int floridaSide = _random.Next(4) == 0 ? _random.Next(2) : -1;
@@ -63,8 +63,9 @@ internal sealed partial class RegionalTerrain
                 if (_settings.ColumnMode == TerrainColumnMode.Continuous)
                 {
                     long shoreX = unchecked((left ? region : region + 1) * (long)_settings.Width);
-                    (double surface, double rock) = ctx.TerrainProfile.SampleContinuousLayers(shoreX);
-                    edge = new OceanEdge((int)surface, (int)Math.Ceiling(surface + (rock - surface) * 0.40));
+                    double water = ctx.TerrainProfile.SampleContinuousLayers(shoreX).Surface;
+                    int edgeX = left ? 0 : _settings.Width - 1;
+                    edge = new OceanEdge((int)water, (int)Math.Ceiling(_region.SampleOceanBed(edgeX).Floor));
                 }
                 if (left) leftEdge = edge;
                 else rightEdge = edge;
@@ -88,6 +89,18 @@ internal sealed partial class RegionalTerrain
                         airBottom += shift;
                         scanBottom = Math.Max(scanBottom, scanBottom + shift);
                         if (offset == span) airBottom = edge.SandY;
+                    }
+                    int jointDistance = span - offset;
+                    int jointWidth = Math.Min(OceanJoinWidth, span - crest);
+                    if (_settings.ColumnMode == TerrainColumnMode.Continuous && jointDistance < jointWidth)
+                    {
+                        // 接缝附近完全沿用同一段全局海床，向岸边才逐渐接回本岸剖面。
+                        int sharedWidth = jointWidth / 3;
+                        double t = (double)Math.Max(0, jointDistance - sharedWidth) / (jointWidth - sharedWidth);
+                        double nativeWeight = t * t * (3.0 - 2.0 * t);
+                        (double floorY, double baseY) = _region.SampleOceanBed(x);
+                        airBottom = floorY + (airBottom - floorY) * nativeWeight;
+                        scanBottom = baseY + (scanBottom - baseY) * nativeWeight;
                     }
                     bool seawards = crest == 0 || offset >= crest;
                     int yEnd = Math.Min(_settings.Height, (int)Math.Ceiling(scanBottom));

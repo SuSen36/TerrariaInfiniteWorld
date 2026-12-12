@@ -10,7 +10,7 @@ internal readonly record struct RespawnDestination(GlobalTilePosition Tile, bool
 
 public sealed partial class InfiniteWorldSystem
 {
-	private const int RespawnRetryTicks = 60;
+	internal const int RespawnRetryTicks = 60;
 	private const int WorldSpawnSearchUp = 30;
 	private const int WorldSpawnSearchDown = 50;
 	private const int WorldSpawnClearance = 3;
@@ -42,40 +42,45 @@ public sealed partial class InfiniteWorldSystem
 		return destination.HasValue;
 	}
 
+	private GlobalTilePosition? PrepareWorldSpawn(Player player)
+	{
+		GlobalTilePosition? spawn = null;
+		if (_hasWorldSpawn && _window != null && TryPrepareRespawnWindow(_worldSpawnGlobalX, player))
+		{
+			int x = _window.ToLocalX(_worldSpawnGlobalX);
+			int y = _worldSpawnTileY;
+			player.Spawn_GetPositionAtWorldSpawn(ref x, ref y);
+			if (_window.TryGetLocalSegment(x, out int start, out int end) && x > start && x < end - 1
+				&& y >= MinimumSpawnFloor && y < _window.Height && FindClearWorldSpawnFloor(x, y) == y)
+				spawn = new GlobalTilePosition(_window.ToGlobalX(x), y);
+			else
+				Mod.Logger.Warn($"No clear world spawn near {_worldSpawnGlobalX}, {_worldSpawnTileY} for player {player.whoAmI}.");
+		}
+		return spawn;
+	}
+
 	internal void PrepareNetworkRespawn(Player player, GlobalTilePosition? requestedBed)
 	{
 		RespawnDestination? destination = null;
 		if (IsInfiniteWorld && _initialized && _window != null && _hasWorldSpawn && player.active && player.dead
-			&& Netplay.Clients[player.whoAmI].IsConnected())
+			&& Netplay.Clients[player.whoAmI].State == PlayingState && Netplay.Clients[player.whoAmI].IsConnected())
 		{
 			InfiniteWorldPlayer infinitePlayer = player.GetModPlayer<InfiniteWorldPlayer>();
-			GlobalTilePosition target = new(_worldSpawnGlobalX, _worldSpawnTileY);
-			bool isBed = false;
+			infinitePlayer.PreparedRespawn = null;
+			bool waitingForBed = false;
 			if (requestedBed is GlobalTilePosition bed && bed.Y >= MinimumSpawnFloor && bed.Y < _window.Height - 1
+				&& bed.X >= long.MinValue + _window.Width && bed.X <= long.MaxValue - _window.Width
 				&& (_window.ContainsGlobal(bed.X, bed.Y) || _store?.Exists(_geometry.GetChunkCoord(bed.X, bed.Y)) == true))
 			{
-				isBed = TryPrepareRespawnWindow(bed.X, player) && Player.CheckSpawn(_window.ToLocalX(bed.X), bed.Y);
-				if (isBed)
-					target = bed;
+				// 预热期间还无法验证床，不能在同一次请求中改为预热世界出生点。
+				waitingForBed = !TryPrepareRespawnWindow(bed.X, player);
+				if (!waitingForBed && Player.CheckSpawn(_window.ToLocalX(bed.X), bed.Y))
+					destination = new RespawnDestination(bed, true, _layoutRevision);
 			}
-
-			if (isBed || TryPrepareRespawnWindow(target.X, player))
-			{
-				int x = _window.ToLocalX(target.X);
-				int y = target.Y;
-				if (!isBed)
-					player.Spawn_GetPositionAtWorldSpawn(ref x, ref y);
-
-				if (isBed || FindClearWorldSpawnFloor(x, y) == y)
-				{
-					destination = new RespawnDestination(new GlobalTilePosition(_window.ToGlobalX(x), y), isBed, _layoutRevision);
-					RemoteClient.CheckSection(player.whoAmI, new Vector2(x * 16, y * 16));
-				}
-				else
-				{
-					Mod.Logger.Warn($"No clear world spawn near {target.X}, {target.Y} for player {player.whoAmI}.");
-				}
-			}
+			if (!waitingForBed && !destination.HasValue && PrepareWorldSpawn(player) is GlobalTilePosition spawn)
+				destination = new RespawnDestination(spawn, false, _layoutRevision);
+			if (destination is RespawnDestination ready)
+				RemoteClient.CheckSection(player.whoAmI, new Vector2(_window.ToLocalX(ready.Tile.X) * 16, ready.Tile.Y * 16));
 			infinitePlayer.PreparedRespawn = destination;
 		}
 
@@ -92,39 +97,39 @@ public sealed partial class InfiniteWorldSystem
 		reply.Send(player.whoAmI);
 	}
 
+	private bool AreSpawnSectionsLoaded(int x, int y)
+	{
+		int column = Netplay.GetSectionX(x);
+		int row = Netplay.GetSectionY(y);
+		int top = Math.Max(0, row - 1) * _geometry.Height;
+		int bottom = Math.Min(Main.maxTilesY, (row + 2) * _geometry.Height) - 1;
+		bool loaded = Main.sectionManager != null;
+		for (int slot = Math.Max(0, column - 1); slot <= Math.Min(column + 1, _window!.Columns.Length - 1) && loaded; slot++)
+		{
+			int left = slot * _geometry.Width;
+			int right = left + _geometry.Width - 1;
+			loaded = !_window.Columns[slot].HasValue || Main.sectionManager.TilesLoaded(left, top, right, bottom);
+		}
+		return loaded;
+	}
+
 	private bool IsClientRespawnReady(InfiniteWorldPlayer player)
 	{
 		bool ready = false;
 		bool retryWithoutBed = false;
-		if (player.PreparedRespawn is RespawnDestination prepared && _window != null && _receivedLayoutRevision >= prepared.Revision)
+		if (player.PreparedRespawn is RespawnDestination prepared && _window != null && _receivedLayoutRevision == prepared.Revision
+			&& _window.ContainsGlobal(prepared.Tile.X, prepared.Tile.Y))
 		{
-			if (_window.ContainsGlobal(prepared.Tile.X, prepared.Tile.Y) && _receivedLayoutRevision == prepared.Revision)
+			int x = _window.ToLocalX(prepared.Tile.X);
+			int y = prepared.Tile.Y;
+			if (AreSpawnSectionsLoaded(x, y))
 			{
-				int x = _window.ToLocalX(prepared.Tile.X);
-				int y = prepared.Tile.Y;
-				int column = Netplay.GetSectionX(x);
-				int row = Netplay.GetSectionY(y);
-				int top = Math.Max(0, row - 1) * _geometry.Height;
-				int bottom = Math.Min(Main.maxTilesY, (row + 2) * _geometry.Height) - 1;
-				ready = Main.sectionManager != null;
-				for (int slot = Math.Max(0, column - 1); slot <= Math.Min(column + 1, _window.Columns.Length - 1) && ready; slot++)
-				{
-					int left = slot * _geometry.Width;
-					int right = left + _geometry.Width - 1;
-					ready = !_window.Columns[slot].HasValue || Main.sectionManager.TilesLoaded(left, top, right, bottom);
-				}
-				if (ready)
-				{
-					ready = prepared.IsBed ? Player.CheckSpawn(x, y) : FindClearWorldSpawnFloor(x, y) == y;
-					retryWithoutBed = prepared.IsBed && !ready;
-				}
+				ready = prepared.IsBed ? Player.CheckSpawn(x, y) : FindClearWorldSpawnFloor(x, y) == y;
+				retryWithoutBed = prepared.IsBed && !ready;
 			}
-			if (_receivedLayoutRevision != prepared.Revision || retryWithoutBed)
-				player.PreparedRespawn = null;
 		}
 
-		if (!ready && !player.AwaitingRespawn && (retryWithoutBed || Main.GameUpdateCount >= player.NextRespawnRequest)
-			&& (player.PreparedRespawn == null || _receivedLayoutRevision >= player.PreparedRespawn.Value.Revision))
+		if (!ready && (retryWithoutBed || Main.GameUpdateCount >= player.NextRespawnRequest))
 		{
 			ModPacket request = Mod.GetPacket();
 			request.Write((byte)InfiniteWorldPacketType.PrepareRespawn);

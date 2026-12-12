@@ -44,16 +44,22 @@ public sealed partial class InfiniteWorldMapSystem : ModSystem
 
 	public override void ClearWorld()
 	{
+		_clickWindow = null;
+		_mapLeft.Pending = false;
+		_mapRight.Pending = false;
 		_overlayWithMinimap = false;
 		_followFullscreenPlayer = false;
 		_fullscreenWindow = null;
-		_fullscreenPanned = false;
+		_fullscreenPanX = 0f;
 	}
 
 	public override void PreUpdatePlayers()
 	{
 		if (!Main.mapFullscreen)
+		{
 			_fullscreenWindow = null;
+			_clickWindow = null;
+		}
 		_mapStyleBeforePlayers = Main.mapStyle;
 		if (_mapStyleBeforePlayers != MinimapStyle)
 			_overlayWithMinimap = false;
@@ -97,20 +103,26 @@ public sealed partial class InfiniteWorldMapSystem : ModSystem
 			window.ContainsLocal((int)MathF.Floor(playerTile.X), (int)MathF.Floor(playerTile.Y)))
 			currentWindow = window;
 		_followFullscreenPlayer = currentWindow != null;
-		if (_fullscreenWindow != currentWindow)
+		if (_followFullscreenPlayer)
 		{
-			_fullscreenWindow = currentWindow;
-			_fullscreenPanned = false;
+			if (_fullscreenWindow == null || Main.resetMapFull)
+				_fullscreenPanX = 0f;
+			// 原版拖拽从本帧玩家的位置起算，不能把玩家自身移动误计为拖拽。
+			Main.mapFullscreenPos.X = Math.Clamp(playerTile.X + _fullscreenPanX, MapDrawStart, Main.maxTilesX - MapDrawStart);
 		}
-		_fullscreenXBeforeInput = Main.mapFullscreenPos.X;
+		_fullscreenWindow = currentWindow;
 		try
 		{
 			orig(self, gameTime);
 		}
 		finally
 		{
-			RestoreFullscreenContent();
+			_mapLeft.Restore(false);
+			_mapRight.Restore(true);
+			_leftPressForControls = false;
+			_fullscreenClickActive = false;
 			_followFullscreenPlayer = false;
+			RestoreFullscreenContent();
 		}
 	}
 }

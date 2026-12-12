@@ -13,7 +13,7 @@ internal sealed partial class RegionalTerrain
             (type is 10 or 190 or 191 or 192 || type == 137 && _version == ChunkGenerator.RegionalSettleLiquidsVersion || (_settleCrackedType != 0 && type == _settleCrackedType));
 
         private bool BlocksInitialLiquid(TileSnapshot tile) => _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion
-            ? tile.HasTile && !tile.Inactive && tile.TileType is not (10 or 138 or 190 or 191 or 192 or 484 or 546) && _suffixSolid![tile.TileType] && !_settings.StructureRules.IsSolidTop(tile.TileType)
+            ? tile.HasTile && !tile.Inactive && tile.TileType is not (10 or 138 or 190 or 191 or 192 or 484 or 546) && _latePassSolid![tile.TileType] && !_settings.StructureRules.IsSolidTop(tile.TileType)
             : BlocksQuickWater(tile) && !IgnoresSettleSolid(tile.TileType);
 
         internal bool IsSettlingLiquids => _settleCapacity != 0;
@@ -175,7 +175,7 @@ internal sealed partial class RegionalTerrain
                 for (int col = left; col < left + 2; col++)
                 {
                     TileSnapshot floor = Cell(col, top + 2);
-                    valid &= floor.HasTile && !floor.Inactive && _suffixSolid![floor.TileType] && !floor.HalfBlock && floor.Slope == 0;
+                    valid &= floor.HasTile && !floor.Inactive && _latePassSolid![floor.TileType] && !floor.HalfBlock && floor.Slope == 0;
                     for (int row = top; row < top + 2; row++)
                     {
                         TileSnapshot tile = Cell(col, row);
@@ -271,7 +271,7 @@ internal sealed partial class RegionalTerrain
                     ref TileSnapshot floor = ref Cell(col, top + height);
                     if (type == 16)
                         intact &= floor.HasTile && !floor.Inactive && !floor.HalfBlock &&
-                            (_suffixSolid![floor.TileType] || _settings.StructureRules.IsSolidTop(floor.TileType)) &&
+                            (_latePassSolid![floor.TileType] || _settings.StructureRules.IsSolidTop(floor.TileType)) &&
                             (floor.Slope is not (1 or 2) || _settings.StructureRules.IsPlatform(floor.TileType) && floor.FrameX / 18 is >= 12 and <= 16 or >= 25 and <= 26);
                     for (int row = top; row < top + height; row++)
                     {

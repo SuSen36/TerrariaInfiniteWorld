@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -12,14 +10,14 @@ internal sealed partial class RegionalTerrain
     {
         private void GenerateVines()
         {
-            foreach ((long globalX, ulong[]?[] groups) in _region._suffixCandidates!.Columns)
+            foreach ((long globalX, ulong[]?[] groups) in _region._latePassIndex!.Columns)
             {
                 int x = ChunkGeometry.FloorMod(globalX, _settings.Width);
                 if (x < 5 || x >= _settings.Width - 5) continue;
                 for (int group = 0; group < 6; group++)
                 {
                     int end = group switch { 0 => _settings.Remix ? _settings.Height - 200 : _region._worldSurface, 1 => _settings.Height - 5, _ => _settings.Height };
-                    foreach (int y in SuffixCandidates.Rows(groups[group]))
+                    foreach (int y in LatePassIndex.Rows(groups[group]))
                     {
                         if (y >= end || group == 1 && y < 5) continue;
                         TileSnapshot source = Cell(x, y);

@@ -98,9 +98,9 @@ internal sealed partial class RegionalTerrain
                 }
             }
             if (tile.HasTile && this is BatchField micro && micro.FrameMicroDecoration(i, j, material)) return;
-            if (tile.HasTile && this is BatchField { _suffixSolid: not null } suffix && material is 165 or 178 or 184 or 185 or 186 or 187)
+            if (tile.HasTile && this is BatchField { _latePassSolid: not null } latePass && material is 165 or 178 or 184 or 185 or 186 or 187)
             {
-                suffix.FrameSuffixDecoration(i, j, material);
+                latePass.FrameLateDecoration(i, j, material);
                 return;
             }
             if (tile.HasTile && this is BatchField { IsSecondLiquidSettlement: true } settle && material is 3 or 24 or 61 or 71 or 73 or 74 or 110 or 113 or 201 or 233 or 637)
@@ -679,7 +679,7 @@ internal sealed partial class RegionalTerrain
                 tile.FrameX = (short)fx;
                 tile.FrameY = (short)fy;
             }
-            bool convertedVine = this is BatchField { _suffixSolid: not null } vineField && TileID.Sets.IsVine[material] && vineField.FrameVineSupport(i, j);
+            bool convertedVine = this is BatchField { _latePassSolid: not null } vineField && TileID.Sets.IsVine[material] && vineField.FrameVineSupport(i, j);
             if (!convertedVine && oldX >= 0 && oldY >= 0 && oldX != tile.FrameX && oldY != tile.FrameY && _smoothDepth + 1 < FrameDepthLimit)
             {
                 Edge saved = _smoothMerge;

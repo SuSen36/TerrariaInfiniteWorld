@@ -34,8 +34,9 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - 原版的 countTiles 门槛（10..2500 且无岩浆无冰）无法重试达成，改为"候选点必须在洞内"。
 ///   - 斑块的 Spread.Moss 是无界 BFS，区块版裁到本 chunk 并设访问上限
 ///     <see cref="MaxPatchCells"/>；接缝两侧各自收边，不会互相读未生成的图格。
-///   - 不实现：tenthAnniversary 的 justNeon 分支、remix/drunk/getGood 的换点规则、
-///     shimmer 距离保护（无限世界没有 shimmerPosition 全局点）。
+///   - 以下"不实现"仅限 `ApplyLegacy` 简化路径：tenthAnniversary 的 justNeon 分支、
+///     remix/drunk/getGood 的换点规则；当前区域版本在 RegionalTerrain.LateMoss.cs:62-78 已实现。
+///     shimmer 距离保护两条路径均不实现（无限世界没有 shimmerPosition 全局点）。
 /// </summary>
 public sealed class MossPass : ChunkGenPass
 {

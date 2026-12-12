@@ -676,7 +676,7 @@ internal sealed partial class RegionalTerrain
         }
 
         private bool PileFloor(TileSnapshot ground) => ground.HasTile && !ground.Inactive && !ground.HalfBlock &&
-            ((_suffixSolid?[ground.TileType] ?? LateSolid(ground.TileType)) || _settings.StructureRules.IsSolidTop(ground.TileType)) &&
+            ((_latePassSolid?[ground.TileType] ?? LateSolid(ground.TileType)) || _settings.StructureRules.IsSolidTop(ground.TileType)) &&
             (ground.Slope is not (1 or 2) || TileID.Sets.Platforms[ground.TileType] && ground.FrameX / 18 is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26);
 
         private void KillPileNeighbor(int x, int y)

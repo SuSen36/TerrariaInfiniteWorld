@@ -45,11 +45,13 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
 internal sealed partial class RegionalTerrain
 {
     internal readonly TerrainRegionSettings Settings;
+    internal readonly long RegionIndex;
     internal OceanEdges? BeachEdges { get; private set; }
     internal readonly double[] Surface;
     internal readonly double[] Rock;
     private readonly double _decorationSurfaceLow, _decorationRockLow;
     private readonly int _regionSeed;
+    private readonly TerrainProfile _profile;
     private readonly int _worldSurface;
     private readonly int _rockLayer;
     internal (int Surface, int Rock) WorldLayers => (_worldSurface, _rockLayer);
@@ -60,6 +62,9 @@ internal sealed partial class RegionalTerrain
     internal RegionalTerrain(TerrainRegionSettings settings, long region, TerrainProfile profile)
     {
         Settings = settings;
+        RegionIndex = region;
+        _profile = profile;
+        _oceanBedNoise = new CoordinateNoise(settings.Seed ^ OceanBedNoiseSalt);
         StructureNoTraps = settings.NoTraps;
         if (settings.UnderworldChests is UnderworldChestOrder order)
             StructureHellChestItems = [order.First, order.Second, order.Third, order.Fourth, order.Fifth];

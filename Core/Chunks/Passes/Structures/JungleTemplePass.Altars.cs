@@ -1,60 +1,12 @@
-using Terraria.ID;
-
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
-/// <summary>
-/// 丛林蜥蜴祭坛。对应原版 "Lihzahrd Altars"（AddGenPasses，WorldGen.cs:16966-16994）。
-///
-/// 原版没有任何随机：它读 GenVars.lAltarX/Y（由 templePart2 在神庙里选定的一格），
-/// 在该点写一个 3 宽 2 高的 237 LihzahrdAltar（frameX = 列*18、frameY = 行*18），
-/// 再在它下面一行写 3 格 226 LihzahrdBrick 当基座。
-///
-/// 为什么锚点取"已存在的 237 占位"而不是结构起源：
-///   旧存档路径中 JungleTemplePass.ApplyLegacy 在神庙内部只写一个单格 237 占位，
-///   这一格就是 lAltarX/Y 的等价物，而且它落在哪个 chunk 就由哪个 chunk 扩成 3×2——
-///   既不依赖 OriginRegistry 是否已登记（邻 chunk 先生成时注册表可能还是空的），也不需要全局单例。
-///
-/// 无限世界适配：
-///   - 每座神庙的祭坛仍只有一处：扫描本 chunk 时取 x 最小、再取 y 最小的那个 237 作为锚点；
-///   - 3×2 的扩写会越过 chunk 边界：越界部分不写。相邻 chunk 看不到这一格占位，
-///     因此不会替我们补——这是"不跨 chunk 直写"的代价，边界处的祭坛会被裁掉一两列；
-///   - 幂等：锚点格的 frame 已经是非零值（说明已经扩写过）就跳过，避免重复执行时把 frame 打乱。
-/// </summary>
-public sealed class LihzahrdAltarsPass : ChunkGenPass
+public sealed partial class JungleTemplePass : StructurePass
 {
-    /// <summary>237 LihzahrdAltar：神庙里的祭坛本体。</summary>
-    private const ushort LihzahrdAltarTile = TileID.LihzahrdAltar;
-
-    /// <summary>226 LihzahrdBrick：祭坛脚下那排砖。</summary>
-    private const ushort LihzahrdBrickTile = TileID.LihzahrdBrick;
-
     /// <summary>原版祭坛是 3 宽 2 高。</summary>
     private const int AltarWidth = 3;
     private const int AltarHeight = 2;
 
-    private readonly int _regionalVersion;
-
-    public LihzahrdAltarsPass() : this(0)
-    {
-    }
-
-    internal LihzahrdAltarsPass(int regionalVersion)
-        : base("Lihzahrd Altars", 0.5f,
-            category: PassCategory.StructureAndMacro,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
-            writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
-    {
-        _regionalVersion = regionalVersion;
-    }
-
-    public override void Apply(ChunkGenContext ctx)
-    {
-        if (_regionalVersion > 0) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-        else ApplyLegacy(ctx);
-    }
-
-    private void ApplyLegacy(ChunkGenContext ctx)
+    private static void ApplyLegacyAltars(ChunkGenContext ctx)
     {
         int width = ctx.Geometry.Width;
         int height = ctx.Geometry.Height;
@@ -99,7 +51,7 @@ public sealed class LihzahrdAltarsPass : ChunkGenPass
 
     /// <summary>
     /// 原版 templePart2 末尾的 lAltarX/Y 写块：3×2 的 237 加脚下 3 格 226。
-    /// 越界格跳过；锚点本身已带 frame 时视为已扩写，直接返回。
+    /// 越界格跳过；右侧格已有祭坛帧时视为已扩写。
     /// </summary>
     private static void ExpandAltar(ChunkGenContext ctx, int anchorX, int anchorY)
     {

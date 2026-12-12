@@ -25,7 +25,7 @@ internal sealed partial class RegionalTerrain
 
         private bool DecorationMaterialSolid(ushort type)
         {
-            if (_suffixSolid != null) return _suffixSolid[type] && !_settings.StructureRules.IsSolidTop(type);
+            if (_latePassSolid != null) return _latePassSolid[type] && !_settings.StructureRules.IsSolidTop(type);
             bool solid = type switch
             {
                 190 or 192 or 225 => true,
@@ -73,7 +73,7 @@ internal sealed partial class RegionalTerrain
                 _smoothFrameTables.Solid[162] = _smoothFrameTables.Solid[229] = _smoothFrameTables.Solid[232] = false;
                 if (_settings.Good) _smoothFrameTables.Solid[56] = false;
                 if (_region.DungeonState is { } dungeon) _smoothFrameTables.Solid[dungeon.CrackedType] = false;
-                if (this is BatchField { _suffixSolid: { } table }) Array.Copy(table, _smoothFrameTables.Solid, Math.Min(table.Length, _smoothFrameTables.Solid.Length));
+                if (this is BatchField { _latePassSolid: { } table }) Array.Copy(table, _smoothFrameTables.Solid, Math.Min(table.Length, _smoothFrameTables.Solid.Length));
             }
             SmoothFrame(x, y, reset);
         }

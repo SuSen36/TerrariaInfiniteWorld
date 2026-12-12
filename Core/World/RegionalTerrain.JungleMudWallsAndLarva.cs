@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -12,15 +8,15 @@ internal sealed partial class RegionalTerrain
     {
         private void GenerateJungleMudWalls()
         {
-            SuffixCandidates suffix = _region._suffixCandidates!;
+            LatePassIndex latePass = _region._latePassIndex!;
             int min = 0, max = 0, end = _region._worldSurface + 20;
             bool foundLeft = false;
             long origin = _geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0));
-            foreach ((long globalX, ulong[]?[] groups) in suffix.Columns)
+            foreach ((long globalX, ulong[]?[] groups) in latePass.Columns)
             {
                 int x = ChunkGeometry.FloorMod(globalX, _settings.Width);
                 if (x < 5 || x > _settings.Width - 5) continue;
-                foreach (int y in SuffixCandidates.Rows(groups[1]))
+                foreach (int y in LatePassIndex.Rows(groups[1]))
                 {
                     if (y >= end) break;
                     if (Cell(x, y) is not { HasTile: true, TileType: 60 }) continue;
@@ -34,8 +30,8 @@ internal sealed partial class RegionalTerrain
             {
                 if (x >= min + 3 && x <= max - 3)
                 {
-                    if (suffix.Columns.TryGetValue(checked(origin + x), out ulong[]?[]? groups))
-                        foreach (int y in SuffixCandidates.Rows(groups[7])) Cell(x, y, true).WallType = 15;
+                    if (latePass.Columns.TryGetValue(checked(origin + x), out ulong[]?[]? groups))
+                        foreach (int y in LatePassIndex.Rows(groups[7])) Cell(x, y, true).WallType = 15;
                     continue;
                 }
                 // 边缘即使没有可写的墙也逐行消耗两次条件随机。

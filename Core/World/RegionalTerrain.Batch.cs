@@ -179,12 +179,12 @@ internal sealed partial class RegionalTerrain
                 _region._decorationCandidates ??= new LateDecorationCandidates(_settings, ChunkGeometry.FloorDiv(ctx.ChunkStartX, _settings.Width), _region._worldSurface, _region._holeSurfaceHigh);
             if (version >= ChunkGenerator.RegionalVinesVersion)
             {
-                _suffixSolid = (bool[])_settings.ResetSolidity.Clone();
-                _suffixSolid[484] = _suffixSolid[659] = false;
+                _latePassSolid = (bool[])_settings.ResetSolidity.Clone();
+                _latePassSolid[484] = _latePassSolid[659] = false;
                 for (int earlier = ChunkGenerator.RegionalJungleChestsVersion; earlier < version; earlier++)
-                    foreach ((ushort type, bool solid) in _region.SolidityChanges(earlier)) _suffixSolid[type] = solid;
-                if (version == ChunkGenerator.RegionalLarvaVersion) _suffixSolid[229] = true;
-                if (version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && _settings.Good) _suffixSolid[56] = true;
+                    foreach ((ushort type, bool solid) in _region.SolidityChanges(earlier)) _latePassSolid[type] = solid;
+                if (version == ChunkGenerator.RegionalLarvaVersion) _latePassSolid[229] = true;
+                if (version == ChunkGenerator.RegionalSettleLiquidsAgainVersion && _settings.Good) _latePassSolid[56] = true;
             }
             if (_settings.NotTheBees && version is ChunkGenerator.RegionalSettleLiquidsVersion or ChunkGenerator.RegionalIceVersion or ChunkGenerator.RegionalLifeCrystalsVersion or ChunkGenerator.RegionalSettleLiquidsAgainVersion)
                 ApplyBeeMaterials();
@@ -192,7 +192,7 @@ internal sealed partial class RegionalTerrain
                 (_caveCount, _caveLimit, _caveRock, _caveIce, _caveSand, _caveLava, _caveShroom) = _region.CaveCounts;
             if (version == ChunkGenerator.RegionalWeedsVersion && ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalVinesVersion)
             {
-                _region._suffixCandidates = new SuffixCandidates(_settings, _region._worldSurface, ctx.Chunk.GeneratorVersion);
+                _region._latePassIndex = new LatePassIndex(_settings, _region._worldSurface, ctx.Chunk.GeneratorVersion);
                 if (ctx.Chunk.GeneratorVersion >= ChunkGenerator.RegionalWaterPlantsVersion) _region._finalPassIndex = new FinalPassIndex(_settings.Width, _settings.Height,
                     _settings.NoTraps || _settings.Anniversary || _settings.Drunk || _settings.NotTheBees || _settings.Good || _settings.Remix);
             }
@@ -334,12 +334,12 @@ internal sealed partial class RegionalTerrain
             if ((version is >= ChunkGenerator.RegionalBuriedChestsVersion and <= ChunkGenerator.RegionalPilesVersion || version >= ChunkGenerator.RegionalVinesVersion) && LastMaterialMerge is Edge merged)
                 _region.InitialMerge = ((merged & Edge.Up) != 0, (merged & Edge.Down) != 0, (merged & Edge.Left) != 0, (merged & Edge.Right) != 0);
             if (_oreWrites == null) FinishEdits(Changes.Add);
-            if (_region._suffixCandidates is { } suffix)
+            if (_region._latePassIndex is { } latePass)
                 foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
                 {
                     long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
                     int top = _geometry.GetChunkStartY(owner);
-                    foreach ((int index, TileSnapshot tile) in edits) ObserveSuffix(suffix, checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
+                    foreach ((int index, TileSnapshot tile) in edits) ObserveLatePass(latePass, checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
                 }
             if (_region._decorationCandidates is { } candidatesAfter && version < ChunkGenerator.RegionalSpreadingGrassVersion)
                 foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
@@ -367,12 +367,12 @@ internal sealed partial class RegionalTerrain
                     candidates.Observe(checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
             }
             // Weeds 已按母本读取每列，各 owner 首次物化时建立后续候选，无需再读一次前缀。
-            if (_region._suffixCandidates is { } suffix && suffix.Owners.Add(key))
+            if (_region._latePassIndex is { } latePass && latePass.Owners.Add(key))
             {
                 long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + key.X), key.Y));
                 int top = _geometry.GetChunkStartY(key);
                 for (int index = 0; index < block.Tiles.Length; index++)
-                    ObserveSuffix(suffix, checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
+                    ObserveLatePass(latePass, checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
             }
         }
 

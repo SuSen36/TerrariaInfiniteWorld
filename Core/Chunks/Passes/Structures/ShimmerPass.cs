@@ -5,7 +5,7 @@ using TerrariaInfiniteWorld.Core.World;
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
-/// 以太区（微光池）。对应原版 "Shimmer"（AddGenPasses 第 31 项，WorldGen.cs:11455-11506）。
+/// 微光湖。对应原版 "Shimmer"（AddGenPasses 第 31 项，WorldGen.cs:11455-11506）。
 ///
 /// 原版分两半：
 ///   1. 选点（11460-11505）：中心 Y 的合法区间是

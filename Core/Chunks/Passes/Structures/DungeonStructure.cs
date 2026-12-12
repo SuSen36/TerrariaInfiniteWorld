@@ -1,5 +1,4 @@
 using System;
-using Terraria.ID;
 using static TerrariaInfiniteWorld.Core.Chunks.Passes.Structures.StructureUtils;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
@@ -7,7 +6,8 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// <summary>
 /// 地牢结构本身。纯方块放置。
 /// 对应原版: WorldGen.MakeDungeon() Line 27868-29000+
-/// 当前为简化版：入口竖井 + 地下房间 + 走廊 + 墙壁。
+/// 旧存档路径 `ApplyLegacy` 使用的简化实现：入口竖井 + 地下房间 + 走廊 + 墙壁。
+/// 当前版本（v41+）的 `DungeonPass` 走 `RegionalTerrain.Dungeon.cs` 的完整移植，不经此类。
 /// </summary>
 public sealed class DungeonStructure : IStructure
 {

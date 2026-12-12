@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -12,11 +13,24 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField
     {
+        private const int UnderworldLavaMargin = 10;
+        private const int UnderworldAshRoofDepth = 20;
+        private const int UnderworldSeamWidth = 32;
+        private const int UnderworldSeamPeriod = 128;
+        private const int UnderworldFloorSalt = 0x3e79;
+        private const int UnderworldFloorDepth = 19;
+        private const int UnderworldFloorRelief = 6;
+        private const int UnderworldLavaDepth = 88;
+        private const int UnderworldLavaRelief = 28;
+        private const int UnderworldRoofSalt = 0x7058;
+        private const int UnderworldLavaSalt = 0x4c81;
         private ulong[][] _underworldWetRows = [];
 
         private void GenerateUnderworld()
             {
 
+                int seamWidth = _settings.ColumnMode == TerrainColumnMode.Continuous ? UnderworldSeamWidth : 0;
+                Span<int> seamRoofs = stackalloc int[2 * seamWidth];
                 IndexUnderworldLiquidSources();
                 int num = _settings.Height - _random.Next(150, 190);
                 for (int i = 0; i < _settings.Width; i++)
@@ -30,7 +44,9 @@ internal sealed partial class RegionalTerrain
                     {
                         num = _settings.Height - 160;
                     }
-                    for (int j = num - 20 - _random.Next(3); j < _settings.Height; j++)
+                    if (i < seamWidth) seamRoofs[i] = num;
+                    else if (i >= _settings.Width - seamWidth) seamRoofs[i - _settings.Width + 2 * seamWidth] = num;
+                    for (int j = num - UnderworldAshRoofDepth - _random.Next(3); j < _settings.Height; j++)
                     {
                         if (j >= num)
                         {
@@ -45,7 +61,7 @@ internal sealed partial class RegionalTerrain
                     }
                 }
                 int num2 = _settings.Height - _random.Next(40, 70);
-                for (int k = 10; k < _settings.Width - 10; k++)
+                for (int k = UnderworldLavaMargin; k < _settings.Width - UnderworldLavaMargin; k++)
                 {
                     num2 += _random.Next(-10, 11);
                     if (num2 > _settings.Height - 60)
@@ -300,7 +316,177 @@ internal sealed partial class RegionalTerrain
                     }
                 }
                 _underworldWetRows = [];
+                if (seamWidth > 0) BlendUnderworldSeams(seamRoofs);
             }
+
+        private void BlendUnderworldSeams(ReadOnlySpan<int> seamRoofs)
+        {
+            // 液体反应与灰烬树依赖原图格来消耗随机数，接缝只在原始步骤完成后写入。
+            CoordinateNoise roofNoise = new(_settings.Seed ^ UnderworldRoofSalt);
+            CoordinateNoise floorNoise = new(_settings.Seed ^ UnderworldFloorSalt);
+            long start = unchecked(_region.RegionIndex * _settings.Width);
+            int height = _settings.Height;
+            for (int index = 0; index < seamRoofs.Length; index++)
+            {
+                bool left = index < UnderworldSeamWidth;
+                int distance = index % UnderworldSeamWidth;
+                int x = left ? distance : _settings.Width - 1 - distance;
+                if (distance == UnderworldSeamWidth - 1) continue;
+
+                double t = distance / (double)(UnderworldSeamWidth - 1);
+                double nativeWeight = t * t * (3 - 2 * t);
+                double weight = 1 - nativeWeight;
+                long globalX = unchecked(start + x);
+                int originalRoof = seamRoofs[left ? index : seamRoofs.Length - 1 - distance];
+                double sharedRoof = height - 175 + (roofNoise.Sample(globalX, UnderworldSeamPeriod) - 0.5) * 24;
+                int roof = (int)Math.Round(originalRoof + (sharedRoof - originalRoof) * weight);
+                int ashStart = Math.Min(originalRoof, roof - (int)Math.Round(UnderworldAshRoofDepth * weight));
+                for (int y = ashStart; y < Math.Max(roof, originalRoof); y++)
+                {
+                    TileSnapshot tile = Cell(x, y);
+                    if (y < roof && !tile.HasTile)
+                    {
+                        ref TileSnapshot ash = ref Cell(x, y, true);
+                        ash.HasTile = true;
+                        ash.TileType = TileID.Ash;
+                        ash.HalfBlock = false;
+                        ash.Slope = 0;
+                        ash.LiquidAmount = 0;
+                        SetRegionalLava((x, y), false);
+                    }
+                    else if (y >= roof && tile.HasTile && tile.TileType is TileID.Ash or TileID.AshGrass)
+                    {
+                        Cell(x, y, true).HasTile = false;
+                    }
+                }
+
+                double floor = height - UnderworldFloorDepth + (floorNoise.Sample(globalX, UnderworldSeamPeriod) - 0.5) * UnderworldFloorRelief;
+                BlendUnderworldFloor((x, roof), (floor, nativeWeight));
+            }
+
+            ApplyUnderworldSeamPools();
+        }
+
+        private void ApplyUnderworldSeamPools()
+        {
+            CoordinateNoise lavaNoise = new(_settings.Seed ^ UnderworldLavaSalt);
+            long start = unchecked(_region.RegionIndex * _settings.Width);
+            for (int edge = 0; edge < 2; edge++)
+            {
+                bool left = edge == 0;
+                long seamX = left ? start : unchecked(start + _settings.Width);
+                double lava = _settings.Height - UnderworldLavaDepth + (lavaNoise.Sample(seamX, UnderworldSeamPeriod) - 0.5) * UnderworldLavaRelief;
+                FillUnderworldSeamPool(left, (int)Math.Round(lava));
+            }
+        }
+
+        private void BlendUnderworldFloor((int X, int Roof) column, (double Floor, double NativeWeight) profile)
+        {
+            int height = _settings.Height;
+            Span<TileSnapshot> input = stackalloc TileSnapshot[height - column.Roof];
+            Span<int> depth = stackalloc int[input.Length];
+            int run = 0;
+            for (int i = 0; i < input.Length; i++)
+            {
+                input[i] = Cell(column.X, column.Roof + i);
+                run = i > 0 && input[i].HasTile == input[i - 1].HasTile ? run + 1 : 1;
+                depth[i] = run;
+            }
+
+            for (int i = input.Length - 1; i >= 0; i--)
+            {
+                run = i + 1 < input.Length && input[i].HasTile == input[i + 1].HasTile ? run + 1 : 1;
+                depth[i] = Math.Min(depth[i], run);
+            }
+
+            // 淡出灰烬轮廓的厚度。沿 Y 压缩整列会把岩台和洞隙叠到接缝床面。
+            double floor = profile.Floor + (height - profile.Floor) * profile.NativeWeight;
+            for (int i = 0; i < input.Length; i++)
+            {
+                int y = column.Roof + i;
+                TileSnapshot original = input[i];
+                if ((original.HasTile && original.TileType is not (TileID.Ash or TileID.Hellstone)) ||
+                    original.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe ||
+                    (original.LiquidAmount > 0 && original.LiquidKind != LiquidKind.Lava)) continue;
+
+                double center = y + 0.5;
+                double signedDepth = (depth[i] - 0.5) * (original.HasTile ? 1 : -1);
+                bool solid = center >= floor || signedDepth * profile.NativeWeight +
+                    (center - profile.Floor) * (1 - profile.NativeWeight) >= 0;
+                if (solid == original.HasTile) continue;
+
+                ref TileSnapshot tile = ref Cell(column.X, y, true);
+                tile.HasTile = solid;
+                if (solid) tile.TileType = TileID.Ash;
+                tile.HalfBlock = false;
+                tile.Slope = 0;
+                tile.LiquidAmount = 0;
+                tile.LiquidKind = LiquidKind.None;
+            }
+        }
+
+        private void FillUnderworldSeamPool(bool left, int surface)
+        {
+            bool settling = _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion;
+            int width = UnderworldSeamWidth - 1;
+            int top = settling ? _settings.Height - UnderworldLavaDepth - 2 * UnderworldLavaRelief : surface;
+            int rows = _settings.Height - top;
+            Span<uint> visited = stackalloc uint[rows];
+            visited.Clear();
+            Span<int> pending = stackalloc int[width * rows];
+            int count = 1;
+            int surfaceRow = surface - top;
+            pending[0] = surfaceRow * width;
+            visited[surfaceRow] = 1;
+            int origin = left ? 0 : _settings.Width - 1;
+            int direction = left ? 1 : -1;
+            for (int index = 0; index < count; index++)
+            {
+                int offset = pending[index] % width;
+                int row = pending[index] / width;
+                int x = origin + direction * offset;
+                int y = top + row;
+                TileSnapshot current = Cell(x, y);
+                if (current.HasTile || current.LiquidAmount > 0 && current.LiquidKind != LiquidKind.Lava ||
+                    current.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe ||
+                    y < surface && current.LiquidAmount == 0) continue;
+
+                // 只移除抬进露空层且仍连到边界池的岩浆。水位以下允许穿过结算留下的空格。
+                byte amount = y < surface ? (byte)0 : byte.MaxValue;
+                if (current.LiquidAmount != amount)
+                {
+                    ref TileSnapshot lava = ref Cell(x, y, true);
+                    lava.LiquidKind = LiquidKind.Lava;
+                    lava.LiquidAmount = amount;
+                    if (settling) IndexSettleColumn(x, y);
+                }
+
+                foreach ((int dx, int dy) in LiquidNeighbors)
+                {
+                    int nextOffset = offset + dx;
+                    int nextRow = row + dy;
+                    if (nextOffset < 0 || nextOffset >= width || nextRow < 0 || nextRow >= rows) continue;
+                    uint bit = 1u << nextOffset;
+                    if ((visited[nextRow] & bit) != 0) continue;
+                    visited[nextRow] |= bit;
+                    pending[count++] = nextRow * width + nextOffset;
+                }
+            }
+
+            if (!settling)
+            {
+                for (int offset = 0; offset < UnderworldLavaMargin; offset++)
+                {
+                    int x = origin + direction * offset;
+                    for (int y = surface - 1; y >= _settings.Height - UnderworldLavaDepth - UnderworldLavaRelief; y--)
+                    {
+                        TileSnapshot tile = Cell(x, y);
+                        if (tile.HasTile || tile.WallType is WallID.HellstoneBrickUnsafe or WallID.ObsidianBrickUnsafe) break;
+                        if (tile.LiquidAmount > 0 && tile.LiquidKind == LiquidKind.Lava) Cell(x, y, true).LiquidAmount = 0;
+                    }
+                }
+            }
+        }
 
         private void AddHellHouses()
         {

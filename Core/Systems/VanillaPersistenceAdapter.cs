@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.DataStructures;
@@ -26,6 +27,12 @@ internal readonly record struct NpcPersistenceKey(string Mod, string Name, int N
 internal static class VanillaPersistenceAdapter
 {
 	private const int LiquidUpdatePadding = 5;
+	private const BindingFlags WiringFields = BindingFlags.NonPublic | BindingFlags.Static;
+	private static readonly FieldInfo? MechanismCount = typeof(Wiring).GetField("_numMechs", WiringFields);
+	private static readonly FieldInfo? MechanismX = typeof(Wiring).GetField("_mechX", WiringFields);
+	private static readonly FieldInfo? MechanismY = typeof(Wiring).GetField("_mechY", WiringFields);
+	private static readonly FieldInfo? MechanismTime = typeof(Wiring).GetField("_mechTime", WiringFields);
+	internal static readonly Dictionary<GlobalTilePosition, int> SuspendedMechanisms = new();
 	private static readonly Dictionary<GlobalTilePosition, StoredUnloadedBlockData> UnloadedModBlockData = new();
 	private static readonly Dictionary<ushort, string> UnloadedTilePlaceholderFullNames = new();
 	private static HashSet<int>? RoomNeedTileIds;
@@ -138,6 +145,44 @@ internal static class VanillaPersistenceAdapter
 		}
 	}
 
+	private static void RemapMechanisms(ActiveWindow previous, ActiveWindow next)
+	{
+		// Wiring.Initialize 会重建数组。原版没有公开枚举或移除倒计时的接口。
+		if (MechanismCount?.GetValue(null) is not int count || MechanismX?.GetValue(null) is not int[] xs ||
+			MechanismY?.GetValue(null) is not int[] ys || MechanismTime?.GetValue(null) is not int[] times ||
+			(uint)count >= xs.Length || xs.Length != ys.Length || xs.Length != times.Length)
+			throw new InvalidOperationException("Unsupported Terraria Wiring mechanism queue.");
+
+		int retained = 0;
+		for (int i = 0; i < count; i++)
+		{
+			if (!previous.ContainsLocal(xs[i], ys[i]))
+				continue;
+			GlobalTilePosition position = new(previous.ToGlobalX(xs[i]), ys[i]);
+			if (!next.ContainsGlobal(position.X, position.Y))
+			{
+				SuspendedMechanisms[position] = times[i];
+				continue;
+			}
+			xs[retained] = next.ToLocalX(position.X);
+			ys[retained] = position.Y;
+			times[retained++] = times[i];
+		}
+		MechanismCount.SetValue(null, retained);
+
+		// 原版给 UpdateMech 的移位留一个尾槽。满队列暂缓恢复，避免覆盖其他段的定时器。
+		foreach ((GlobalTilePosition position, int ticks) in SuspendedMechanisms)
+		{
+			if (retained >= xs.Length - 1)
+				break;
+			if (!next.ContainsGlobal(position.X, position.Y))
+				continue;
+			if (Wiring.CheckMech(next.ToLocalX(position.X), position.Y, ticks))
+				retained++;
+			SuspendedMechanisms.Remove(position);
+		}
+	}
+
 	internal static void RemapWindowObjects(ActiveWindow previous, ActiveWindow next)
 	{
 		int ProjectX(int x)
@@ -151,6 +196,9 @@ internal static class VanillaPersistenceAdapter
 			}
 			return projected;
 		}
+
+		if (Main.netMode != NetmodeID.MultiplayerClient)
+			RemapMechanisms(previous, next);
 
 		for (int i = 0; i < Main.chest.Length; i++)
 		{

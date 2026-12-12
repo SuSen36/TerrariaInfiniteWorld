@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -39,7 +37,7 @@ internal sealed partial class RegionalTerrain
                 for (int row = y - height; row < y + height; row++)
                 {
                     TileSnapshot tile = Cell(col, row);
-                    if (tile.TileType == 488 || _suffixSolid![tile.TileType]) continue;
+                    if (tile.TileType == 488 || _latePassSolid![tile.TileType]) continue;
                     if (tile.TileType == 3)
                     {
                         ref TileSnapshot flower = ref Cell(col, row, true);
@@ -97,7 +95,7 @@ internal sealed partial class RegionalTerrain
             {
                 TileSnapshot floor = Cell(col, y + 1);
                 ushort type = floor.TileType;
-                valid &= floor.HasTile && !floor.Inactive && !floor.HalfBlock && (_suffixSolid![type] || _settings.StructureRules.IsSolidTop(type)) &&
+                valid &= floor.HasTile && !floor.Inactive && !floor.HalfBlock && (_latePassSolid![type] || _settings.StructureRules.IsSolidTop(type)) &&
                     (floor.Slope is not (1 or 2) || TileID.Sets.Platforms[type] && floor.FrameX / 18 is (>= 0 and <= 7) or (>= 12 and <= 16) or 25 or 26);
                 if (snow) valid &= TileID.Sets.Snow[type] || TileID.Sets.Conversion.Ice[type] || type is 162 or 224;
                 if (sand) valid &= TileID.Sets.Conversion.Sand[type] || TileID.Sets.Conversion.HardenedSand[type] || TileID.Sets.Conversion.Sandstone[type];

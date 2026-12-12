@@ -3,14 +3,21 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using DuneEdit = System.Collections.Generic.KeyValuePair<(int X, int Y), TerrariaInfiniteWorld.Core.Chunks.TileSnapshot>;
 using TerrariaInfiniteWorld.Core.Chunks;
+using DuneEdit = System.Collections.Generic.KeyValuePair<(int X, int Y), TerrariaInfiniteWorld.Core.Chunks.TileSnapshot>;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
     private const ushort Sand = 53;
+    private const int OceanJoinWidth = 128;
+    private const int OceanBedPeriod = 93;
+    private const int OceanSandPeriod = 37;
+    private const int OceanBedNoiseSalt = 0x4F434E;
+    private readonly CoordinateNoise _oceanBedNoise;
+    private const int OceanJoinBed = 17;
+    private const double OceanJoinDepthFraction = 0.40;
     private readonly List<Rectangle> _duneStructures = new();
     internal IReadOnlyList<Rectangle> DuneStructures => _duneStructures;
     private readonly Lazy<DuneLayout> _dunes;
@@ -61,7 +68,7 @@ internal sealed partial class RegionalTerrain
         private readonly Dictionary<ChunkCoord, List<DuneStroke>> _strokes = new();
         private readonly Dictionary<ChunkCoord, Lazy<DuneOwner>> _owners = new();
         internal readonly Dictionary<int, (int Top, int Bottom)> SandRows = new();
-        internal IEnumerable<DuneEdit> this[ChunkCoord key] => _owners.TryGetValue(key, out Lazy<DuneOwner>? owner) ? owner.Value : Array.Empty<DuneEdit>();
+        internal IReadOnlyList<DuneEdit> this[ChunkCoord key] => _owners.TryGetValue(key, out Lazy<DuneOwner>? owner) ? owner.Value : Array.Empty<DuneEdit>();
 
         internal void Add(DuneStroke stroke)
         {
@@ -331,9 +338,20 @@ internal sealed partial class RegionalTerrain
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    private (double Floor, double Base) SampleOceanBed(int x)
+    {
+        long globalX = unchecked(RegionIndex * Settings.Width + x);
+        double depth = (Rock[x] - Surface[x]) * OceanJoinDepthFraction;
+        // 用全局列的地表和岩层限定水深，同一片海的两半共用连续的海床起伏与沙层厚度。
+        double relief = (_oceanBedNoise.Sample(globalX, OceanBedPeriod) - 0.5) * OceanJoinBed;
+        double sandDepth = OceanJoinBed + (_oceanBedNoise.Sample(globalX, OceanSandPeriod) - 0.5) * 6;
+        double floor = Surface[x] + depth + relief;
+        return (floor, floor + sandDepth);
+    }
+
     private OceanLayout BuildOceanSand()
     {
-        Random random = new(_regionSeed);
+        SandPatchRandom random = new(_regionSeed);
         OceanLayout sand = new();
         Dictionary<int, (int Top, int Bottom)> duneRows = _dunes.Value.SandRows;
         for (int i = 0; i < 3; i++)
@@ -355,11 +373,24 @@ internal sealed partial class RegionalTerrain
                 if (duneRows.TryGetValue(x, out (int Top, int Bottom) rows)) top = Math.Min(top, rows.Top);
                 if (x == (start + end) / 2 && random.Next(6) == 0) _oceanPyramidCandidates.Add((x, top));
                 int thickness = Math.Min(depth, Math.Min(x - start, end - x)) + random.Next(5);
+                int jointDistance = i == 0 ? x : Settings.Width - 1 - x;
+                int jointWidth = Math.Min(OceanJoinWidth, (end - start) / 2);
+                bool joinsOcean = Settings.ColumnMode == TerrainColumnMode.Continuous && jointDistance < jointWidth;
+                int sandEnd = top + thickness;
+                if (joinsOcean)
+                {
+                    // 区域外缘是同一片海的海底。陆侧仍保留沙层原有的收尖和随机消耗。
+                    int sharedWidth = jointWidth / 3;
+                    double t = (double)Math.Max(0, jointDistance - sharedWidth) / (jointWidth - sharedWidth);
+                    double nativeWeight = t * t * (3.0 - 2.0 * t);
+                    double baseY = SampleOceanBed(x).Base;
+                    sandEnd = Math.Clamp((int)Math.Ceiling(baseY + (sandEnd - baseY) * nativeWeight), top, Settings.Height);
+                }
                 if (x >= start + 5 && x <= end - 5)
                 {
                     // 内侧两次抽样必定命中。维持母本随机推进，只登记这一列的范围。
-                    for (int draw = 0; draw < 2 * thickness; draw++) random.Next(5);
-                    sand.AddColumn(x, (top, top + thickness));
+                    random.Advance(2 * thickness);
+                    sand.AddColumn(x, (top, sandEnd));
                 }
                 else
                 {
@@ -367,10 +398,10 @@ internal sealed partial class RegionalTerrain
                     for (int y = top; y < top + thickness; y++)
                     {
                         if (x > start + random.Next(5) && x < end - random.Next(5)) continue;
-                        sand.AddColumn(x, (run, y));
+                        if (!joinsOcean) sand.AddColumn(x, (run, y));
                         run = y + 1;
                     }
-                    sand.AddColumn(x, (run, top + thickness));
+                    sand.AddColumn(x, (joinsOcean ? top : run, sandEnd));
                 }
             }
         }

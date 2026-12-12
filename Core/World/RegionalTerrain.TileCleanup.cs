@@ -101,9 +101,10 @@ internal sealed partial class RegionalTerrain
                             part.FrameY = (short)(dy * 18 + styleY * 36);
                         }
                         if (type == 31) continue;
-                        // 母本把远处物件的支撑写到第 0、1 列；不要让误写的土柱穿过开放海域。
-                        if (_settings.ColumnMode != TerrainColumnMode.VanillaReference && _region.BeachEdges is OceanEdges coast && y + 2 < coast.Left.SandY) continue;
-                        ref TileSnapshot support = ref Cell(dx, y + 2, true);
+                        // 连续世界的接缝是可玩的地形，支撑应归属物件所在列。
+                        bool continuous = _settings.ColumnMode == TerrainColumnMode.Continuous;
+                        if (_settings.ColumnMode == TerrainColumnMode.LegacyRegional && _region.BeachEdges is OceanEdges coast && y + 2 < coast.Left.SandY) continue;
+                        ref TileSnapshot support = ref Cell(continuous ? left + dx : dx, continuous ? top + 2 : y + 2, true);
                         if (!support.HasTile)
                         {
                             support.HasTile = true;

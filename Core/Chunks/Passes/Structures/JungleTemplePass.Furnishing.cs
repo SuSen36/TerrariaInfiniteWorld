@@ -1,37 +1,10 @@
-using Terraria;
+using System;
 using Terraria.ID;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
-/// <summary>
-/// 丛林神庙内部摆件。对应原版 "Temple"（AddGenPasses，WorldGen.cs:13564-13570 → WorldGen.templePart2，WorldGen.cs:27616-27821）。
-///
-/// 原版这一 Pass 只做一件事：在 makeTemple 已经挖好、铺好 87 墙的神庙矩形 [tLeft,tRight)×[tTop,tBottom) 里摆放东西：
-///   1. tRooms*1.9 次 mayanTrap（陷阱群，含多格 frame 与坐标回溯）；
-///   2. tRooms*0.35 次埋宝箱；
-///   3. tRooms*1.25 次 105 Statues（样式 43..45），放在随机空格向下找到的地面上；
-///   4. tRooms*1.35 次家具，1/3 概率各为 18 WorkBenches(样式 10) / 14 Tables(样式 9) / 15 Chairs(样式 12)；
-///   5. 1..3 幅 240 Painting3X3（样式 88），避开已有 240 与 4 格内的 226。
-///   每个候选格都要求 wall == 87 且当前没有图格——即"神庙内部"。
-///
-/// 为什么不用 OriginRegistry 取神庙矩形：神庙起源只在其锚点 chunk 生成时登记，
-/// 邻 chunk 先于锚点生成时注册表是空的（JungleTemplePass 自己也要按锚点重推导才能补上）。
-/// 装饰物是逐格局部物件、不需要"这是哪一座神庙"这个身份，用 87 墙当判据任何 chunk 都能独立重算，
-/// 也就不必为它引入跨 chunk 的结构起源读取。
-///
-/// 无限世界适配：
-///   - tRooms 在无限世界没有对应量：本项目 JungleTemplePass 固定建三层房间，故取 tRooms = 3 作代理，
-///     折算后每 chunk 约 2 个雕像、2 件家具、1 幅画（一座神庙约跨 2 个 chunk）；
-///   - 原版"随机点 + 10000 次重试"换成"每件给固定次数尝试"，尝试点的坐标由 (chunk, 序号) 哈希决定；
-///   - 多格物件的 frame 需要 TileObjectData，这里只把 style 写进 frame，其余交给运行时重算（与 AltarsPass 同）；
-///   - mayanTrap 的陷阱群与埋宝箱不移植：前者依赖多格 frame 与坐标回溯，后者属于宝箱 Pass 的职责，
-///     写在这里会和 BuriedChests 抢同一格。
-/// </summary>
-public sealed class TemplePass : StructurePass
+public sealed partial class JungleTemplePass : StructurePass
 {
-    /// <summary>87 LihzahrdBrickUnsafe：神庙内部的唯一稳定判据。</summary>
-    private const ushort LihzahrdWall = WallID.LihzahrdBrickUnsafe;
-
     private const ushort StatueTile = TileID.Statues;
     private const ushort WorkBenchTile = TileID.WorkBenches;
     private const ushort TableTile = TileID.Tables;
@@ -54,16 +27,7 @@ public sealed class TemplePass : StructurePass
     private const int SaltPainting = 15403;
     private const int SaltStyle = 15404;
 
-    public TemplePass()
-        : base("Temple", StructureType.JungleTemple, 95, 0.5f,
-            category: PassCategory.StructureAndMacro,
-            readScope: PassReadScope.TargetChunkOnly,
-            writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: PassRandomMode.DeterministicHashApproximation)
-    {
-    }
-
-    public override void Apply(ChunkGenContext ctx)
+    private static void ApplyLegacyFurnishing(ChunkGenContext ctx)
     {
         int width = ctx.Geometry.Width;
         int height = ctx.Geometry.Height;
@@ -160,12 +124,12 @@ public sealed class TemplePass : StructurePass
             int candidateY = ctx.HashRange(ctx.ChunkStartX + index, saltAttempt + 1, 0, height);
 
             TileSnapshot candidate = ctx.Chunk[candidateX, candidateY];
-            if (candidate.HasTile || candidate.WallType != LihzahrdWall)
+            if (candidate.HasTile || candidate.WallType != LihzahrdBrickWall)
             {
                 continue;
             }
 
-            int limit = System.Math.Min(height - 1, candidateY + FloorSearchDepth);
+            int limit = Math.Min(height - 1, candidateY + FloorSearchDepth);
             for (int probeY = candidateY + 1; probeY <= limit; probeY++)
             {
                 if (!ctx.Chunk[candidateX, probeY].HasTile)
@@ -213,7 +177,7 @@ public sealed class TemplePass : StructurePass
                     return true;
                 }
 
-                if (System.Math.Abs(dx) <= 4 && System.Math.Abs(dy) <= 4 && tile.TileType == TileID.LihzahrdBrick)
+                if (Math.Abs(dx) <= 4 && Math.Abs(dy) <= 4 && tile.TileType == LihzahrdBrickTile)
                 {
                     return true;
                 }

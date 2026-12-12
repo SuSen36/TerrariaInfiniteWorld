@@ -9,6 +9,37 @@ using Terraria.ModLoader.IO;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
+internal enum LayoutPhase : byte
+{
+	Active,
+	Preparing,
+	Prepared,
+	AwaitingProjection,
+	AwaitingAcknowledgment
+}
+
+// 同一条有序连接只允许一次换列。准备确认绑定发起 tick，投影和完成确认绑定发布版本。
+internal readonly record struct LayoutHandoff(LayoutPhase Phase, uint Started, long Revision)
+{
+	internal bool Preparing => Phase is LayoutPhase.Preparing or LayoutPhase.Prepared;
+	internal bool Published => Phase is LayoutPhase.AwaitingProjection or LayoutPhase.AwaitingAcknowledgment;
+	internal bool Suspended => Phase == LayoutPhase.Prepared || Published;
+
+	internal LayoutHandoff Confirm(InfiniteWorldPacketType signal, long value)
+	{
+		return (Phase, signal) switch
+		{
+			(LayoutPhase.Preparing, InfiniteWorldPacketType.LayoutPrepared) when value == Started
+				=> this with { Phase = LayoutPhase.Prepared },
+			(LayoutPhase.AwaitingProjection, InfiniteWorldPacketType.LayoutProjected) when value == Revision
+				=> this with { Phase = LayoutPhase.AwaitingAcknowledgment },
+			(LayoutPhase.AwaitingAcknowledgment, InfiniteWorldPacketType.LayoutAcknowledged) when value == Revision
+				=> default,
+			_ => this
+		};
+	}
+}
+
 /// <summary>
 /// 无限世界玩家扩展。管理玩家在全局坐标系中的位置保存/恢复，
 /// 以及多人模式下的位置同步。
@@ -29,19 +60,33 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	private float _savedPixelY;
 	private string _savedWorldUniqueId = string.Empty;
 	private bool _restoredPosition;
+	private bool _enteredWorld;
 	private bool _requestedServerRestore;
+	private ulong _nextRestoreRequest;
+	private InfiniteWorldPlayerSyncState _restoreResult;
+	private long _restoreRevision;
+
+	internal bool AwaitingRestoreAck { get; set; }
+	internal InfiniteWorldPlayerSyncState? JoinTarget { get; set; }
+	internal bool JoinPlaced { get; set; }
 	private InfiniteWorldPlayerSyncState _netState;
 	private readonly Dictionary<string, (long GlobalX, int TileY)> _bedSpawnsByWorld = new();
 
 	internal RespawnDestination? PreparedRespawn { get; set; }
 	internal bool AwaitingRespawn { get; set; }
-	internal long? PendingLayoutRevision { get; set; }
+	internal LayoutHandoff Handoff { get; set; }
+	internal uint JoinStarted { get; set; }
 	internal ulong NextRespawnRequest { get; set; }
 
 	public override void Initialize()
 	{
+		AwaitingRestoreAck = false;
+		JoinTarget = null;
+		JoinPlaced = false;
+		_enteredWorld = false;
 		PreparedRespawn = null;
-		PendingLayoutRevision = null;
+		Handoff = default;
+		JoinStarted = 0;
 		AwaitingRespawn = false;
 		NextRespawnRequest = 0;
 		_hasSavedPosition = false;
@@ -66,7 +111,7 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			tag[HasPositionKey] = true;
 			tag[GlobalPixelXKey] = _savedGlobalPixelX;
 			tag[PixelYKey] = _savedPixelY;
-			tag[WorldUniqueIdKey] = GetWorldUniqueId();
+			tag[WorldUniqueIdKey] = _savedWorldUniqueId;
 		}
 
 		if (_bedSpawnsByWorld.Count > 0)
@@ -84,8 +129,10 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 	{
 		_hasSavedPosition = tag.ContainsKey(HasPositionKey) && tag.GetBool(HasPositionKey)
 			&& tag.TryGet(GlobalPixelXKey, out _savedGlobalPixelX)
-			&& tag.TryGet(PixelYKey, out _savedPixelY);
+			&& tag.TryGet(PixelYKey, out _savedPixelY)
+			&& double.IsFinite(_savedGlobalPixelX) && float.IsFinite(_savedPixelY);
 		_savedWorldUniqueId = tag.ContainsKey(WorldUniqueIdKey) ? tag.GetString(WorldUniqueIdKey) : string.Empty;
+		_enteredWorld = false;
 		_restoredPosition = false;
 		_requestedServerRestore = false;
 		_bedSpawnsByWorld.Clear();
@@ -119,6 +166,23 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		}
 	}
 
+	public override void SetControls()
+	{
+		if (Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI == Main.myPlayer &&
+			ModContent.GetInstance<InfiniteWorldSystem>().LayoutInputSuspended)
+		{
+			Player.controlUseItem = false;
+			Player.controlUseTile = false;
+		}
+	}
+
+	public override bool PreItemCheck()
+	{
+		// 暂停已开始的物品动画，避免客户端在布局交接期间继续消耗放置材料。
+		return Main.netMode != NetmodeID.MultiplayerClient || Player.whoAmI != Main.myPlayer ||
+			!ModContent.GetInstance<InfiniteWorldSystem>().LayoutInputSuspended;
+	}
+
 	public override void CopyClientState(ModPlayer targetCopy)
 	{
 		InfiniteWorldPlayer clone = (InfiniteWorldPlayer)targetCopy;
@@ -140,6 +204,33 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 		}
 	}
 
+	public override void OnEnterWorld()
+	{
+		// tML 在本机发出 PlayerSpawn 并完成临时落点后才调用这里。WorldData 可能更早到达。
+		_enteredWorld = true;
+		_restoredPosition = Player.dead;
+		_requestedServerRestore = false;
+		_nextRestoreRequest = 0;
+		_restoreResult = default;
+		PreparedRespawn = null;
+		AwaitingRespawn = false;
+		NextRespawnRequest = 0;
+	}
+
+	public override void UpdateDead()
+	{
+		if (AwaitingRestoreAck || (_enteredWorld && !_restoredPosition))
+		{
+			// 死亡后的落点由重生握手决定，迟到的入场回复不能覆盖它。
+			AwaitingRestoreAck = false;
+			JoinTarget = null;
+			JoinPlaced = false;
+			_restoredPosition = true;
+			_requestedServerRestore = false;
+			_restoreResult = default;
+		}
+	}
+
 	public override void PostUpdate()
 	{
 		if (Player.whoAmI != Main.myPlayer)
@@ -147,29 +238,38 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 			return;
 		}
 
+		if (_enteredWorld && !_restoredPosition && Main.netMode == NetmodeID.MultiplayerClient
+			&& (_restoreResult.HasPosition || Main.GameUpdateCount >= _nextRestoreRequest))
+			TryRestoreSavedSpawnPlacement(ModContent.GetInstance<InfiniteWorldSystem>());
 		TryUpdateSavedPosition();
 	}
 
 	internal void ReceiveNetPosition(InfiniteWorldPlayerSyncState state)
 	{
-		_netState = state;
-		if (state.HasPosition)
+		// 常规广播也可能携带入场临时坐标，不能作为本机恢复应答。
+		if (Main.netMode == NetmodeID.MultiplayerClient && Player.whoAmI != Main.myPlayer)
 		{
-			_savedGlobalPixelX = state.GlobalPixelX;
-			_savedPixelY = state.PixelY;
-			_hasSavedPosition = true;
-			_restoredPosition = true;
-			_requestedServerRestore = false;
+			_netState = state;
+			InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
+			if (system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) && windowState.Initialized)
+				InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.Layout!);
 		}
+	}
 
-		if (Main.netMode == NetmodeID.Server || Player.whoAmI == Main.myPlayer)
+	internal void ReceiveRestoreResult(InfiniteWorldPlayerSyncState result, long revision)
+	{
+		if (_requestedServerRestore && !_restoredPosition && !Player.dead)
 		{
-			return;
-		}
-
-		if (ModContent.GetInstance<InfiniteWorldSystem>().TryGetWindowState(out InfiniteWorldWindowSyncState windowState))
-		{
-			InfiniteWorldNet.ApplyPlayerState(Player, state, windowState.Layout!);
+			if (result.HasPosition)
+			{
+				_restoreResult = result;
+				_restoreRevision = revision;
+				TryRestoreSavedSpawnPlacement(ModContent.GetInstance<InfiniteWorldSystem>());
+			}
+			else
+			{
+				_nextRestoreRequest = Main.GameUpdateCount + InfiniteWorldSystem.RespawnRetryTicks;
+			}
 		}
 	}
 
@@ -203,43 +303,30 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	internal void TryRestoreSavedSpawnPlacement(InfiniteWorldSystem system)
 	{
-		if (_restoredPosition)
+		if (Main.netMode == NetmodeID.Server && Netplay.Clients[Player.whoAmI].State == InfiniteWorldSystem.JoiningState)
 		{
-			return;
+			AwaitingRestoreAck = !Player.dead;
+			JoinStarted = Main.GameUpdateCount;
+			JoinTarget = null;
+			JoinPlaced = false;
 		}
-
-		if (!TryGetSavedPositionForCurrentWorld(out double globalPixelX, out float pixelY))
+		else if (Player.whoAmI == Main.myPlayer && _enteredWorld && !_restoredPosition && Player.active && !Player.dead && system.IsInfiniteWorld)
 		{
-			_restoredPosition = true;
-			_requestedServerRestore = false;
-			return;
+			if (Main.netMode == NetmodeID.MultiplayerClient)
+			{
+				RequestServerRestore(system);
+			}
+			else if (!TryGetSavedPositionForCurrentWorld(out double globalPixelX, out float pixelY)
+				|| (system.TryCapturePlayerPosition(Player, out double currentX, out float currentY)
+				&& Math.Abs(currentX - globalPixelX) <= 8d && Math.Abs(currentY - pixelY) <= 8f))
+			{
+				_restoredPosition = true;
+			}
+			else
+			{
+				_restoredPosition = system.TryRestorePlayerPosition(Player, globalPixelX, pixelY);
+			}
 		}
-
-		double currentGlobalPixelX = 0d;
-		float currentPixelY = 0f;
-		bool alreadyNearSavedPosition = system.TryCapturePlayerPosition(Player, out currentGlobalPixelX, out currentPixelY)
-			&& Math.Abs(currentGlobalPixelX - globalPixelX) <= 8d
-			&& Math.Abs(currentPixelY - pixelY) <= 8f;
-		if (alreadyNearSavedPosition)
-		{
-			_restoredPosition = true;
-			_requestedServerRestore = false;
-			return;
-		}
-
-		if (Main.netMode == NetmodeID.MultiplayerClient)
-		{
-			RequestServerRestore(system);
-			return;
-		}
-
-		if (!system.TryRestorePlayerPosition(Player, globalPixelX, pixelY))
-		{
-			return;
-		}
-
-		_restoredPosition = true;
-		_requestedServerRestore = false;
 	}
 
 	internal void SetInfiniteBedSpawn(long globalTileX, int tileY)
@@ -266,9 +353,9 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	private bool TryUpdateSavedPosition()
 	{
-		if (!_restoredPosition && _hasSavedPosition)
+		if (!_restoredPosition)
 		{
-			return true;
+			return _hasSavedPosition;
 		}
 
 		InfiniteWorldSystem system = ModContent.GetInstance<InfiniteWorldSystem>();
@@ -294,18 +381,24 @@ public sealed class InfiniteWorldPlayer : ModPlayer
 
 	private void RequestServerRestore(InfiniteWorldSystem system)
 	{
-		if (Main.netMode != NetmodeID.MultiplayerClient || _requestedServerRestore)
+		if (_restoreResult.HasPosition && system.TryApplyJoinResult(this, (_restoreResult, _restoreRevision)))
 		{
-			return;
+			_restoredPosition = true;
+			_requestedServerRestore = false;
+			_restoreResult = default;
+			TryUpdateSavedPosition();
+			ModPacket ack = Mod.GetPacket();
+			ack.Write((byte)InfiniteWorldPacketType.PlayerRestoreApplied);
+			ack.Send();
 		}
-
-		if (!system.TryGetWindowState(out InfiniteWorldWindowSyncState windowState) || !windowState.Initialized)
+		else if (Main.GameUpdateCount >= _nextRestoreRequest && Netplay.Connection.State == InfiniteWorldSystem.PlayingState
+			&& system.TryGetWindowState(out InfiniteWorldWindowSyncState window, refreshBoundaryCoverage: false) && window.Initialized)
 		{
-			return;
+			bool saved = TryGetSavedPositionForCurrentWorld(out double globalX, out float y);
+			_requestedServerRestore = true;
+			_nextRestoreRequest = Main.GameUpdateCount + InfiniteWorldSystem.RespawnRetryTicks;
+			InfiniteWorldNet.SendPlayerRestorePosition(Player.whoAmI, new InfiniteWorldPlayerSyncState(saved, globalX, y));
 		}
-
-		_requestedServerRestore = true;
-		InfiniteWorldNet.SendPlayerRestorePosition(Player.whoAmI, new InfiniteWorldPlayerSyncState(true, _savedGlobalPixelX, _savedPixelY));
 	}
 
 	private static string GetWorldUniqueId()

@@ -44,6 +44,12 @@ internal sealed partial class RegionalTerrain
                     TileSnapshot t = Cell(p.X, p.Y);
                     if (t.HasTile && !t.Inactive && t.TileType != crackedType && t.TileType is not (162 or 190 or 192 or 226) && SolidGenerationMaterial(t.TileType)) continue;
                     if (!shape.Add(p)) continue;
+                    // 区域边界会截断搜索，跨界洞室不能按本区的封闭洞室铺墙。
+                    if (_settings.ColumnMode == TerrainColumnMode.Continuous && (p.X == 1 || p.X == _settings.Width - 2))
+                    {
+                        invalid = true;
+                        break;
+                    }
                     foreach (Point offset in WallOutlineOffsets)
                     {
                         TileSnapshot near = Cell(p.X + offset.X, p.Y + offset.Y);

@@ -1,5 +1,4 @@
 ﻿using System;
-using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 
@@ -13,13 +12,13 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   2. 三段循环：左海洋段 [5, 380)、内陆沙漠段 [400, maxTilesX-400)、右海洋段 [maxTilesX-380, maxTilesX-5)，
 ///      每段按 3..13 次的预算撒仙人掌（沙漠）与棕榈/珊瑚（海洋）。
 ///
-/// 无限世界：绿洲位置由 OasisPass 决定但未向外暴露坐标，因此这里不接绿洲；
-/// 海洋与沙漠的边界改由群系判定，段内预算按「每 chunk 期望次数」折算：
+/// 当前区域版本经 RegionalTerrain.CactusPalmTreesAndCoral.cs 的 GenerateCoastalPlants 实现全部三项：
+/// 绿洲矩形来自 _region.OasisPositions，水深度来自 HasCoastalWater，与母本同序抽取。
+/// 以下预算折算是 `ApplyLegacy` 简化路径：`ApplyLegacy` 不接绿洲，也未实现
+/// 海燕麦（PlantSeaOat/GrowSeaOat）、珊瑚（GrowCoral）、绿洲植物（PlaceOasisPlant）；
+/// 海洋与沙漠边界改由群系判定，段内预算按「每 chunk 期望次数」折算：
 ///   沙漠 3..13 次/8400 列 ≈ 0.06/列 → 每 chunk 12 次；
 ///   海洋 3..13 次/8400 列 同样折算。
-///
-/// 未移植：海燕麦（PlantSeaOat/GrowSeaOat）、珊瑚（GrowCoral）、绿洲植物（PlaceOasisPlant）。
-/// 它们都依赖原版的「水深度」与「绿洲矩形」上下文，在没有对应数据源时硬写会得到错位植被。
 /// </summary>
 public sealed class CactusPalmCoralPass : ChunkGenPass
 {

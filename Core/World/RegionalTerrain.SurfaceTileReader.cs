@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -26,7 +28,7 @@ internal sealed partial class RegionalTerrain
                     _owners.Add(owner, _current);
                 }
             }
-            byte flags = _current[(x - _left) * ChunkGeometry.DefaultHeight + y - _top];
+            byte flags = _current.Length == 0 ? (byte)0 : _current[(x - _left) * ChunkGeometry.DefaultHeight + y - _top];
             // Tunnels 仍在写当前轨迹，同一格的下一次读取必须看到刚发生的写入。
             bool touched = (flags & Tunnel) != 0 || liveTunnels?.Contains((x, y)) == true;
             bool active = touched || ((flags & Dune) == 0 ? y >= (int)region.Surface[x] : (flags & ActiveDune) != 0);
@@ -36,16 +38,30 @@ internal sealed partial class RegionalTerrain
 
         private byte[] LoadOwner(ChunkCoord owner)
         {
-            byte[] cells = new byte[ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight];
+            IReadOnlyList<KeyValuePair<(int X, int Y), TileSnapshot>> dunes = region._dunes.Value[owner];
+            region._ocean.Value.Owners.TryGetValue(owner, out OceanOwner? ocean);
+            IReadOnlyList<(int X, int Y)> patches = region._sandPatches.Value[owner];
+            ILookup<ChunkCoord, (int X, int Y)>? tunnels = liveTunnels == null ? region._tunnels.Value : null;
+            ILookup<ChunkCoord, (int X, int Y)>? mountains = includeMountains ? region._mountains.Value : null;
+            byte[] cells = Array.Empty<byte>();
+            if (dunes.Count > 0 || ocean != null || patches.Count > 0 || tunnels?.Contains(owner) == true || mountains?.Contains(owner) == true)
+            {
+                cells = new byte[ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight];
+                foreach (((int x, int y), TileSnapshot tile) in dunes)
+                    cells[Index(x, y)] = (byte)(Dune | (tile.HasTile ? ActiveDune : 0) | (tile.TileType == Sand ? SandMaterial : 0));
+                if (ocean != null)
+                    foreach ((int x, int top, int end) in ocean.Columns)
+                    {
+                        int first = Index(x, top), stop = first + end - top;
+                        for (int i = first; i < stop; i++) cells[i] |= SandMaterial;
+                    }
+                foreach ((int x, int y) in patches) cells[Index(x, y)] |= SandMaterial;
+                if (tunnels != null)
+                    foreach ((int x, int y) in tunnels[owner]) cells[Index(x, y)] |= Tunnel;
+                if (mountains != null)
+                    foreach ((int x, int y) in mountains[owner]) cells[Index(x, y)] |= Mountain;
+            }
             int Index(int x, int y) => (x - _left) * ChunkGeometry.DefaultHeight + y - _top;
-            foreach (((int x, int y), TileSnapshot tile) in region._dunes.Value[owner])
-                cells[Index(x, y)] = (byte)(Dune | (tile.HasTile ? ActiveDune : 0) | (tile.TileType == Sand ? SandMaterial : 0));
-            foreach ((int x, int y) in region._ocean.Value[owner]) cells[Index(x, y)] |= SandMaterial;
-            foreach ((int x, int y) in region._sandPatches.Value[owner]) cells[Index(x, y)] |= SandMaterial;
-            if (liveTunnels == null)
-                foreach ((int x, int y) in region._tunnels.Value[owner]) cells[Index(x, y)] |= Tunnel;
-            if (includeMountains)
-                foreach ((int x, int y) in region._mountains.Value[owner]) cells[Index(x, y)] |= Mountain;
             return cells;
         }
     }
