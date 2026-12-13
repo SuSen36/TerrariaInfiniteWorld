@@ -1,6 +1,7 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -21,7 +22,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class SurfaceOreAndStonePass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>8400 宽世界里矿斑 10..20 个、石斑 1..14 个，折算到单个 chunk 的期望值。</summary>
     private const double OrePatchesPerChunk = 15.0 / 42.0;

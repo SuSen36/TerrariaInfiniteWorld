@@ -114,7 +114,7 @@ public sealed class UnderworldPass : BiomePass
     /// <summary>逐列游走的段长：段首由段号哈希锚定，把 O(|x|) 的全图重放降成常数。</summary>
     private const int WalkBlockLength = 65536;
 
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
     private const double HellstoneDensityPerTile = 0.0008;
 
     private const int SaltAshAnchor = 9601;

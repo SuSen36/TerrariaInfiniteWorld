@@ -10,7 +10,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class WebsPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>旧版用基准地表高度估算抽样带。</summary>
     private const int SurfaceBand = 20;

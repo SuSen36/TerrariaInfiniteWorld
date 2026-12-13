@@ -158,6 +158,8 @@ public sealed partial class InfiniteWorldSystem
 	public override void Unload()
 	{
 		On_Sign.TextSign -= OnSignTextChanged;
+		On_WorldGen.SmashAltar -= OnSmashAltar;
+		On_WorldGen.OreRunner -= OnOreRunner;
 		if (!Main.dedServ)
 		{
 			On_Lighting.LightTiles -= LightTilesForWindow;

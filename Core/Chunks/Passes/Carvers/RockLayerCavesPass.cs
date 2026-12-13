@@ -5,7 +5,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 /// <summary>岩层洞穴。新版在泥土层洞穴后重放区域轨迹，旧版从洞穴阶段续生成。</summary>
 public sealed class RockLayerCavesPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
     private const int SaltCave = 8301;
     private const int SaltFlood = 8302;
 

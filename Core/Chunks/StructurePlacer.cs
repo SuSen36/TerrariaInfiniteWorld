@@ -2,16 +2,7 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
-/// <summary>
-/// 结构跨区块放置器。
-///
-/// 核心流程：
-///   1. 结构在起源 Chunk 生成时，创建 StructureOrigin 并记录到 originChunk.StructureOrigins
-///   2. 相邻 Chunk 生成时，检查是否有 StructureOrigin 的 BoundingBox 与当前 Chunk 相交
-///   3. 相交的结构通过 StructurePlacer.PlaceIntoChunk() 只放置落在当前 Chunk X 范围内的 tile
-///   4. 引用计数管理：每个受影响的 Chunk 记录 StructureReference
-///
-/// </summary>
+/// <summary>结构跨区块放置器。</summary>
 public static class StructurePlacer
 {
 	/// <summary>
@@ -42,9 +33,6 @@ public static class StructurePlacer
 		placer(ctx, origin, chunkMinX, chunkMaxX);
 	}
 
-	/// <summary>
-	/// 检查结构是否靠近目标 Chunk（距离在指定范围内）。
-	/// </summary>
 	public static bool IsCloseToChunk(StructureOrigin origin, long chunkStartX, int chunkWidth, int distance)
 	{
 		long chunkMinX = chunkStartX - distance;

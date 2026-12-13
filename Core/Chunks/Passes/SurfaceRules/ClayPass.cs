@@ -1,11 +1,12 @@
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>按区域地层高度生成黏土团，并还原首个实块起五格内的黏土。</summary>
 public sealed class ClayPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
     private const int SurfaceBand = 20;
 
     private const int SaltUpper = 7901;
@@ -23,8 +24,7 @@ public sealed class ClayPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyClay(ctx);
-        
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyClay(ctx);
     }
 
     /// <summary>

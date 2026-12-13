@@ -2,6 +2,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -10,7 +11,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class ShiniesPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>旧版地表带与岩层带相对基准的跨度。</summary>
     private const int BandHalfWidth = 20;

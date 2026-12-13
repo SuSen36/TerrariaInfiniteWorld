@@ -1,13 +1,14 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>按区域地形的三段高度范围生成石块。</summary>
 public sealed class RocksInDirtPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版 y 段之间的过渡宽度，用于近似 worldSurfaceLow / worldSurfaceHigh 的跨度。</summary>
     private const int SurfaceBand = 20;

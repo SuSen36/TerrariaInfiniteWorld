@@ -62,7 +62,6 @@ public class ChunkGenPipeline
 	}
 
 	/// <summary>
-	/// 执行从 fromStage（不含）到 toStage（含）之间的所有 Pass。
 	/// 使用 ChunkGenerationStages 的 parent 链表声明式阶段顺序，
 	/// 在关键阶段边界自动刷新高度图。
 	/// </summary>

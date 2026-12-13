@@ -1,11 +1,12 @@
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>按石材拒绝采样生成六种宝石，再按两个方向结算相邻列的沙。</summary>
 public sealed class GemsPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版撒点上限就是 maxTilesY，底部留几格免得 TileRunner 贴边越界。</summary>
     private const int BottomMargin = 10;

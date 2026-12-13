@@ -1,6 +1,7 @@
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -24,8 +25,8 @@ public sealed class GranitePass : BiomePass
     /// <summary>Count 区间 4..8 的期望值；原版每个世界只抽一次，区块版取期望以保持确定性。</summary>
     private const double VanillaCountExpectation = 6.0;
 
-    private const double ChunkWidth = 200.0;
-    private const double ChunkHeight = 150.0;
+    private const double ChunkWidth = ChunkGeometry.DefaultWidth;
+    private const double ChunkHeight = ChunkGeometry.DefaultHeight;
     private const double ChunkTiles = ChunkWidth * ChunkHeight;
 
     /// <summary>

@@ -1,6 +1,7 @@
 ﻿using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -15,7 +16,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class SunflowersPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版每株向日葵影响的半宽（x ± 17）。</summary>
     private const int SpreadHalfWidth = 17;

@@ -9,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 public sealed class DirtToMudPass : ChunkGenPass
 {
     /// <summary>原版 chunk 面积（200 x 150），用于把面积密度折算成每 chunk 团数。</summary>
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>rockLayerLow 相对 rockLayer 基准的跨度；原版取各列岩层顶的最浅值，此处按 ±20 近似。</summary>
     private const int RockBand = 20;

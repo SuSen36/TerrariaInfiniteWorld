@@ -33,10 +33,7 @@ public sealed class StructureAnchors
 		_biomes = biomes;
 	}
 
-	/// <summary>
-	/// 获取指定结构类型的锚点 X 坐标。
-	/// index=0 在 spawn 附近，正方向 index=1,2,3,...，负方向 index=-1,-2,...
-	/// </summary>
+	/// <summary>index=0 在 spawn 附近，正方向 index=1,2,3,...，负方向 index=-1,-2,...</summary>
 	public long GetAnchorX(StructureSalt structure, long index)
 	{
 		int salt = (int)structure;
@@ -49,9 +46,6 @@ public sealed class StructureAnchors
 		return x;
 	}
 
-	/// <summary>
-	/// 获取指定结构类型在指定 X 范围内的所有锚点。
-	/// </summary>
 	public List<long> GetAnchorsInRange(StructureSalt structure, long startX, long endX)
 	{
 		List<long> result = new();
@@ -71,10 +65,7 @@ public sealed class StructureAnchors
 		return result;
 	}
 
-	/// <summary>
-	/// 获取群系限定结构的锚点 X。
-	/// 在指定群系类型的段内确定性选取一个位置。
-	/// </summary>
+	/// <summary>在指定群系类型的段内确定性选取一个位置。</summary>
 	public long GetBiomeAnchoredX(StructureSalt structure, long index, BiomeType requiredBiome)
 	{
 		int salt = (int)structure;
@@ -155,9 +146,7 @@ public sealed class StructureAnchors
 		return anchorX;
 	}
 
-	/// <summary>
-	/// 获取结构的基础间隔。基于原版大世界中该结构的密度换算。
-	/// </summary>
+	/// <summary>基于原版大世界中该结构的密度换算。</summary>
 	private static long GetBaseInterval(StructureSalt structure)
 	{
 		return structure switch

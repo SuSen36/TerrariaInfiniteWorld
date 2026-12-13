@@ -43,9 +43,6 @@ public static class ChunkGenerationStages
 		};
 	}
 
-	/// <summary>
-	/// 获取从 Uninitialized 到 Complete 的完整阶段列表（正向顺序）。
-	/// </summary>
 	public static IReadOnlyList<ChunkGenerationStage> GetStageList()
 	{
 		var list = new List<ChunkGenerationStage>();
@@ -70,9 +67,6 @@ public static class ChunkGenerationStages
 	public static bool IsBefore(ChunkGenerationStage current, ChunkGenerationStage target)
 		=> (int)current < (int)target;
 
-	/// <summary>
-	/// 获取从 fromStage（不含）到 toStage（含）之间需要执行的所有阶段。
-	/// </summary>
 	public static IEnumerable<ChunkGenerationStage> GetStagesBetween(
 		ChunkGenerationStage fromStage, ChunkGenerationStage toStage)
 	{

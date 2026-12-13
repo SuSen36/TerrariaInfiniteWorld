@@ -14,7 +14,7 @@ public static class GenerationPassShared
 	private const double TerrainBeachClampMax = 0.23;
 	private const int MaxTerrainRandomIterations = 64;
 
-	public enum TerrainFeatureType
+	public enum TerrainLandType
 	{
 		Plateau,
 		Hill,
@@ -25,7 +25,7 @@ public static class GenerationPassShared
 
 	public struct TerrainState
 	{
-		public TerrainFeatureType FeatureType;
+		public TerrainLandType LandType;
 		public int SegmentRemaining;
 		public double Surface;
 		public double Rock;
@@ -46,7 +46,7 @@ public static class GenerationPassShared
 
 		return new TerrainState
 		{
-			FeatureType = TerrainFeatureType.Plateau,
+			LandType = TerrainLandType.Plateau,
 			SegmentRemaining = 0,
 			Surface = surface,
 			Rock = rock
@@ -62,8 +62,8 @@ public static class GenerationPassShared
 		Func<long, BiomeType> getBiome,
 		Func<long, int, int, int, int> hashRange)
 	{
-		UpdateTerrainFeature(ref state, streamX, streamSalt, hashRange);
-		state.Surface += GenerateTerrainSurfaceOffset(state.FeatureType, streamX, streamSalt, hashRange);
+		UpdateTerrainLand(ref state, streamX, streamSalt, hashRange);
+		state.Surface += GenerateTerrainSurfaceOffset(state.LandType, streamX, streamSalt, hashRange);
 		ClampTerrainSurface(ref state, globalX, maxTilesY, getBiome, hashRange);
 		AdvanceTerrainRockLayer(ref state, streamX, streamSalt, maxTilesY, hashRange);
 		state.SegmentRemaining--;
@@ -82,13 +82,13 @@ public static class GenerationPassShared
 		}
 	}
 
-	private static void UpdateTerrainFeature(ref TerrainState state, long streamX, int streamSalt, Func<long, int, int, int, int> hashRange)
+	private static void UpdateTerrainLand(ref TerrainState state, long streamX, int streamSalt, Func<long, int, int, int, int> hashRange)
 	{
 		if (state.SegmentRemaining <= 0)
 		{
-			state.FeatureType = (TerrainFeatureType)Next(hashRange, streamX, streamSalt, 100, 0, 5);
+			state.LandType = (TerrainLandType)Next(hashRange, streamX, streamSalt, 100, 0, 5);
 			state.SegmentRemaining = Next(hashRange, streamX, streamSalt, 101, 5, 40);
-			if (state.FeatureType == TerrainFeatureType.Plateau)
+			if (state.LandType == TerrainLandType.Plateau)
 			{
 				state.SegmentRemaining *= (int)(Next(hashRange, streamX, streamSalt, 102, 5, 30) * 0.2);
 			}
@@ -100,29 +100,29 @@ public static class GenerationPassShared
 		}
 	}
 
-	private static double GenerateTerrainSurfaceOffset(TerrainFeatureType featureType, long streamX, int streamSalt, Func<long, int, int, int, int> hashRange)
+	private static double GenerateTerrainSurfaceOffset(TerrainLandType landType, long streamX, int streamSalt, Func<long, int, int, int, int> hashRange)
 	{
 		bool specialWorld = WorldGen.drunkWorldGen || WorldGen.getGoodWorldGen || WorldGen.remixWorldGen;
 		if (specialWorld && Next(hashRange, streamX, streamSalt, 250, 0, 2) == 0)
 		{
-			return featureType switch
+			return landType switch
 			{
-				TerrainFeatureType.Plateau => SumPlateauOffset(hashRange, streamX, streamSalt, 200, 6),
-				TerrainFeatureType.Hill => -CountWhileZero(hashRange, streamX, streamSalt, 210, 3) + CountWhileZero(hashRange, streamX, streamSalt, 220, 10),
-				TerrainFeatureType.Dale => CountWhileZero(hashRange, streamX, streamSalt, 230, 3) - CountWhileZero(hashRange, streamX, streamSalt, 240, 10),
-				TerrainFeatureType.Mountain => -CountWhileNotZero(hashRange, streamX, streamSalt, 250, 3) + CountWhileZero(hashRange, streamX, streamSalt, 260, 6),
-				TerrainFeatureType.Valley => CountWhileNotZero(hashRange, streamX, streamSalt, 270, 3) - CountWhileZero(hashRange, streamX, streamSalt, 280, 5),
+				TerrainLandType.Plateau => SumPlateauOffset(hashRange, streamX, streamSalt, 200, 6),
+				TerrainLandType.Hill => -CountWhileZero(hashRange, streamX, streamSalt, 210, 3) + CountWhileZero(hashRange, streamX, streamSalt, 220, 10),
+				TerrainLandType.Dale => CountWhileZero(hashRange, streamX, streamSalt, 230, 3) - CountWhileZero(hashRange, streamX, streamSalt, 240, 10),
+				TerrainLandType.Mountain => -CountWhileNotZero(hashRange, streamX, streamSalt, 250, 3) + CountWhileZero(hashRange, streamX, streamSalt, 260, 6),
+				TerrainLandType.Valley => CountWhileNotZero(hashRange, streamX, streamSalt, 270, 3) - CountWhileZero(hashRange, streamX, streamSalt, 280, 5),
 				_ => 0.0
 			};
 		}
 
-		return featureType switch
+		return landType switch
 		{
-			TerrainFeatureType.Plateau => SumPlateauOffset(hashRange, streamX, streamSalt, 300, 7),
-			TerrainFeatureType.Hill => -CountWhileZero(hashRange, streamX, streamSalt, 310, 4) + CountWhileZero(hashRange, streamX, streamSalt, 320, 10),
-			TerrainFeatureType.Dale => CountWhileZero(hashRange, streamX, streamSalt, 330, 4) - CountWhileZero(hashRange, streamX, streamSalt, 340, 10),
-			TerrainFeatureType.Mountain => -CountWhileZero(hashRange, streamX, streamSalt, 350, 2) + CountWhileZero(hashRange, streamX, streamSalt, 360, 6),
-			TerrainFeatureType.Valley => CountWhileZero(hashRange, streamX, streamSalt, 370, 2) - CountWhileZero(hashRange, streamX, streamSalt, 380, 5),
+			TerrainLandType.Plateau => SumPlateauOffset(hashRange, streamX, streamSalt, 300, 7),
+			TerrainLandType.Hill => -CountWhileZero(hashRange, streamX, streamSalt, 310, 4) + CountWhileZero(hashRange, streamX, streamSalt, 320, 10),
+			TerrainLandType.Dale => CountWhileZero(hashRange, streamX, streamSalt, 330, 4) - CountWhileZero(hashRange, streamX, streamSalt, 340, 10),
+			TerrainLandType.Mountain => -CountWhileZero(hashRange, streamX, streamSalt, 350, 2) + CountWhileZero(hashRange, streamX, streamSalt, 360, 6),
+			TerrainLandType.Valley => CountWhileZero(hashRange, streamX, streamSalt, 370, 2) - CountWhileZero(hashRange, streamX, streamSalt, 380, 5),
 			_ => 0.0
 		};
 	}

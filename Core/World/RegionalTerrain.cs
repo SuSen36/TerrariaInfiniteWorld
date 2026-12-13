@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using TerrainFeatureType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationPassShared.TerrainFeatureType;
+using TerrainLandType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationPassShared.TerrainLandType;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -20,6 +20,8 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
     ushort Copper = 7, ushort Iron = 6, ushort Silver = 9, ushort Gold = 8)
 {
     public bool BothEvils { get; init; }
+    // 旧世界缺少该字段时仍按原来的矿种推进区域随机流。
+    public bool AllOreVariants { get; init; }
     public TerrainColumnMode ColumnMode { get; init; }
     public WorldDepthLevels? PublishedLevels { get; init; }
     public OceanEdges? InitialOceanEdges { get; init; }
@@ -97,7 +99,7 @@ internal sealed partial class RegionalTerrain
         Surface = new double[settings.Width];
         Rock = new double[settings.Width];
         int padding = settings.Padding;
-        TerrainFeatureType terrainFeatureType = TerrainFeatureType.Plateau;
+        TerrainLandType landType = TerrainLandType.Plateau;
         int remaining = 0;
         double surface = (double)Settings.Height * 0.3;
         surface *= (double)_terrainRandom.Next(90, 110) * 0.005;
@@ -137,23 +139,23 @@ internal sealed partial class RegionalTerrain
             highestRock = Math.Max(highestRock, rock);
             if (remaining <= 0)
             {
-                terrainFeatureType = (TerrainFeatureType)_terrainRandom.Next(0, 5);
+                landType = (TerrainLandType)_terrainRandom.Next(0, 5);
                 remaining = _terrainRandom.Next(5, 40);
-                if (terrainFeatureType == TerrainFeatureType.Plateau)
+                if (landType == TerrainLandType.Plateau)
                 {
                     remaining *= (int)((double)_terrainRandom.Next(5, 30) * 0.2);
                 }
             }
             remaining--;
-            if ((double)i > (double)Settings.Width * 0.45 && (double)i < (double)Settings.Width * 0.55 && (terrainFeatureType == TerrainFeatureType.Mountain || terrainFeatureType == TerrainFeatureType.Valley))
+            if ((double)i > (double)Settings.Width * 0.45 && (double)i < (double)Settings.Width * 0.55 && (landType == TerrainLandType.Mountain || landType == TerrainLandType.Valley))
             {
-                terrainFeatureType = (TerrainFeatureType)_terrainRandom.Next(3);
+                landType = (TerrainLandType)_terrainRandom.Next(3);
             }
             if ((double)i > (double)Settings.Width * 0.48 && (double)i < (double)Settings.Width * 0.52)
             {
-                terrainFeatureType = TerrainFeatureType.Plateau;
+                landType = TerrainLandType.Plateau;
             }
-            surface += GenerateWorldSurfaceOffset(terrainFeatureType);
+            surface += GenerateWorldSurfaceOffset(landType);
             double lower = 0.17;
             double upper = 0.26;
             if (Settings.Drunk)
@@ -212,7 +214,7 @@ internal sealed partial class RegionalTerrain
                 {
                     RetargetSurfaceHistory(i, beachLimit);
                 }
-                terrainFeatureType = TerrainFeatureType.Plateau;
+                landType = TerrainLandType.Plateau;
                 remaining = Settings.Width - i;
             }
         }
@@ -259,20 +261,20 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private double GenerateWorldSurfaceOffset(TerrainFeatureType featureType)
+    private double GenerateWorldSurfaceOffset(TerrainLandType landType)
     {
         double num = 0.0;
         if ((Settings.Drunk || Settings.Good || Settings.Remix) && _terrainRandom.Next(2) == 0)
         {
-            switch (featureType)
+            switch (landType)
             {
-            case TerrainFeatureType.Plateau:
+            case TerrainLandType.Plateau:
                 while (_terrainRandom.Next(0, 6) == 0)
                 {
                     num += (double)_terrainRandom.Next(-1, 2);
                 }
                 break;
-            case TerrainFeatureType.Hill:
+            case TerrainLandType.Hill:
                 while (_terrainRandom.Next(0, 3) == 0)
                 {
                     num -= 1.0;
@@ -282,7 +284,7 @@ internal sealed partial class RegionalTerrain
                     num += 1.0;
                 }
                 break;
-            case TerrainFeatureType.Dale:
+            case TerrainLandType.Dale:
                 while (_terrainRandom.Next(0, 3) == 0)
                 {
                     num += 1.0;
@@ -292,7 +294,7 @@ internal sealed partial class RegionalTerrain
                     num -= 1.0;
                 }
                 break;
-            case TerrainFeatureType.Mountain:
+            case TerrainLandType.Mountain:
                 while (_terrainRandom.Next(0, 3) != 0)
                 {
                     num -= 1.0;
@@ -302,7 +304,7 @@ internal sealed partial class RegionalTerrain
                     num += 1.0;
                 }
                 break;
-            case TerrainFeatureType.Valley:
+            case TerrainLandType.Valley:
                 while (_terrainRandom.Next(0, 3) != 0)
                 {
                     num += 1.0;
@@ -316,15 +318,15 @@ internal sealed partial class RegionalTerrain
         }
         else
         {
-            switch (featureType)
+            switch (landType)
             {
-            case TerrainFeatureType.Plateau:
+            case TerrainLandType.Plateau:
                 while (_terrainRandom.Next(0, 7) == 0)
                 {
                     num += (double)_terrainRandom.Next(-1, 2);
                 }
                 break;
-            case TerrainFeatureType.Hill:
+            case TerrainLandType.Hill:
                 while (_terrainRandom.Next(0, 4) == 0)
                 {
                     num -= 1.0;
@@ -334,7 +336,7 @@ internal sealed partial class RegionalTerrain
                     num += 1.0;
                 }
                 break;
-            case TerrainFeatureType.Dale:
+            case TerrainLandType.Dale:
                 while (_terrainRandom.Next(0, 4) == 0)
                 {
                     num += 1.0;
@@ -344,7 +346,7 @@ internal sealed partial class RegionalTerrain
                     num -= 1.0;
                 }
                 break;
-            case TerrainFeatureType.Mountain:
+            case TerrainLandType.Mountain:
                 while (_terrainRandom.Next(0, 2) == 0)
                 {
                     num -= 1.0;
@@ -354,7 +356,7 @@ internal sealed partial class RegionalTerrain
                     num += 1.0;
                 }
                 break;
-            case TerrainFeatureType.Valley:
+            case TerrainLandType.Valley:
                 while (_terrainRandom.Next(0, 2) == 0)
                 {
                     num += 1.0;

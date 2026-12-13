@@ -7,7 +7,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 /// <summary>新版在地形阶段按区域重放小孔；旧版按原洞穴阶段与分带算法续生成。</summary>
 public sealed class SmallHolesPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
     private const int SaltX = 8101;
     private const int SaltY = 8102;
     private const int SaltFlood = 8103;

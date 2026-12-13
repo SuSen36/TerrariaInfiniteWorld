@@ -1,5 +1,6 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
@@ -8,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 /// </summary>
 public sealed class GrassPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>worldSurfaceLow / worldSurfaceHigh 相对基准地表的跨度。</summary>
     private const int SurfaceBand = 20;
@@ -30,7 +31,7 @@ public sealed class GrassPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyGrass(ctx);
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyGrass(ctx);
     }
 
     private static void ApplyLegacy(ChunkGenContext ctx)

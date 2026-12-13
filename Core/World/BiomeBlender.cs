@@ -65,9 +65,6 @@ public sealed class BiomeBlender
 		return baseRockY + Lerp(leftOffset, rightOffset, blend.T);
 	}
 
-	/// <summary>
-	/// 获取混合后的完整地形参数快照。
-	/// </summary>
 	public TerrainParamsBlended GetBlendedParams(long globalX, double baseSurfaceY, double baseRockY)
 	{
 		var blend = _biomes.GetTerrainParamsBlend(globalX, _blendWidth);

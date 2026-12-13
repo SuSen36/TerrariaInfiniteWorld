@@ -1,9 +1,11 @@
+using TerrariaInfiniteWorld.Core.World;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>按区域岩层低界生成泥土轨迹。</summary>
 public sealed class DirtInRocksPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
     private const int SaltDeep = 7801;
 
     public DirtInRocksPass()
@@ -17,7 +19,6 @@ public sealed class DirtInRocksPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyDirtInRocks(ctx);
-        
+        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyDirtInRocks(ctx);
     }
 }

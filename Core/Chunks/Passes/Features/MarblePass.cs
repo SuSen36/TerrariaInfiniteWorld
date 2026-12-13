@@ -1,6 +1,7 @@
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -23,7 +24,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 public sealed class MarblePass : BiomePass
 {
     /// <summary>密度折算基准：chunk = 200x150 = 30000 格。</summary>
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版 Count 的缩放基准：小世界 4200x1200。</summary>
     private const double VanillaWorldArea = 4200.0 * 1200.0;

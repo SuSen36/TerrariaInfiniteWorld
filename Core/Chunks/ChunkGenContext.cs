@@ -311,10 +311,7 @@ public sealed class ChunkGenContext
 		return BiomeStream.GetBiomeAt(globalX, depth < 0 ? 0 : depth);
 	}
 
-	/// <summary>
-	/// 计算指定局部坐标距地表的深度。
-	/// 优先使用高度图，其次使用 SurfaceYInt。
-	/// </summary>
+	/// <summary>优先使用高度图，其次使用 SurfaceYInt。</summary>
 	public int GetDepthFromSurface(int localX, int localY)
 	{
 		int globalY = GlobalY(localY);

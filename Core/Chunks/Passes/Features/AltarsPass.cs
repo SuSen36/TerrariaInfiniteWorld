@@ -22,7 +22,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// </summary>
 public sealed class AltarsPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版每格期望祭坛数；Count 与世界面积同比缩放，故与具体世界尺寸无关。</summary>
     private const double PatchesPerTile = 3.3e-06;

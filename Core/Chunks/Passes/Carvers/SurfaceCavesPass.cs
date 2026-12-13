@@ -4,6 +4,7 @@ using Terraria.ID;
 using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using TerrainLandType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationPassShared.TerrainLandType;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 
@@ -27,18 +28,9 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 	private const double Stage3Density = 0.0003;
 	private const double Stage4Density = 0.0004;
 
-	private enum TerrainFeatureType
-	{
-		Plateau,
-		Hill,
-		Dale,
-		Mountain,
-		Valley
-	}
-
 	private struct SimulationState
 	{
-		public TerrainFeatureType FeatureType;
+		public TerrainLandType LandType;
 		public int SegmentRemaining;
 		public double Surface;
 		public double Rock;
@@ -374,7 +366,7 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 
 		return new SimulationState
 		{
-			FeatureType = TerrainFeatureType.Plateau,
+			LandType = TerrainLandType.Plateau,
 			SegmentRemaining = 0,
 			Surface = surface,
 			Rock = rock
@@ -385,9 +377,9 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 	{
 		if (state.SegmentRemaining <= 0)
 		{
-			state.FeatureType = (TerrainFeatureType)Next(ctx, streamX, streamSalt, 100, 0, 5);
+			state.LandType = (TerrainLandType)Next(ctx, streamX, streamSalt, 100, 0, 5);
 			state.SegmentRemaining = Next(ctx, streamX, streamSalt, 101, 5, 40);
-			if (state.FeatureType == TerrainFeatureType.Plateau)
+			if (state.LandType == TerrainLandType.Plateau)
 			{
 				state.SegmentRemaining *= (int)(Next(ctx, streamX, streamSalt, 102, 5, 30) * 0.2);
 			}
@@ -401,42 +393,42 @@ public sealed class SurfaceCavesPass : ChunkGenPass
 		bool specialWorld = WorldGen.drunkWorldGen || WorldGen.getGoodWorldGen || WorldGen.remixWorldGen;
 		if (specialWorld && Next(ctx, streamX, streamSalt, 250, 0, 2) == 0)
 		{
-			switch (state.FeatureType)
+			switch (state.LandType)
 			{
-				case TerrainFeatureType.Plateau:
+				case TerrainLandType.Plateau:
 					state.Surface += SumPlateauOffset(ctx, streamX, streamSalt, 200, 6);
 					break;
-				case TerrainFeatureType.Hill:
+				case TerrainLandType.Hill:
 					state.Surface += -CountWhileZero(ctx, streamX, streamSalt, 210, 3) + CountWhileZero(ctx, streamX, streamSalt, 220, 10);
 					break;
-				case TerrainFeatureType.Dale:
+				case TerrainLandType.Dale:
 					state.Surface += CountWhileZero(ctx, streamX, streamSalt, 230, 3) - CountWhileZero(ctx, streamX, streamSalt, 240, 10);
 					break;
-				case TerrainFeatureType.Mountain:
+				case TerrainLandType.Mountain:
 					state.Surface += -CountWhileNotZero(ctx, streamX, streamSalt, 250, 3) + CountWhileZero(ctx, streamX, streamSalt, 260, 6);
 					break;
-				case TerrainFeatureType.Valley:
+				case TerrainLandType.Valley:
 					state.Surface += CountWhileNotZero(ctx, streamX, streamSalt, 270, 3) - CountWhileZero(ctx, streamX, streamSalt, 280, 5);
 					break;
 			}
 		}
 		else
 		{
-			switch (state.FeatureType)
+			switch (state.LandType)
 			{
-				case TerrainFeatureType.Plateau:
+				case TerrainLandType.Plateau:
 					state.Surface += SumPlateauOffset(ctx, streamX, streamSalt, 300, 7);
 					break;
-				case TerrainFeatureType.Hill:
+				case TerrainLandType.Hill:
 					state.Surface += -CountWhileZero(ctx, streamX, streamSalt, 310, 4) + CountWhileZero(ctx, streamX, streamSalt, 320, 10);
 					break;
-				case TerrainFeatureType.Dale:
+				case TerrainLandType.Dale:
 					state.Surface += CountWhileZero(ctx, streamX, streamSalt, 330, 4) - CountWhileZero(ctx, streamX, streamSalt, 340, 10);
 					break;
-				case TerrainFeatureType.Mountain:
+				case TerrainLandType.Mountain:
 					state.Surface += -CountWhileZero(ctx, streamX, streamSalt, 350, 2) + CountWhileZero(ctx, streamX, streamSalt, 360, 6);
 					break;
-				case TerrainFeatureType.Valley:
+				case TerrainLandType.Valley:
 					state.Surface += CountWhileZero(ctx, streamX, streamSalt, 370, 2) - CountWhileZero(ctx, streamX, streamSalt, 380, 5);
 					break;
 			}

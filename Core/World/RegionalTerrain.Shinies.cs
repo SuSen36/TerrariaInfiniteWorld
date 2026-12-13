@@ -15,20 +15,26 @@ internal sealed partial class RegionalTerrain
 
         private void GenerateShinies()
         {
-            // Reset 的矿种属于世界。重放其选择前缀时不能推进本 Pass 的区域随机流。
-            Random reset = new(_settings.Seed);
-            reset.Next(2); // crimsonLeft
-            reset.Next(10, 200); // RandomizeWeather
-            int wind;
-            do { wind = reset.Next(-400, 401); } while (wind == 0);
-            for (int remaining = 5; remaining > 0; remaining--) reset.Next(remaining);
-            reset.Next(172800, 259200); // slimeRainTime
-            reset.Next(8640, 86400); // cloudBGActive
-            bool allTiers = !_settings.DontStarve || _settings.Drunk;
-            ushort copper = reset.Next(2) == 0 ? TileID.Tin : TileID.Copper;
-            ushort iron = allTiers && reset.Next(2) == 0 ? TileID.Lead : TileID.Iron;
-            ushort silver = reset.Next(2) == 0 ? TileID.Tungsten : TileID.Silver;
-            ushort gold = allTiers && reset.Next(2) == 0 ? TileID.Platinum : TileID.Gold;
+            // 只采用醉酒世界的逐矿脉选种和双邪恶矿带，不改变 TileRunner 的形状与随机游走。
+            bool allOres = _settings.AllOreVariants || _settings.Drunk;
+            ushort copper = _settings.Copper, iron = _settings.Iron, silver = _settings.Silver, gold = _settings.Gold;
+            if (!allOres)
+            {
+                // 旧存档保留原有 Reset 重放，避免改变未生成区域。
+                Random reset = new(_settings.Seed);
+                reset.Next(2); // crimsonLeft
+                reset.Next(10, 200); // RandomizeWeather
+                int wind;
+                do { wind = reset.Next(-400, 401); } while (wind == 0);
+                for (int remaining = 5; remaining > 0; remaining--) reset.Next(remaining);
+                reset.Next(172800, 259200); // slimeRainTime
+                reset.Next(8640, 86400); // cloudBGActive
+                bool allTiers = !_settings.DontStarve;
+                copper = reset.Next(2) == 0 ? TileID.Tin : TileID.Copper;
+                iron = allTiers && reset.Next(2) == 0 ? TileID.Lead : TileID.Iron;
+                silver = reset.Next(2) == 0 ? TileID.Tungsten : TileID.Silver;
+                gold = allTiers && reset.Next(2) == 0 ? TileID.Platinum : TileID.Gold;
+            }
             int surfaceLow = _region._surfaceLow, surfaceHigh = _region._surfaceHigh;
             int rockLow = _region._rockLow, rockHigh = _region._rockHigh;
             int surface = _region._worldSurface, rock = _region._rockLayer, bottom = _settings.Height;
@@ -62,8 +68,8 @@ internal sealed partial class RegionalTerrain
                 (0.00017, 0, surfaceLow, 4, 9, 4, 8, silver, TileID.Silver, TileID.Tungsten),
                 (0.00012, remix ? surface : rockLow, remix ? rock : bottom, 4, 8, 4, 8, gold, TileID.Gold, TileID.Platinum),
                 (0.00012, 0, surfaceLow - 20, 4, 8, 4, 8, gold, TileID.Gold, TileID.Platinum),
-                (_settings.Drunk ? 0.0000225 / 2.0 : 0.0, rock, bottom, 3, 6, 4, 8, TileID.Crimtane, 0, 0),
-                (_settings.Drunk ? 0.0000225 / 2.0 : 0.0, rock, bottom, 3, 6, 4, 8, TileID.Demonite, 0, 0),
+                (allOres ? 0.0000225 / 2.0 : 0.0, rock, bottom, 3, 6, 4, 8, TileID.Crimtane, 0, 0),
+                (allOres ? 0.0000225 / 2.0 : 0.0, rock, bottom, 3, 6, 4, 8, TileID.Demonite, 0, 0),
                 (remix ? 0.0000425 : 0.0000225, remix ? surface : rock, remix ? rock : bottom, 3, 6, 4, 8,
                     _settings.Crimson ? TileID.Crimtane : TileID.Demonite, 0, 0)
             ];
@@ -73,7 +79,7 @@ internal sealed partial class RegionalTerrain
                 int count = (int)(area * density);
                 for (int attempt = 0; attempt < count; attempt++)
                 {
-                    material = _settings.Drunk && alternate != 0 ? (_random.Next(2) == 0 ? normal : alternate) : resetType;
+                    material = allOres && alternate != 0 ? (_random.Next(2) == 0 ? normal : alternate) : resetType;
                     int x = _random.Next(_settings.Width), y = _random.Next(top, end);
                     int strength = _random.Next(strengthMin, strengthMax), steps = _random.Next(stepsMin, stepsMax);
                     runner.Run((x, y), (strength, steps, 0, 0));

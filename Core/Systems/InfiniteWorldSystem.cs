@@ -25,6 +25,7 @@ using Terraria.WorldBuilding;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using SavedOreTiers = Terraria.WorldGen.SavedOreTiers;
 using StoneRectangle = System.Drawing.Rectangle;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
@@ -176,6 +177,8 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		else
 			Mod.Logger.Warn("TagIO.ToStream hook unavailable. Using default world compression.");
 		On_Sign.TextSign += OnSignTextChanged;
+		On_WorldGen.SmashAltar += OnSmashAltar;
+		On_WorldGen.OreRunner += OnOreRunner;
 
 		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
 		if (growCactus == null)
@@ -464,6 +467,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			marble.ScaledMinimum, marble.ScaledMaximum, granite.ScaledMinimum, granite.ScaledMaximum,
 			(ushort)GenVars.copper, (ushort)GenVars.iron, (ushort)GenVars.silver, (ushort)GenVars.gold)
 		{
+			AllOreVariants = true,
 			StructureAdapter = StructureAdapter,
 			MicroBiomes = CaptureMicroBiomeSettings(),
 			BastCount = GenVars.extraBastStatueCount,
@@ -1184,6 +1188,54 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		if (_dungeonEntrances != null && _dungeonEntrances.TryGet(chunkStartX, out GlobalTilePosition entrance) && _geometry.GetChunkCoord(entrance.X, entrance.Y) == chunk.Coord)
 			ReconcileDungeonOldMan();
 		return true;
+	}
+
+	private void OnSmashAltar(On_WorldGen.orig_SmashAltar orig, int i, int j)
+	{
+		if (!UsesRemoteWindowState && Main.hardMode && !WorldGen.noTileActions && !WorldGen.gen && !Main.drunkWorld && IsInfiniteWorld)
+		{
+			// 对齐醉酒世界的存档时序：每次换精金档，第二次换秘银档，第三次为下一轮换钴档。
+			// 未解锁的档位保留 -1，由原版首次抽取并同步。
+			const int tiersPerCycle = 3;
+			int tier = WorldGen.altarCount % tiersPerCycle;
+			SavedOreTiers.Adamantite = SavedOreTiers.Adamantite switch
+			{
+				TileID.Adamantite => TileID.Titanium,
+				TileID.Titanium => TileID.Adamantite,
+				_ => SavedOreTiers.Adamantite
+			};
+			if (tier == 1)
+			{
+				SavedOreTiers.Mythril = SavedOreTiers.Mythril switch
+				{
+					TileID.Mythril => TileID.Orichalcum,
+					TileID.Orichalcum => TileID.Mythril,
+					_ => SavedOreTiers.Mythril
+				};
+			}
+			else if (tier == 2)
+			{
+				SavedOreTiers.Cobalt = SavedOreTiers.Cobalt switch
+				{
+					TileID.Cobalt => TileID.Palladium,
+					TileID.Palladium => TileID.Cobalt,
+					_ => SavedOreTiers.Cobalt
+				};
+			}
+		}
+		orig(i, j);
+	}
+
+	private void OnOreRunner(On_WorldGen.orig_OreRunner orig, int i, int j, double strength, int steps, ushort type)
+	{
+		orig(i, j, strength, steps, type);
+		if (_window != null && !UsesRemoteWindowState && Main.hardMode && !WorldGen.gen && strength > 0 && steps > 0
+			&& type is TileID.Cobalt or TileID.Palladium or TileID.Mythril or TileID.Orichalcum or TileID.Adamantite or TileID.Titanium)
+		{
+			// OreRunner 直接写图格，不触发放置回调。中心最多移动 steps - 1 格，另计一格刷帧边界。
+			int radius = steps + (int)Math.Ceiling(strength * 0.5);
+			MarkLocalAreaDirty(i - radius, j - radius, i + radius, j + radius);
+		}
 	}
 
 	private void OnSignTextChanged(On_Sign.orig_TextSign orig, int index, string text)

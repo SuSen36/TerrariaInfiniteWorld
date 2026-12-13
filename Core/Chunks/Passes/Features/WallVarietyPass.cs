@@ -40,7 +40,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 public sealed class WallVarietyPass : ChunkGenPass
 {
     /// <summary>chunk 覆盖的格数（200×150），用于把整图密度折算成每 chunk 团数。</summary>
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版密度：每 5040000 格 300 团。</summary>
     private const double PatchCountPerArea = 300.0 / 5040000.0;

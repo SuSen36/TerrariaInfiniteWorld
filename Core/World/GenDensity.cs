@@ -19,12 +19,10 @@ public static class GenDensity
 	public const int VanillaLargeMaxTilesY = 1200;
 
 	/// <summary>
-	/// 判断当前列是否应该触发放置。
 	/// 用 hash 替代原版的"循环 N 次"模式。
 	/// </summary>
 	/// <param name="hash">确定性 hash 值（0 到 int.MaxValue）</param>
 	/// <param name="vanillaCount">原版大世界中的总放置次数</param>
-	/// <returns>true 表示此列应触发放置</returns>
 	public static bool ShouldPlace(int hash, double vanillaCount)
 	{
 		double density = vanillaCount / VanillaLargeMaxTilesX;
@@ -32,10 +30,7 @@ public static class GenDensity
 		return hash < threshold;
 	}
 
-	/// <summary>
-	/// 判断当前列是否应该触发放置（按面积比例）。
-	/// 用于原版中以 maxTilesX * maxTilesY 面积计算的模式。
-	/// </summary>
+	/// <summary>用于原版中以 maxTilesX * maxTilesY 面积计算的模式。</summary>
 	public static bool ShouldPlaceByArea(int hash, double vanillaCount, int maxTilesY)
 	{
 		double density = vanillaCount / (VanillaLargeMaxTilesX * (double)VanillaLargeMaxTilesY / maxTilesY);
@@ -43,18 +38,12 @@ public static class GenDensity
 		return hash < threshold;
 	}
 
-	/// <summary>
-	/// 获取每列期望密度（用于需要连续多次放置的场景，如矿脉、宝石等）。
-	/// 返回值表示此列期望放置的数量（可以是小数，表示概率）。
-	/// </summary>
+	/// <summary>返回值表示此列期望放置的数量（可以是小数，表示概率）。</summary>
 	public static double PerColumn(double vanillaCount)
 	{
 		return vanillaCount / VanillaLargeMaxTilesX;
 	}
 
-	/// <summary>
-	/// 获取每列每行的期望密度（用于需要按面积计算的场景）。
-	/// </summary>
 	public static double PerTile(double vanillaCount, int maxTilesY)
 	{
 		return vanillaCount / (VanillaLargeMaxTilesX * (double)VanillaLargeMaxTilesY);

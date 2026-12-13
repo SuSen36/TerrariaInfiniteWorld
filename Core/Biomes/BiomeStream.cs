@@ -107,10 +107,8 @@ public sealed class BiomeStream
 	}
 
 	/// <summary>
-	/// 获取指定 X 处的地形参数混合信息。
 	/// 靠近左边界时向左 biome 偏，靠近右边界时向右 biome 偏，段中间返回当前 biome。
 	/// blendWidth 是过渡带的半宽（单侧宽度）。
-	///
 	/// </summary>
 	public ParamsBlend GetTerrainParamsBlend(long globalX, int blendWidth)
 	{
@@ -294,7 +292,6 @@ public sealed class BiomeStream
 	}
 
 	/// <summary>
-	/// 获取全局 X 坐标处的地下子群系类型。
 	/// Granite/Marble 作为地下嵌入群系，不影响地表群系流。
 	/// </summary>
 	public BiomeType GetUndergroundSubBiome(long globalX, int depthFromSurface)

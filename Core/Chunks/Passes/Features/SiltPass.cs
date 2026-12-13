@@ -9,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// <summary>按候选格墙体筛选两段淤泥轨迹，旧版本保留分带生成。</summary>
 public sealed class SiltPass : ChunkGenPass
 {
-    private const double ChunkTiles = 200.0 * 150.0;
+    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
     /// <summary>原版第一段密度：每格面积 1e-4 团。</summary>
     private const double LargeDensity = 0.0001;
