@@ -36,6 +36,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 	private const int MaxTypeBytes = 128 * 1024 * 1024;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly object _projectionLock = new();
+	private readonly object _localMapCommitLock = new();
 	private bool _movingProjection;
 	private string? _deferredMapReadPath;
 	private bool _mapReadRetryQueued;
@@ -257,7 +258,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			self.Clear();
 			if (TryLoadMapFile(mapPath!, MapPayloadKind, out Dictionary<ChunkCoord, MapChunk> loadedTiles))
 			{
-				if (TryLoadTypeMappings(Path.ChangeExtension(mapPath, TMapExtension), out Dictionary<ushort, MapTypeMapping> mappings))
+				string typePath = Path.ChangeExtension(mapPath!, TMapExtension);
+				if (TryLoadTypeMappings(typePath, out Dictionary<ushort, MapTypeMapping> mappings))
 				{
 					foreach ((ushort entry, MapTypeMapping mapping) in mappings)
 					{
@@ -265,6 +267,12 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 					}
 
 					ApplyTypeMappings(loadedTiles, mappings);
+				}
+				else if (FileUtilities.Exists(typePath, Main.ActivePlayerFileData.IsCloudSave))
+				{
+					// 缺少可选类型表时沿用原始编号。已有类型表读失败时，禁止用空映射覆盖并等待主线程重读。
+					_deferredMapReadPath = mapPath;
+					return;
 				}
 
 				foreach ((ChunkCoord coord, MapChunk chunk) in loadedTiles)
@@ -364,19 +372,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 				}
 				else
 				{
-					Directory.CreateDirectory(Path.GetDirectoryName(mapPath)!);
-					string temporary = mapPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-					try
-					{
-						using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-							WriteMapFile(stream, mapChunks!);
-						File.Move(temporary, mapPath, overwrite: true);
-					}
-					finally
-					{
-						File.Delete(temporary);
-					}
-					FileUtilities.WriteAllBytes(typePath, typeFile, cloud: false);
+					WriteLocalMap(mapPath, (mapChunks!, typeFile));
 				}
 				ReleaseInactiveMapTiles(mapChunks!, capturedWindow);
 				Mod.Logger.Debug($"[InfiniteWorld] Player map: {mapChunks!.Length} chunks in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms.");
@@ -385,6 +381,52 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			{
 				Mod.Logger.Error($"Could not save infinite player map '{mapPath}': {exception.Message}");
 			}
+		}
+	}
+
+	private void WriteLocalMap(string mapPath, (KeyValuePair<ChunkCoord, MapChunk>[] Chunks, byte[] Types) snapshot)
+	{
+		Directory.CreateDirectory(Path.GetDirectoryName(mapPath)!);
+		string typePath = Path.ChangeExtension(mapPath, TMapExtension);
+		string suffix = "." + Guid.NewGuid().ToString("N") + ".tmp";
+		string mapTemp = mapPath + suffix;
+		string typeTemp = typePath + suffix;
+		string backup = typeTemp + ".bak";
+		try
+		{
+			using (FileStream stream = new(mapTemp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+				WriteMapFile(stream, snapshot.Chunks);
+			using (FileStream stream = new(typeTemp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+				stream.Write(snapshot.Types);
+
+			// 两个文件无法一起原子替换。只备份较小的类型表，地图发布失败时恢复上一对文件。
+			lock (_localMapCommitLock)
+			{
+				bool hadTypes = File.Exists(typePath);
+				if (hadTypes)
+					File.Replace(typeTemp, typePath, backup);
+				else
+					File.Move(typeTemp, typePath);
+				try
+				{
+					File.Move(mapTemp, mapPath, overwrite: true);
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+				{
+					if (hadTypes)
+						File.Move(backup, typePath, overwrite: true);
+					else
+						File.Delete(typePath);
+					throw;
+				}
+				if (hadTypes)
+					File.Delete(backup);
+			}
+		}
+		finally
+		{
+			File.Delete(mapTemp);
+			File.Delete(typeTemp);
 		}
 	}
 
