@@ -1554,6 +1554,9 @@ internal sealed partial class RegionalTerrain
 
         private void FrameDungeonSquare(int x, int y)
         {
+            // 地形变帧会递归到沙漠物件，拆除失去支撑的物件时仍需沿用结构刷帧规则。
+            bool previousMode = FramingStructureObjects;
+            FramingStructureObjects = true;
             for (int col = x - 1; col <= x + 1; col++)
                 for (int row = y - 1; row <= y + 1; row++)
                 {
@@ -1592,6 +1595,7 @@ internal sealed partial class RegionalTerrain
                     }
                     else FrameHellNeighbor(col, row, 0, col == x && row == y, underworld: true);
                 }
+            FramingStructureObjects = previousMode;
         }
 
         private void PlaceDungeonDecor(int x, int y, int type, int style = 0, int direction = -1)

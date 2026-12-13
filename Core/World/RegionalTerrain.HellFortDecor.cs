@@ -399,6 +399,13 @@ internal sealed partial class RegionalTerrain
                     _mergeEdges = merged;
                 }
             }
+            else if (FramingStructureObjects && tile.TileType is TileID.Stalactite or TileID.LargePiles2 or TileID.RollingCactus or TileID.AntlionLarva)
+            {
+                int previousDepth = _reframeDepth;
+                _reframeDepth = depth;
+                Frame(x, y, reset);
+                _reframeDepth = previousDepth;
+            }
             else if (tile.TileType == 4)
             {
                 TileSnapshot below = Cell(x, y + 1), left = Cell(x - 1, y), right = Cell(x + 1, y);

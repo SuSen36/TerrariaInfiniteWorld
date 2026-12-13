@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
 using ReLogic.Utilities;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -24,6 +24,9 @@ internal sealed partial class RegionalTerrain
 
     private sealed partial class BatchField
     {
+        private const ushort DungeonTreeWood = TileID.LivingWood;
+        private const ushort DungeonTreeWall = WallID.LivingWoodUnsafe;
+
         private int _dEnteranceX, _numDRooms, _numDDoors, _numDungeonPlatforms;
         private int _dungeonX, _dungeonY, _dMinX, _dMinY, _dMaxX, _dMaxY;
         private ushort _crackedType;
@@ -862,7 +865,6 @@ internal sealed partial class RegionalTerrain
 
             DecorateDungeon(num2, array);
             _region.PyramidDungeonX = _dungeonX;
-            if (_settings.Drunk) Trace.TraceWarning("Dungeon: drunk entrance tree generation is pending.");
         }
         private void DungeonStairs(int i, int j, ushort tileType, int wallType)
         {
@@ -2292,7 +2294,25 @@ internal sealed partial class RegionalTerrain
             long regionStart = _geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0));
             _region.DungeonState = (new GlobalTilePosition(checked(regionStart + (int)val.X), num6),
                 new GlobalTilePosition(checked(regionStart + _dungeonX), _dungeonY), _crackedType);
-            if (!_settings.Drunk)
+            if (_settings.Drunk)
+            {
+                // 树和通道消耗地牢的同一条随机流，必须先于入口砌墙及装饰。
+                int treeY = (int)_region._worldSurface;
+                const int minTreeY = 50;
+                while (treeY > minTreeY)
+                {
+                    int clear = 0;
+                    for (; clear < 5; clear++)
+                    {
+                        ref TileSnapshot tile = ref Cell(_dungeonX, treeY - clear);
+                        if (tile.HasTile || tile.WallType != 0) break;
+                    }
+                    if (clear == 5) break;
+                    treeY--;
+                }
+                if (treeY > minTreeY) GrowDungeonTree(_dungeonX, treeY);
+            }
+            else
             {
                 int num47 = 100;
                 if (num2 == 1)
@@ -2441,6 +2461,326 @@ internal sealed partial class RegionalTerrain
             PlaceFortObject((int)val.X, (int)val.Y + 1, 10, 13);
         }
 
+        private void GrowDungeonTree(int x, int groundY)
+        {
+            const byte paint = 28;
+            const ushort leaves = 192;
+            int left = x - _random.Next(2, 3);
+            int right = x + _random.Next(2, 3);
+            if (_random.Next(5) == 0)
+            {
+                if (_random.Next(2) == 0) left--;
+                else right++;
+            }
+            int width = right - left;
+            (int Left, int Right) trunk = (left, right);
+            Span<(int X, int Y, int Direction, int Width)> branches = stackalloc (int, int, int, int)[width];
+            (int X, int Y, bool Round)[] crowns = new (int, int, bool)[2000];
+            int crownCount = 0;
+            int gap = _random.Next(-8, -4);
+            int side = _random.Next(2);
+            int y = groundY;
+            int spacing = _random.Next(5, 15);
+            _treePassageOpen = true;
+            int branchCount = 0;
+            while (branchCount < width)
+            {
+                gap++;
+                if (gap > spacing)
+                {
+                    spacing = _random.Next(5, 15);
+                    gap = 0;
+                    int branchY = y + _random.Next(5);
+                    if (_random.Next(5) == 0) side = 1 - side;
+                    int direction = side == 0 ? -1 : 1;
+                    branches[branchCount++] = (side == 0 ? left : right, branchY, direction, right - left);
+                    bool narrow = _random.Next(2) == 0;
+                    if (narrow && side == 0) left++;
+                    else if (narrow) right--;
+                    side = 1 - side;
+                }
+                for (int col = left; col <= right; col++)
+                {
+                    ref TileSnapshot wood = ref Cell(col, y, true);
+                    wood.TileType = DungeonTreeWood;
+                    wood.HasTile = true;
+                    wood.HalfBlock = false;
+                    wood.Slope = 0;
+                    wood.TileColor = paint;
+                }
+                y--;
+            }
+
+            for (int index = 0; index < branchCount - 1; index++)
+            {
+                (int bx, int by, int direction, int branchWidth) = branches[index];
+                bx += direction;
+                int length = (int)(branchWidth * (1.0 + _random.Next(20, 30) * 0.1));
+                ref TileSnapshot baseWood = ref Cell(bx, by + 1, true);
+                baseWood.TileType = DungeonTreeWood;
+                baseWood.HasTile = true;
+                baseWood.HalfBlock = false;
+                baseWood.TileColor = paint;
+                int fork = _random.Next(3, 5);
+                while (length > 0)
+                {
+                    length--;
+                    ref TileSnapshot wood = ref Cell(bx, by, true);
+                    wood.TileType = DungeonTreeWood;
+                    wood.HasTile = true;
+                    wood.HalfBlock = false;
+                    wood.TileColor = paint;
+                    wood.Slope = 0;
+                    if (_random.Next(10) == 0) by += _random.Next(2) != 0 ? 1 : -1;
+                    else bx += direction;
+                    if (fork > 0) fork--;
+                    else if (_random.Next(2) == 0)
+                    {
+                        fork = _random.Next(2, 5);
+                        int tipY = by + (_random.Next(2) == 0 ? -1 : 1);
+                        ref TileSnapshot joint = ref Cell(bx, by, true);
+                        joint.TileType = DungeonTreeWood;
+                        joint.HasTile = true;
+                        joint.HalfBlock = false;
+                        joint.TileColor = paint;
+                        joint.Slope = 0;
+                        ref TileSnapshot tip = ref Cell(bx, tipY, true);
+                        tip.TileType = DungeonTreeWood;
+                        tip.HasTile = true;
+                        tip.HalfBlock = false;
+                        tip.TileColor = paint;
+                        crowns[crownCount++] = (bx, by, false);
+                    }
+                    if (length == 0) crowns[crownCount++] = (bx, by, false);
+                }
+            }
+
+            int topX = (left + right) / 2;
+            int height = _random.Next(width * 3, width * 5);
+            int leftGap = 0, rightGap = 0;
+            for (; height > 0; height--, y--)
+            {
+                ref TileSnapshot top = ref Cell(topX, y, true);
+                top.TileType = DungeonTreeWood;
+                top.HasTile = true;
+                top.HalfBlock = false;
+                top.TileColor = paint;
+                if (leftGap > 0) leftGap--;
+                if (rightGap > 0) rightGap--;
+                for (int direction = -1; direction <= 1; direction += 2)
+                {
+                    if ((direction < 0 ? leftGap : rightGap) != 0 || _random.Next(2) != 0) continue;
+                    int bx = topX, by = y;
+                    int length = _random.Next(width, width * 3);
+                    if (direction < 0) leftGap = _random.Next(3, 5);
+                    else rightGap = _random.Next(3, 5);
+                    int fork = 0;
+                    while (length > 0)
+                    {
+                        length--;
+                        bx += direction;
+                        ref TileSnapshot wood = ref Cell(bx, by, true);
+                        wood.TileType = DungeonTreeWood;
+                        wood.HasTile = true;
+                        wood.HalfBlock = false;
+                        wood.TileColor = paint;
+                        if (length == 0) crowns[crownCount++] = (bx, by, true);
+                        if (_random.Next(5) == 0)
+                        {
+                            by += _random.Next(2) != 0 ? 1 : -1;
+                            ref TileSnapshot bend = ref Cell(bx, by, true);
+                            bend.TileType = DungeonTreeWood;
+                            bend.HasTile = true;
+                            bend.HalfBlock = false;
+                            bend.TileColor = paint;
+                        }
+                        if (fork > 0) fork--;
+                        else if (_random.Next(3) == 0)
+                        {
+                            fork = _random.Next(2, 4);
+                            int tipY = by + (_random.Next(2) != 0 ? 1 : -1);
+                            ref TileSnapshot tip = ref Cell(bx, tipY, true);
+                            tip.TileType = DungeonTreeWood;
+                            tip.HasTile = true;
+                            tip.HalfBlock = false;
+                            tip.TileColor = paint;
+                            crowns[crownCount++] = (bx, tipY, true);
+                            crowns[crownCount++] = (bx + _random.Next(-5, 6), tipY + _random.Next(-5, 6), true);
+                        }
+                    }
+                }
+                crowns[crownCount++] = (topX, y, false);
+                if (_random.Next(4) == 0)
+                {
+                    topX += _random.Next(2) != 0 ? 1 : -1;
+                    ref TileSnapshot bend = ref Cell(topX, y, true);
+                    bend.TileType = DungeonTreeWood;
+                    bend.HasTile = true;
+                    bend.HalfBlock = false;
+                    bend.TileColor = paint;
+                }
+            }
+
+            // 地下树根保留原格的颜色，且不穿过已有生命木墙。
+            int center = (trunk.Left + trunk.Right) / 2;
+            for (int col = trunk.Left; col <= trunk.Right; col++)
+            {
+                int depth = _random.Next(1, 6);
+                int rootY = groundY + 1;
+                while (depth > 0)
+                {
+                    if (TreeSolid(col, rootY)) depth--;
+                    ref TileSnapshot root = ref Cell(col, rootY, true);
+                    root.TileType = DungeonTreeWood;
+                    root.HasTile = true;
+                    root.HalfBlock = false;
+                    root.Slope = 0;
+                    rootY++;
+                }
+                int roots = _random.Next(2, width + 1);
+                for (int index = 0; index < roots; index++)
+                {
+                    int rx = col, ry = rootY;
+                    int direction = Math.Sign(col - center);
+                    int dx = direction, dy = 1;
+                    int length = _random.Next((int)(width * 3.5), width * 6);
+                    while (length > 0)
+                    {
+                        length--;
+                        rx += dx;
+                        for (int step = 0; step < 2; step++)
+                        {
+                            if (step == 1) ry += dy;
+                            if (Cell(rx, ry).WallType == DungeonTreeWall) continue;
+                            ref TileSnapshot root = ref Cell(rx, ry, true);
+                            root.TileType = DungeonTreeWood;
+                            root.HasTile = true;
+                            root.HalfBlock = false;
+                            root.Slope = 0;
+                        }
+                        if (!Cell(rx, ry + 1).HasTile)
+                        {
+                            dx = 0;
+                            dy = 1;
+                        }
+                        if (_random.Next(3) == 0) dx = direction == 0 ? _random.Next(-1, 2) : dx == 0 ? direction : 0;
+                        if (_random.Next(3) == 0) dy = 1 - dy;
+                    }
+                }
+            }
+
+            for (int index = 0; !_settings.Remix && index < crownCount; index++)
+            {
+                (int cx, int cy, bool round) = crowns[index];
+                int radius = (int)(_random.Next(5, 8) * (1.0 + width * 0.05));
+                if (round) radius = _random.Next(6, 12) + width;
+                double stretch = 2.0 - _random.Next(5) * 0.1;
+                double limit = radius * 0.9;
+                for (int col = cx - radius * 2; col <= cx + radius * 2; col++)
+                {
+                    for (int row = cy - radius * 2; row <= cy + radius * 2; row++)
+                    {
+                        int dx = cx - col, dy = cy - row;
+                        if (round ? dx * dx + dy * dy >= limit * limit : Math.Abs(dx) + Math.Abs(dy) * stretch >= radius) continue;
+                        if (Cell(col, row).TileType == DungeonTreeWood) continue;
+                        ref TileSnapshot leaf = ref Cell(col, row, true);
+                        leaf.TileType = leaves;
+                        leaf.HasTile = true;
+                        leaf.HalfBlock = false;
+                        leaf.TileColor = paint;
+                    }
+                }
+            }
+            GrowDungeonTree_MakePassage(groundY, trunk);
+            _treePassageOpen = false;
+        }
+
+        private void GrowDungeonTree_MakePassage(int groundY, (int Left, int Right) trunk)
+        {
+            const int woodStyle = 23, dungeonStyle = 12;
+            int left = trunk.Left, right = trunk.Right;
+            int rows = 0;
+            bool firstPlatform = true;
+            // 母本仍抽取一次间距，地牢通道本身不生成密室。
+            _random.Next(5, 16);
+            for (int y = groundY - 5; y <= _dungeonY - 5; y++)
+            {
+                int center = (left + right) / 2;
+                int edge = y > groundY && right - left <= 4 ? 2 : 1;
+                for (int x = left - edge; x <= right + edge; x++)
+                {
+                    ref TileSnapshot tile = ref Cell(x, y);
+                    if (x < center - 1 || x > center + 1)
+                    {
+                        bool protectedTile = tile.TileType is 15 or 304 or 21 or 10 || Cell(x - 1, y).TileType == 10 || Cell(x + 1, y).TileType == 10;
+                        if (!protectedTile && !_settings.StructureRules.IsDungeonWall(tile.WallType))
+                        {
+                            ref TileSnapshot wood = ref Cell(x, y, true);
+                            wood.TileType = DungeonTreeWood;
+                            wood.HasTile = true;
+                            wood.HalfBlock = false;
+                        }
+                        if (!protectedTile && Cell(x - 1, y).TileType == 40) Cell(x - 1, y, true).TileType = 0;
+                        if (!protectedTile && Cell(x + 1, y).TileType == 40) Cell(x + 1, y, true).TileType = 0;
+                        if (y <= groundY && y > groundY - 4 && x > left - edge && x < right + edge)
+                            Cell(x, y, true).WallType = DungeonTreeWall;
+                        continue;
+                    }
+                    if (y <= groundY - 4) continue;
+                    if (tile.TileType is not (19 or 15 or 304 or 21 or 10) && Cell(x, y - 1).TileType is not (15 or 304 or 21 or 10) && Cell(x, y + 1).TileType != 10)
+                        Cell(x, y, true).HasTile = false;
+                    if (!_settings.StructureRules.IsDungeonWall(tile.WallType)) Cell(x, y, true).WallType = DungeonTreeWall;
+                    for (int neighbor = x - 1; neighbor <= x + 1; neighbor += 2)
+                    {
+                        ushort wall = Cell(neighbor, y).WallType;
+                        if (!_settings.StructureRules.IsDungeonWall(wall) && (wall != 0 || y >= _region._worldSurface))
+                            Cell(neighbor, y, true).WallType = DungeonTreeWall;
+                    }
+                    if (y == groundY)
+                    {
+                        Cell(x, y + 1, true).HasTile = false;
+                        PlaceStructureObject(x, y + 1, 19, woodStyle);
+                    }
+                }
+
+                rows++;
+                if (rows < 6) continue;
+                rows = 0;
+                int shift = _random.Next(3);
+                if (firstPlatform) shift = 2;
+                else if (shift == 0) shift = -1;
+                if (shift == -1 && Cell(left - 5, y).WallType == DungeonTreeWall) shift = 1;
+                else if (shift == 1 && Cell(right + 5, y).WallType == DungeonTreeWall) shift = -1;
+                if (shift != 2)
+                {
+                    left += shift;
+                    right += shift;
+                    continue;
+                }
+                firstPlatform = false;
+                bool atDungeon = _settings.StructureRules.IsDungeonWall(Cell(left, y + 1).WallType)
+                    || _settings.StructureRules.IsDungeonWall(Cell(left + 1, y + 1).WallType)
+                    || _settings.StructureRules.IsDungeonWall(Cell(left + 2, y + 1).WallType);
+                if (!TreeSolid(left - 1, y + 1) && !TreeSolid(right + 1, y + 1) && atDungeon) continue;
+                for (int x = center - 1; x <= center + 1; x++)
+                {
+                    ref TileSnapshot platform = ref Cell(x, y + 1, true);
+                    platform.HasTile = false;
+                    platform.HalfBlock = false;
+                    platform.Slope = 0;
+                    PlaceStructureObject(x, y + 1, 19, atDungeon ? dungeonStyle : woodStyle);
+                }
+            }
+            for (int x = trunk.Left; x <= trunk.Right; x++)
+            {
+                for (int y = groundY - 3; y <= groundY; y++)
+                {
+                    ref TileSnapshot tile = ref Cell(x, y, true);
+                    tile.HasTile = false;
+                    if (!_settings.StructureRules.IsDungeonWall(tile.WallType)) tile.WallType = DungeonTreeWall;
+                }
+            }
+        }
 
         private void SpreadDungeonWall(int x, int y, int wallType)
         {

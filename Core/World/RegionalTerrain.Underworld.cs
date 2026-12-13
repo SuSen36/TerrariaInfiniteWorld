@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Numerics;
@@ -1334,7 +1333,9 @@ internal sealed partial class RegionalTerrain
                 TileSnapshot lower = Cell(x, y + 1);
                 if (lower.LiquidAmount == 0 || lower.LiquidType == kind) return;
                 bool underContainer = source.HasTile && TileID.Sets.IsAContainer[source.TileType] && !TileID.Sets.IsAContainer[lower.TileType];
-                if (lower.HasTile && (_version != ChunkGenerator.RegionalSettleLiquidsAgainVersion || _settings.DecorationRules.CuttableTiles[lower.TileType] || _settings.DecorationRules.ObsidianKill[lower.TileType])) BreakLiquidContactTile(x, y + 1);
+                // LiquidCheck 只在向下反应且上格不是水时额外切除可割图格。
+                if (lower.HasTile && (kind != LiquidID.Water && _settings.DecorationRules.CuttableTiles[lower.TileType] ||
+                    _settings.DecorationRules.ObsidianKill[lower.TileType])) BreakLiquidContactTile(x, y + 1);
                 if (Cell(x, y + 1).HasTile && !underContainer) return;
                 other = lower.LiquidType;
                 volume = source.LiquidAmount;
@@ -1344,7 +1345,7 @@ internal sealed partial class RegionalTerrain
                 y++;
             }
             if (volume < 24) return;
-            if (!below && source.HasTile && (_version != ChunkGenerator.RegionalSettleLiquidsAgainVersion || _settings.DecorationRules.ObsidianKill[source.TileType])) BreakLiquidContactTile(x, y);
+            if (!below && source.HasTile && _settings.DecorationRules.ObsidianKill[source.TileType]) BreakLiquidContactTile(x, y);
             ref TileSnapshot tile = ref Cell(x, y);
             if (!below && tile.HasTile) return;
             Cell(x, y, true);
@@ -1387,24 +1388,37 @@ internal sealed partial class RegionalTerrain
                 {
                     if (col <= 5 || col >= _settings.Width - 5 || row <= 5 || row >= _settings.Height - 5) continue;
                     TileSnapshot tile = Cell(col, row);
-                    bool important = tile.HasTile && _settings.StructureRules.IsFrameImportant(tile.TileType);
-                    if (_settleCapacity != 0 && important && tile.TileType is not (165 or 187 or 484 or 485))
-                    {
-                        if (tile.LiquidAmount != 0 && !tile.CheckingLiquid && !BlocksInitialLiquid(tile) && LiquidCount < ActiveLiquidLimit + BufferedLiquidLimit)
-                            QueueFrameLiquid(col, row);
-                        if (tile.TileType == 4 || _settings.StructureRules.IsPlatform(tile.TileType)) FrameHellNeighbor(col, row, 0);
-                        continue;
-                    }
-                    if (!important && tile.HasTile && col == x && row == y)
+                    if (tile.HasTile && col == x && row == y && !_settings.StructureRules.IsFrameImportant(tile.TileType))
                         Cell(col, row, true).TileFrameNumber = (byte)_random.Next(0, 3);
-                    if (!important || tile.TileType is 165 or 187 or 484 or 485) Frame(col, row, frameLiquidReaction: true);
-                    else if ((_unhandledLiquidFrames ??= new()).Add(tile.TileType))
-                        Trace.TraceWarning($"Underworld QuickWater: object framing of tile {tile.TileType} at ({col},{row}) is pending.");
+                    FrameLiquidNeighbor(col, row);
                 }
         }
 
-        private HashSet<ushort>? _unhandledLiquidFrames;
-        private HashSet<ushort>? _unhandledLiquidContact;
+        private void FrameLiquidNeighbor(int x, int y)
+        {
+            TileSnapshot tile = Cell(x, y);
+            ushort type = tile.TileType;
+            if (!tile.HasTile || !_settings.StructureRules.IsFrameImportant(type) ||
+                type is TileID.Stalactite or TileID.LargePiles2 or TileID.RollingCactus or TileID.AntlionLarva)
+            {
+                Frame(x, y, frameLiquidReaction: true);
+            }
+            else
+            {
+                // TileFrame 先唤醒液体，再按物件类型校验支撑。物件的图集帧不能按地形连接重算。
+                if (tile.LiquidAmount != 0 && !tile.CheckingLiquid && !BlocksMovingLiquid(tile) && LiquidCount < ActiveLiquidLimit + BufferedLiquidLimit)
+                    QueueFrameLiquid(x, y);
+                if (type == TileID.Torches || _settings.StructureRules.IsPlatform(type)) FrameHellNeighbor(x, y, 0);
+                else if (type == TileID.ClosedDoor) FrameSettleDoor(x, y);
+                else if (type == TileID.Pots) CheckPlantPlacementPot(x, y);
+                else if (type is TileID.Plants or TileID.CorruptPlants or TileID.JunglePlants or TileID.MushroomPlants or
+                    TileID.Plants2 or TileID.JunglePlants2 or TileID.HallowedPlants or TileID.HallowedPlants2 or
+                    TileID.CrimsonPlants or TileID.PlantDetritus or TileID.AshPlants) FrameSettlePlant(x, y, tile);
+                else if (_lateSolid.Length != 0 && type is TileID.Tables or TileID.Chairs or TileID.Heart or TileID.ManaCrystal or
+                    TileID.Statues or TileID.PressurePlates or TileID.LargePiles or TileID.Painting3X3 or TileID.GemLocks) FramePileObject(x, y);
+                else FrameDecorationTile(x, y);
+            }
+        }
 
         private bool _breakingUnderworldDecoration;
 
@@ -1456,11 +1470,9 @@ internal sealed partial class RegionalTerrain
                 for (int col = left - 1; col <= left + 2; col++)
                     for (int row = top - 1; row <= top + 2; row++)
                     {
-                        TileSnapshot adjacent = Cell(col, row);
                         if (smoothWorld) SmoothFrame(col, row);
                         else if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) FrameDecorationTile(col, row);
-                        else if (!adjacent.HasTile || !_settings.StructureRules.IsFrameImportant(adjacent.TileType) || adjacent.TileType is 165 or 187 or 484 or 485)
-                            Frame(col, row, frameLiquidReaction: true);
+                        else if (col > 5 && col < _settings.Width - 5 && row > 5 && row < _settings.Height - 5) FrameLiquidNeighbor(col, row);
                     }
             }
         }
@@ -1468,18 +1480,35 @@ internal sealed partial class RegionalTerrain
         private void BreakLiquidContactTile(int x, int y)
         {
             ref TileSnapshot tile = ref Cell(x, y);
-            if (_version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion) KillDecorationTile(x, y);
-            else if (tile.TileType is 3 or 24 or 32 or 51 or 52 or 61 or 62 or 69 or 71 or 73 or 74 or 110 or 165 or 178 or 185 or 186 or 187 or 201 or 352 or 382 or 484 or 485)
+            ushort type = tile.TileType;
+            TileSnapshot below = Cell(x, y + 1);
+            bool blocked = !tile.HasTile || below is { HasTile: true, TileType: TileID.ClosedDoor, FrameY: >= 594 and <= 646, FrameX: < 54 };
+            // CheckTileBreakability 对非实心、非顶面物件只检查下方锁门。混合反应的类型筛选在 LiquidCheck 调用点完成。
+            if (!blocked && (BlocksMovingLiquid(tile) || _settings.StructureRules.IsSolidTop(type)))
             {
+                TileSnapshot above = Cell(x, y - 1);
+                ushort support = above.TileType;
+                bool protectedTop = type != support && (TileID.Sets.PreventsTileRemovalIfOnTopOfIt[support] || support == TileID.Hellforge);
+                if (TileID.Sets.IsATreeTrunk[support])
+                    protectedTop &= !(above.FrameX == 66 && above.FrameY is >= 0 and <= 44 || above.FrameX == 88 && above.FrameY is >= 66 and <= 110 || above.FrameY >= 198);
+                else if (support == TileID.PalmTree) protectedTop &= above.FrameX is 66 or 220;
+                else if (support == TileID.Cactus && type != support) protectedTop = above.FrameX / 18 is 0 or 1 or 4 or 5;
+                blocked = above.HasTile && (protectedTop || TileID.Sets.IsAContainer[support] && !TileID.Sets.IsAContainer[type] ||
+                    above is { TileType: TileID.ClosedDoor, FrameY: >= 594 and <= 646, FrameX: < 54 } ||
+                    tile is { TileType: TileID.ClosedDoor, FrameY: >= 594 and <= 646, FrameX: < 54 });
+            }
+            if (!blocked && _version is >= ChunkGenerator.RegionalVinesVersion and <= ChunkGenerator.RegionalSettleLiquidsAgainVersion)
+                KillDecorationTile(x, y);
+            else if (!blocked)
+            {
+                if (type == TileID.Cobweb && tile.WallType == WallID.SpiderUnsafe) _random.Next(4);
                 Cell(x, y, true);
                 tile.HasTile = tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
                 tile.FrameX = tile.FrameY = -1;
+                if (_settings.StructureRules.BlocksWaterDrawing(type)) SquareWallFrame(x, y);
                 tile.TileType = tile.TileColor = tile.TileFrameNumber = 0;
                 FrameUnderworldReaction(x, y);
-
             }
-            else if (!SolidGenerationMaterial(tile.TileType) && (_unhandledLiquidContact ??= new()).Add(tile.TileType))
-                Trace.TraceWarning($"Underworld QuickWater: liquid-contact breakability of tile {tile.TileType} at ({x},{y}) is unverified.");
         }
     }
 }
