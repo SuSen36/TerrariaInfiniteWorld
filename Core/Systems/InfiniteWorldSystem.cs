@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
@@ -143,11 +144,37 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 		? _clientIsInfiniteWorld
 		: InfiniteWorldCreationSystem.IsInfiniteWorld(Main.ActiveWorldFileData);
 
+	private delegate void WriteTagOrig(TagCompound root, Stream stream, bool compress);
+	private delegate void WriteTagHook(WriteTagOrig orig, TagCompound root, Stream stream, bool compress);
+
+	private void WriteWorldTag(WriteTagOrig orig, TagCompound root, Stream stream, bool compress)
+	{
+		if (compress && root.TryGet("0header", out TagCompound header) &&
+			header.TryGet("modHeaders", out TagCompound headers) && headers.TryGet(FullName, out TagCompound marker) &&
+			HasInfiniteWorldHeaderTag(marker))
+		{
+			// TagIO 逐个写入帧平面的 int。先合并小写入，再压缩同一份大端 NBT，保留 tML 的写回与回读校验。
+			const int bufferSize = 64 * 1024;
+			Stopwatch timer = Stopwatch.StartNew();
+			using (GZipStream gzip = new(stream, CompressionLevel.Fastest, leaveOpen: true))
+			using (BufferedStream buffered = new(gzip, bufferSize))
+				orig(root, buffered, false);
+			Mod.Logger.Debug($"[InfiniteWorld] World tag compression: {timer.ElapsedMilliseconds} ms.");
+		}
+		else
+			orig(root, stream, compress);
+	}
+
 	public override void Load()
 	{
 		Mod.Logger.Debug($"LiquidData snapshot ID range: 0..{TileSnapshotAdapter.MaxLiquidType}.");
 		LoadMapLighting();
 		RegisterDungeonNpcHooks();
+		MethodInfo? writeTag = typeof(TagIO).GetMethod(nameof(TagIO.ToStream), new[] { typeof(TagCompound), typeof(Stream), typeof(bool) });
+		if (writeTag != null)
+			MonoModHooks.Add(writeTag, new WriteTagHook(WriteWorldTag));
+		else
+			Mod.Logger.Warn("TagIO.ToStream hook unavailable. Using default world compression.");
 		On_Sign.TextSign += OnSignTextChanged;
 
 		MethodInfo growCactus = typeof(WorldGen).GetMethod(nameof(WorldGen.GrowCactus), BindingFlags.Public | BindingFlags.Static);
@@ -855,6 +882,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			return;
 		}
 
+		Stopwatch saveTimer = Stopwatch.StartNew();
 		CompletePendingLoadedWorldChunking();
 		EnsureRuntime();
 		FlushActiveWindow();
@@ -891,6 +919,7 @@ public sealed partial class InfiniteWorldSystem : ModSystem
 			// 保持运行时 chunk 状态不变，仅在导出时筛选活动 chunk。
 			HashSet<ChunkCoord> activeChunks = new(EnumerateActiveChunks());
 			twldStore.SaveWorldData(tag, activeChunks, _chunkPump?.CompletedSnapshot);
+			Mod.Logger.Debug($"[InfiniteWorld] World chunk snapshot: {saveTimer.ElapsedMilliseconds} ms.");
 		}
 	}
 

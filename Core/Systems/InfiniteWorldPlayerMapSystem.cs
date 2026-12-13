@@ -1,15 +1,21 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
+using System.Text;
+using Ionic.Zip;
 using Terraria;
 using Terraria.ID;
 using Terraria.Map;
 using Terraria.ModLoader;
+using Terraria.Social;
 using Terraria.Utilities;
 using TerrariaInfiniteWorld.Core.World;
+using ZipFile = Ionic.Zip.ZipFile;
 
 namespace TerrariaInfiniteWorld.Core.Systems;
 
@@ -20,11 +26,14 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 {
 	private const int FileMagic = 1414086477;
 	private const string FileMarker = "TerrariaInfiniteWorld.PlayerMap";
-	private const int FileFormatVersion = 2;
+	private const int DeflateVersion = 2;
+	private const int ChunkedMapVersion = 3;
+	private const int PackedHeaderBytes = ChunkHeaderBytes + sizeof(int);
+	private const long MaxMapBytes = 10L * 1024 * 1024 * 1024;
 	private const string MapPayloadKind = "map";
 	private const string TMapPayloadKind = "tmap";
 	private const string TMapExtension = ".tmap";
-	private const int MaxPayloadBytes = 128 * 1024 * 1024;
+	private const int MaxTypeBytes = 128 * 1024 * 1024;
 	private readonly ChunkGeometry _geometry = new();
 	private readonly object _projectionLock = new();
 	private bool _movingProjection;
@@ -37,6 +46,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 	private delegate void WorldMapLoadHook(WorldMapLoadOrig orig, WorldMap self);
 	private delegate void WorldMapSaveOrig(WorldMap self);
 	private delegate void WorldMapSaveHook(WorldMapSaveOrig orig, WorldMap self);
+	private delegate void WriteArchiveOrig(ZipFile zip, bool isCloudSave, string path);
+	private delegate void WriteArchiveHook(WriteArchiveOrig orig, ZipFile zip, bool isCloudSave, string path);
 
 	private readonly record struct MapTypeMapping(bool IsTile, string ModName, string Name, ushort Option);
 
@@ -44,6 +55,30 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 	{
 		MonoModHooks.Add(typeof(WorldMap).GetMethod(nameof(WorldMap.Load))!, new WorldMapLoadHook(WorldMapLoadDetour));
 		MonoModHooks.Add(typeof(WorldMap).GetMethod(nameof(WorldMap.Save))!, new WorldMapSaveHook(WorldMapSaveDetour));
+		if (!Main.dedServ)
+		{
+			Type? playerBackup = typeof(Mod).Assembly.GetType("Terraria.ModLoader.BackupIO+Player");
+			MethodInfo? writeArchive = playerBackup?.GetMethod("WriteArchive", BindingFlags.NonPublic | BindingFlags.Static,
+				new[] { typeof(ZipFile), typeof(bool), typeof(string) });
+			if (writeArchive?.ReturnType == typeof(void))
+				MonoModHooks.Add(writeArchive, new WriteArchiveHook(WriteArchiveDetour));
+			else
+				Mod.Logger.Warn("Player backup hook unavailable. Using default map compression for backups.");
+		}
+	}
+
+	private static void WriteArchiveDetour(WriteArchiveOrig orig, ZipFile zip, bool isCloudSave, string path)
+	{
+		orig(zip, isCloudSave, path);
+		// tML 每次备份都会收集该角色所有世界的地图，.map 本身已压缩。
+		if (ModContent.GetInstance<InfiniteWorldSystem>().IsInfiniteWorld)
+		{
+			foreach (ZipEntry entry in zip.Entries)
+			{
+				if (entry.FileName.EndsWith(".map", StringComparison.OrdinalIgnoreCase))
+					entry.CompressionMethod = CompressionMethod.None;
+			}
+		}
 	}
 
 	public override void ClearWorld()
@@ -85,7 +120,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 						if (height - lastTop < ChunkHeight)
 						{
 							MapChunk last = _tiles.GetValueOrDefault(_geometry.GetChunkCoord(globalX, lastTop), MapChunk.Empty);
-							last.CopyTiles(tiles[(lastTop * ChunkWidth)..]);
+							last.Materialize().CopyTiles(tiles[(lastTop * ChunkWidth)..]);
 						}
 
 						// 保持原投影按 X、再按 Y 的类型映射记录顺序。
@@ -165,8 +200,12 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 					for (int top = 0; top < height; top += ChunkHeight)
 					{
 						ChunkCoord coord = _geometry.GetChunkCoord(globalX, top);
-						if (_tiles.TryGetValue(coord, out MapChunk? chunk))
-							chunk.Restore(map, (left, top, Math.Min(height - top, ChunkHeight)));
+						if (!_tiles.TryGetValue(coord, out MapChunk? chunk))
+							continue;
+						MapChunk active = chunk.Materialize();
+						if (active != chunk)
+							_tiles[coord] = active;
+						active.Restore(map, (left, top, Math.Min(height - top, ChunkHeight)));
 					}
 				}
 			}
@@ -236,7 +275,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 					}
 				}
 			}
-			else if (infiniteSignature)
+			else if (infiniteSignature || FileUtilities.Exists(mapPath!, Main.ActivePlayerFileData.IsCloudSave))
 			{
 				_deferredMapReadPath = mapPath;
 				return;
@@ -255,6 +294,8 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 
 	private void WorldMapSaveDetour(WorldMapSaveOrig orig, WorldMap self)
 	{
+		long started = Stopwatch.GetTimestamp();
+		ActiveWindow? capturedWindow = null;
 		KeyValuePair<ChunkCoord, MapChunk>[]? mapChunks = null;
 		byte[]? typePayload = null;
 		string? mapPath = null;
@@ -283,7 +324,10 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 				mapPath = GetMapPath();
 				InfiniteWorldSystem world = ModContent.GetInstance<InfiniteWorldSystem>();
 				if (!_movingProjection && world.TryGetWindowState(out InfiniteWorldWindowSyncState state, refreshBoundaryCoverage: false) && state.Initialized)
-					CaptureCurrentWindow(state.Layout!, beforeMove: false);
+				{
+					capturedWindow = state.Layout!;
+					CaptureCurrentWindow(capturedWindow, beforeMove: false);
+				}
 				mapChunks = _tiles.ToArray();
 				typePayload = CreateTypeMappingPayload();
 			}
@@ -298,20 +342,63 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 		{
 			try
 			{
-				(byte[] Payload, int UncompressedLength) mapPayload = CreateMapPayload(mapChunks!);
 				int typeLength = typePayload!.Length;
-				if (typeLength > MaxPayloadBytes)
-					throw new InvalidDataException($"Infinite map type data exceeds the v2 uncompressed limit of {MaxPayloadBytes} bytes.");
+				if (typeLength > MaxTypeBytes)
+					throw new InvalidDataException($"Infinite map type data exceeds the v2 uncompressed limit of {MaxTypeBytes} bytes.");
 				byte[] compressedTypes = Compress(typePayload);
-				if (compressedTypes.Length > MaxPayloadBytes)
-					throw new InvalidDataException($"Infinite map type data exceeds the v2 compressed limit of {MaxPayloadBytes} bytes.");
+				if (compressedTypes.Length > MaxTypeBytes)
+					throw new InvalidDataException($"Infinite map type data exceeds the v2 compressed limit of {MaxTypeBytes} bytes.");
 
-				WriteFile(mapPath, MapPayloadKind, mapPayload);
-				WriteFile(Path.ChangeExtension(mapPath, TMapExtension), TMapPayloadKind, (compressedTypes, typeLength));
+				byte[] typeFile = CreateTypeFile(compressedTypes, typeLength);
+				string typePath = Path.ChangeExtension(mapPath, TMapExtension);
+				if (Main.ActivePlayerFileData.IsCloudSave && SocialAPI.Cloud != null)
+				{
+					using MemoryStream stream = new();
+					WriteMapFile(stream, mapChunks!);
+					bool savedMap = SocialAPI.Cloud.Write(mapPath, stream.GetBuffer(), (int)stream.Length);
+					if (!savedMap)
+						throw new IOException("Cloud storage rejected the infinite player map.");
+					bool savedTypes = SocialAPI.Cloud.Write(typePath, typeFile, typeFile.Length);
+					if (!savedTypes)
+						throw new IOException("Cloud storage rejected the infinite map type data.");
+				}
+				else
+				{
+					Directory.CreateDirectory(Path.GetDirectoryName(mapPath)!);
+					string temporary = mapPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+					try
+					{
+						using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+							WriteMapFile(stream, mapChunks!);
+						File.Move(temporary, mapPath, overwrite: true);
+					}
+					finally
+					{
+						File.Delete(temporary);
+					}
+					FileUtilities.WriteAllBytes(typePath, typeFile, cloud: false);
+				}
+				ReleaseInactiveMapTiles(mapChunks!, capturedWindow);
+				Mod.Logger.Debug($"[InfiniteWorld] Player map: {mapChunks!.Length} chunks in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms.");
 			}
-			catch (InvalidDataException exception)
+			catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
 			{
 				Mod.Logger.Error($"Could not save infinite player map '{mapPath}': {exception.Message}");
+			}
+		}
+	}
+
+	private void ReleaseInactiveMapTiles(KeyValuePair<ChunkCoord, MapChunk>[] snapshot, ActiveWindow? window)
+	{
+		// 压缩期间可能已切换布局或更新投影，只能收回仍与保存快照相同的副本。
+		lock (_projectionLock)
+		{
+			foreach ((ChunkCoord coord, MapChunk saved) in snapshot)
+			{
+				if (window != null && window.ContainsGlobal(_geometry.GetChunkStartX(coord), _geometry.GetChunkStartY(coord)))
+					continue;
+				if (_tiles.GetValueOrDefault(coord) == saved)
+					_tiles[coord] = saved.CompressedOnly;
 			}
 		}
 	}
@@ -347,60 +434,70 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 		}
 	}
 
-	private void WriteFile(string path, string payloadKind, (byte[] Data, int UncompressedLength) payload)
+	private void WriteHeader(BinaryWriter writer, string kind)
 	{
-		if (payload.UncompressedLength < 0 || payload.UncompressedLength > MaxPayloadBytes || payload.Data.Length > MaxPayloadBytes)
-			throw new InvalidDataException($"Infinite player map payload exceeds the v2 size limit of {MaxPayloadBytes} bytes.");
-
-		bool isCloudSave = Main.ActivePlayerFileData.IsCloudSave;
-		if (!isCloudSave)
-		{
-			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-		}
-
-		using MemoryStream stream = new();
-		using BinaryWriter writer = new(stream);
 		writer.Write(FileMagic);
 		writer.Write(FileMarker);
-		writer.Write(FileFormatVersion);
-		writer.Write(payloadKind);
+		writer.Write(kind == MapPayloadKind ? ChunkedMapVersion : DeflateVersion);
+		writer.Write(kind);
 		writer.Write(Main.worldID);
 		writer.Write(Main.ActiveWorldFileData.UniqueId.ToByteArray());
 		writer.Write(_geometry.Width);
 		writer.Write(_geometry.Height);
-		writer.Write((long)payload.UncompressedLength);
-		writer.Write((long)payload.Data.Length);
-		writer.Write(payload.Data);
+	}
+
+	private byte[] CreateTypeFile(byte[] compressedTypes, int typeLength)
+	{
+		using MemoryStream stream = new();
+		using BinaryWriter writer = new(stream);
+		WriteHeader(writer, TMapPayloadKind);
+		writer.Write((long)typeLength);
+		writer.Write((long)compressedTypes.Length);
+		writer.Write(compressedTypes);
 		writer.Flush();
-		FileUtilities.WriteAllBytes(path, stream.ToArray(), isCloudSave);
+		return stream.ToArray();
 	}
 
 	private bool TryLoadMapFile(string path, string expectedPayloadKind, out Dictionary<ChunkCoord, MapChunk> tiles)
 	{
 		Dictionary<ChunkCoord, MapChunk> loaded = new();
-		bool success = TryReadPayload(path, expectedPayloadKind, out _, (reader, length) =>
+		bool success = TryReadPayload(path, expectedPayloadKind, out _, (reader, length, version) =>
 		{
 			int chunkCount = reader.ReadInt32();
-			int remaining = length - sizeof(int);
-			if (remaining < 0 || chunkCount < 0 || chunkCount > remaining / ChunkHeaderBytes)
+			bool packed = version == ChunkedMapVersion;
+			int headerBytes = packed ? PackedHeaderBytes : ChunkHeaderBytes;
+			int runBytes = packed ? PackedRunBytes : RunBytes;
+			long remaining = length - sizeof(int);
+			if (remaining < 0 || chunkCount < 0 || chunkCount > remaining / headerBytes)
 				throw new InvalidDataException("Invalid infinite map chunk count.");
 
-			byte[] buffer = ArrayPool<byte>.Shared.Rent(MaxRunBytes);
+			byte[] buffer = ArrayPool<byte>.Shared.Rent(packed ? PackingBufferBytes : MaxRunBytes);
 			try
 			{
 				for (int i = 0; i < chunkCount; i++)
 				{
-					if (remaining < ChunkHeaderBytes)
+					if (remaining < headerBytes)
 						throw new InvalidDataException("Incomplete infinite map chunk header.");
 					ChunkCoord coord = new(reader.ReadInt64(), reader.ReadInt32());
 					int runCount = reader.ReadInt32();
-					remaining -= ChunkHeaderBytes;
-					if (runCount < 0 || runCount > ChunkArea || runCount > remaining / RunBytes)
+					remaining -= headerBytes;
+					if (runCount < 0 || runCount > ChunkArea || runCount > remaining / runBytes)
 						throw new InvalidDataException("Invalid infinite map run count.");
-					int bytes = runCount * RunBytes;
-					Span<byte> runs = buffer.AsSpan(0, bytes);
-					reader.BaseStream.ReadExactly(runs);
-					MapChunk chunk = MapChunk.Read(runs);
+					int bytes = runCount * runBytes;
+					MapChunk chunk;
+					if (packed)
+					{
+						int compressed = reader.ReadInt32();
+						if (runCount == 0 || compressed <= 0 || compressed > MaxRunBytes || loaded.ContainsKey(coord))
+							throw new InvalidDataException("Invalid packed infinite map chunk.");
+						chunk = MapChunk.Decode(new PackedChunk(runCount, ReadExactly(reader, compressed)), (buffer, false));
+					}
+					else
+					{
+						Span<byte> runs = buffer.AsSpan(0, bytes);
+						reader.BaseStream.ReadExactly(runs);
+						chunk = MapChunk.Read(runs);
+					}
 					if (chunk != MapChunk.Empty)
 						loaded[coord] = chunk;
 					remaining -= bytes;
@@ -463,7 +560,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 		}
 	}
 
-	private bool TryReadPayload(string path, string expectedPayloadKind, out byte[] payload, Action<BinaryReader, int>? readPayload = null)
+	private bool TryReadPayload(string path, string expectedPayloadKind, out byte[] payload, Action<BinaryReader, long, int>? readPayload = null)
 	{
 		payload = Array.Empty<byte>();
 		bool isCloudSave = Main.ActivePlayerFileData.IsCloudSave;
@@ -474,9 +571,15 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 
 		try
 		{
-			using MemoryStream stream = new(FileUtilities.ReadAllBytes(path, isCloudSave), writable: false);
+			using Stream stream = isCloudSave && SocialAPI.Cloud != null
+				? new MemoryStream(FileUtilities.ReadAllBytes(path, isCloudSave), writable: false)
+				: new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 			using BinaryReader reader = new(stream);
-			if (reader.ReadInt32() != FileMagic || reader.ReadString() != FileMarker || reader.ReadInt32() != FileFormatVersion || reader.ReadString() != expectedPayloadKind || reader.ReadInt32() != Main.worldID)
+			if (reader.ReadInt32() != FileMagic || reader.ReadString() != FileMarker)
+				throw new InvalidDataException("Invalid infinite player map signature.");
+			int version = reader.ReadInt32();
+			bool chunked = version == ChunkedMapVersion && expectedPayloadKind == MapPayloadKind;
+			if ((!chunked && version != DeflateVersion) || reader.ReadString() != expectedPayloadKind || reader.ReadInt32() != Main.worldID)
 			{
 				throw new InvalidDataException("File is not an infinite player map for the active world.");
 			}
@@ -488,19 +591,22 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 
 			long uncompressedLength = reader.ReadInt64();
 			long compressedLength = reader.ReadInt64();
-			if (uncompressedLength < 0 || uncompressedLength > MaxPayloadBytes || compressedLength < 0 || compressedLength > MaxPayloadBytes || compressedLength != stream.Length - stream.Position)
+			long limit = expectedPayloadKind == MapPayloadKind ? MaxMapBytes : MaxTypeBytes;
+			if (uncompressedLength < 0 || uncompressedLength > limit || compressedLength < 0 || compressedLength > limit || compressedLength != stream.Length - stream.Position)
 			{
 				throw new InvalidDataException("Infinite player map payload lengths are invalid.");
 			}
 
 			if (readPayload == null)
 				payload = Decompress(ReadExactly(reader, (int)compressedLength), (int)uncompressedLength);
+			else if (chunked)
+				readPayload(reader, uncompressedLength, version);
 			else
 			{
 				using DeflateStream deflate = new(stream, CompressionMode.Decompress);
 				using BufferedStream buffered = new(deflate);
 				using BinaryReader payloadReader = new(buffered);
-				readPayload(payloadReader, (int)uncompressedLength);
+				readPayload(payloadReader, uncompressedLength, version);
 			}
 			return true;
 		}
@@ -511,32 +617,51 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 		}
 	}
 
-	private static (byte[] Payload, int UncompressedLength) CreateMapPayload(KeyValuePair<ChunkCoord, MapChunk>[] chunks)
+	private void WriteMapFile(Stream stream, KeyValuePair<ChunkCoord, MapChunk>[] chunks)
 	{
-		using MemoryStream stream = new();
-		int length = sizeof(int);
-		byte[] buffer = ArrayPool<byte>.Shared.Rent(MaxRunBytes);
+		long length = sizeof(int) + (long)chunks.Length * PackedHeaderBytes;
+		long compressedLength = length;
+		PackedChunk[] packed = new PackedChunk[chunks.Length];
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(PackingBufferBytes);
 		try
 		{
-			using DeflateStream deflate = new(stream, CompressionLevel.Optimal, leaveOpen: true);
-			using BinaryWriter writer = new(deflate);
-			writer.Write(chunks.Length);
-			foreach ((ChunkCoord coord, MapChunk chunk) in chunks)
+			for (int i = 0; i < chunks.Length; i++)
 			{
-				writer.Write(coord.X);
-				writer.Write(coord.Y);
-				length += ChunkHeaderBytes + chunk.Write(writer, buffer);
-				if (length > MaxPayloadBytes)
-					throw new InvalidDataException($"Infinite map tiles exceed the v2 uncompressed limit of {MaxPayloadBytes} bytes.");
+				PackedChunk chunk = chunks[i].Value.Pack(buffer);
+				length += chunk.RunCount * PackedRunBytes;
+				compressedLength += chunk.Data.Length;
+				if (length > MaxMapBytes || compressedLength > MaxMapBytes)
+					throw new InvalidDataException($"Infinite map exceeds the size limit of {MaxMapBytes} bytes.");
+				packed[i] = chunk;
 			}
 		}
 		finally
 		{
 			ArrayPool<byte>.Shared.Return(buffer);
 		}
-		if (stream.Length > MaxPayloadBytes)
-			throw new InvalidDataException($"Infinite map tiles exceed the v2 compressed limit of {MaxPayloadBytes} bytes.");
-		return (stream.ToArray(), length);
+
+		using BinaryWriter writer = new(stream, Encoding.UTF8, leaveOpen: true);
+		WriteHeader(writer, MapPayloadKind);
+		writer.Write(length);
+		writer.Write(compressedLength);
+		// tML 云接口使用单个 byte[] 和 int 长度，本地文件不受此限制。
+		if (stream is MemoryStream cloud)
+		{
+			long size = stream.Position + compressedLength;
+			if (size > Array.MaxLength)
+				throw new InvalidDataException("Compressed map exceeds the cloud API buffer limit. Move this player to local storage.");
+			cloud.Capacity = (int)size;
+		}
+		writer.Write(chunks.Length);
+		for (int i = 0; i < chunks.Length; i++)
+		{
+			writer.Write(chunks[i].Key.X);
+			writer.Write(chunks[i].Key.Y);
+			writer.Write(packed[i].RunCount);
+			writer.Write(packed[i].Data.Length);
+			writer.Write(packed[i].Data);
+		}
+		writer.Flush();
 	}
 
 	private void CaptureTypeMapping(Tile tile, ushort mapType)
@@ -587,6 +712,7 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 			for (int i = 0; i < types.Length; i++)
 				types[i] = (ushort)i;
 
+			bool remap = false;
 			foreach ((ushort entry, MapTypeMapping mapping) in mappings)
 			{
 				ushort baseEntry = 0;
@@ -596,10 +722,19 @@ public sealed partial class InfiniteWorldPlayerMapSystem : ModSystem
 					baseEntry = MapHelper.wallLookup[modWall.Type];
 
 				types[entry] = baseEntry != 0 && mapping.Option <= ushort.MaxValue - baseEntry ? (ushort)(baseEntry + mapping.Option) : (ushort)0;
+				remap |= types[entry] != entry;
 			}
 
-			foreach ((ChunkCoord coord, MapChunk chunk) in tiles)
-				tiles[coord] = chunk.RemapTypes(types);
+			if (remap)
+			{
+				foreach ((ChunkCoord coord, MapChunk chunk) in tiles)
+				{
+					MapChunk decoded = chunk.Materialize();
+					MapChunk mapped = decoded.RemapTypes(types);
+					if (mapped != decoded)
+						tiles[coord] = mapped;
+				}
+			}
 		}
 	}
 

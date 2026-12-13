@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
+using System.IO.Compression;
 using Terraria.Map;
 using TerrariaInfiniteWorld.Core.World;
 
@@ -16,8 +18,11 @@ public sealed partial class InfiniteWorldPlayerMapSystem
 	private const int RunBytes = RunValueOffset + TileValueBytes;
 	private const int DenseChunkBytes = ChunkArea * TileValueBytes;
 	private const int MaxRunBytes = ChunkArea * RunBytes;
+	private const int PackedRunBytes = 3 * sizeof(ushort) + 2 * sizeof(byte);
+	private const int PackingBufferBytes = MaxRunBytes + ChunkArea * PackedRunBytes;
 	private const int ChunkHeaderBytes = sizeof(long) + 2 * sizeof(int);
 
+	private sealed record PackedChunk(int RunCount, byte[] Data);
 	private readonly record struct MapTileData(ushort Type, byte Light, byte Color);
 
 	// 游程直接使用 v2 的字节布局。高熵时用定长值数组限制单块的内存上限。
@@ -27,6 +32,10 @@ public sealed partial class InfiniteWorldPlayerMapSystem
 
 		private readonly byte[]? _runs;
 		private readonly MapTileData[]? _dense;
+		// 地图块不可变。投影或类型映射变化时创建新块，旧快照仍能在锁外保存。
+		private volatile PackedChunk? _packed;
+		internal MapChunk CompressedOnly => _packed is PackedChunk packed && (_runs != null || _dense != null)
+			? new MapChunk(null, null) { _packed = packed } : this;
 
 		private MapChunk(byte[]? runs, MapTileData[]? dense)
 		{
@@ -37,15 +46,15 @@ public sealed partial class InfiniteWorldPlayerMapSystem
 		internal MapChunk Update(ReadOnlySpan<MapTileData> tiles, Span<byte> buffer)
 		{
 			int bytes = EncodeRuns(tiles, buffer);
-			MapChunk result = this;
+			MapChunk result = Materialize();
 			if (bytes < 0 || bytes >= DenseChunkBytes)
 			{
-				if (_dense == null || !tiles.SequenceEqual(_dense))
+				if (result._dense == null || !tiles.SequenceEqual(result._dense))
 					result = new MapChunk(null, tiles.ToArray());
 			}
 			else if (bytes == 0)
 				result = Empty;
-			else if (_runs == null || !buffer[..bytes].SequenceEqual(_runs))
+			else if (result._runs == null || !buffer[..bytes].SequenceEqual(result._runs))
 				result = new MapChunk(buffer[..bytes].ToArray(), null);
 			return result;
 		}
@@ -163,18 +172,91 @@ public sealed partial class InfiniteWorldPlayerMapSystem
 			return result;
 		}
 
-		internal int Write(BinaryWriter writer, Span<byte> buffer)
+		internal PackedChunk Pack(byte[] buffer)
 		{
-			ReadOnlySpan<byte> runs = _runs;
-			if (_dense != null)
+			PackedChunk? packed = _packed;
+			if (packed == null)
 			{
-				int bytes = EncodeRuns(_dense, buffer);
-				runs = buffer[..bytes];
-			}
+				ReadOnlySpan<byte> runs = _runs;
+				if (_dense != null)
+					runs = buffer.AsSpan(0, EncodeRuns(_dense, buffer.AsSpan(0, MaxRunBytes)));
 
-			writer.Write(runs.Length / RunBytes);
-			writer.Write(runs);
-			return runs.Length;
+				// 起点改存与上一段末尾的间距，各字段连续排列，避免坐标打断同类值的压缩。
+				int count = runs.Length / RunBytes;
+				Span<byte> planes = buffer.AsSpan(MaxRunBytes, count * PackedRunBytes);
+				int previousEnd = 0;
+				for (int i = 0; i < count; i++)
+				{
+					MapRun run = new(runs.Slice(i * RunBytes, RunBytes));
+					BinaryPrimitives.WriteUInt16LittleEndian(planes[(2 * i)..], (ushort)(run.Start - previousEnd));
+					BinaryPrimitives.WriteUInt16LittleEndian(planes[(2 * (count + i))..], (ushort)run.Length);
+					BinaryPrimitives.WriteUInt16LittleEndian(planes[(2 * (2 * count + i))..], run.Tile.Type);
+					planes[6 * count + i] = run.Tile.Light;
+					planes[7 * count + i] = run.Tile.Color;
+					previousEnd = run.Start + run.Length;
+				}
+
+				using MemoryStream output = new();
+				using (ZLibStream compressor = new(output, CompressionLevel.Fastest, leaveOpen: true))
+					compressor.Write(planes);
+				packed = new PackedChunk(count, output.ToArray());
+				_packed = packed;
+			}
+			return packed;
+		}
+
+		// 远区只常驻压缩数据。首次投影时才创建可直接读取的游程或稠密数组。
+		internal MapChunk Materialize()
+		{
+			MapChunk result = this;
+			if (_dense == null && _runs == null)
+			{
+				byte[] buffer = ArrayPool<byte>.Shared.Rent(PackingBufferBytes);
+				try
+				{
+					PackedChunk packed = _packed!;
+					result = Decode(packed, (buffer, true));
+				}
+				finally
+				{
+					ArrayPool<byte>.Shared.Return(buffer);
+				}
+			}
+			return result;
+		}
+
+		internal static MapChunk Decode(PackedChunk packed, (byte[] Buffer, bool Materialize) options)
+		{
+			byte[] buffer = options.Buffer;
+			int count = packed.RunCount;
+			Span<byte> planes = buffer.AsSpan(MaxRunBytes, count * PackedRunBytes);
+			using MemoryStream input = new(packed.Data, writable: false);
+			using ZLibStream decoder = new(input, CompressionMode.Decompress);
+			decoder.ReadExactly(planes);
+			if (decoder.ReadByte() != -1)
+				throw new InvalidDataException("Infinite map chunk exceeds its declared run count.");
+
+			Span<byte> runs = buffer.AsSpan(0, count * RunBytes);
+			int previousEnd = 0;
+			for (int i = 0; i < count; i++)
+			{
+				int start = previousEnd + BinaryPrimitives.ReadUInt16LittleEndian(planes[(2 * i)..]);
+				ushort length = BinaryPrimitives.ReadUInt16LittleEndian(planes[(2 * (count + i))..]);
+				if (length == 0 || start > ChunkArea - length)
+					throw new InvalidDataException("Packed infinite map run is outside its chunk.");
+				previousEnd = start + length;
+				if (!options.Materialize)
+					continue;
+				Span<byte> run = runs.Slice(i * RunBytes, RunBytes);
+				BinaryPrimitives.WriteInt32LittleEndian(run, start);
+				BinaryPrimitives.WriteUInt16LittleEndian(run[sizeof(int)..], length);
+				planes.Slice(2 * (2 * count + i), sizeof(ushort)).CopyTo(run[RunValueOffset..]);
+				run[RunBytes - 2] = planes[6 * count + i];
+				run[RunBytes - 1] = planes[7 * count + i];
+			}
+			MapChunk chunk = options.Materialize ? Read(runs) : new MapChunk(null, null);
+			chunk._packed = packed;
+			return chunk;
 		}
 
 		private static int EncodeRuns(ReadOnlySpan<MapTileData> tiles, Span<byte> output)
