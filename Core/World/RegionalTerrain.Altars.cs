@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -16,8 +17,8 @@ internal sealed partial class RegionalTerrain
             int maxY = (_region._rockLayer + 2 * (height - 350)) / 3;
             double oceanLevel = (_region._worldSurface + _region._rockLayer) * 0.5 + 40;
             Point shimmer = Point.Empty;
-            foreach (BatchField? prior in _region._batch)
-                if (prior?.ShimmerCenter is Point center) shimmer = center;
+            foreach (BatchField prior in _region._batch.OfType<BatchField>())
+                if (prior.ShimmerCenter is Point center) shimmer = center;
 
             for (int altar = 0; altar < count; altar++)
             {

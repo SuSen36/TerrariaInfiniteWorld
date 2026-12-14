@@ -9,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     internal readonly record struct MicroProjectile(GlobalTilePosition Tile, bool Wet, ushort Liquid, bool Hive = false);
-    internal IReadOnlyList<MicroProjectile> InitialMicroProjectiles => _batch[ChunkGenerator.RegionalMicroBiomesVersion - ChunkGenerator.RegionalMarbleVersion]!.MicroProjectiles;
+    internal IReadOnlyList<MicroProjectile> InitialMicroProjectiles => RequireBatch(ChunkGenerator.RegionalMicroBiomesVersion).MicroProjectiles;
     internal int PublishedMicroProjectiles { get; set; }
 
     private sealed partial class BatchField

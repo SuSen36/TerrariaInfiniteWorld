@@ -31,7 +31,6 @@ public sealed class DirtyChunkTracker
         return _dirtyChunks.Contains(coord);
     }
 
-    /// <summary>清除所有脏标记。</summary>
     public void Clear()
     {
         _dirtyChunks.Clear();

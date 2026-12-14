@@ -7,16 +7,13 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private readonly List<(int X, int Y)> _dunePyramidCandidates = new();
-    private readonly List<(int X, int Y)> _oceanPyramidCandidates = new();
     internal int? PyramidDungeonX { get; set; }
 
     private sealed partial class BatchField
     {
         private void GeneratePyramids()
         {
-            _ = _region._ocean.Value;
-            List<(int X, int Y)> candidates = [.. _region._dunePyramidCandidates, .. _region._oceanPyramidCandidates];
+            List<(int X, int Y)> candidates = [.. _region.Dunes.PyramidCandidates, .. _region.Ocean.PyramidCandidates];
             Rectangle desert = _region.DesertState.Underground;
             if (_settings.Anniversary) Pyramid(desert.Left + desert.Width / 2, desert.Top - 10);
             for (int i = 0; i < candidates.Count; i++)

@@ -383,8 +383,6 @@ public sealed class AsyncChunkGenerationPump : IDisposable
         }
     }
 
-    // ---------- 内部：任务调度 ----------
-
     private void StartWorkers()
     {
         lock (_sync)
@@ -455,8 +453,6 @@ public sealed class AsyncChunkGenerationPump : IDisposable
             }
         });
     }
-
-    // ---------- 内部：预热与队列维护 ----------
 
     /// <summary>
     /// 预热。必须在持有 _generatorGate 的线程上调用：Prepare 会写 TerrainProfile /

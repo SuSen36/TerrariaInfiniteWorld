@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -11,16 +12,15 @@ internal sealed partial class RegionalTerrain
     {
         get
         {
-            foreach (BatchField? field in _batch)
+            foreach (BatchField field in _batch.OfType<BatchField>())
             {
-                if (field == null) break;
                 foreach ((int x, int y, _) in field.StructureChestOrder) yield return (x, y);
             }
         }
     }
 
     internal IReadOnlyList<(Rectangle Bounds, bool Protected)> InitialMicroStructures =>
-        _batch[ChunkGenerator.RegionalMicroBiomesVersion - ChunkGenerator.RegionalMarbleVersion]!.MicroStructures;
+        RequireBatch(ChunkGenerator.RegionalMicroBiomesVersion).MicroStructures;
 
     private sealed partial class BatchField
     {
@@ -31,7 +31,7 @@ internal sealed partial class RegionalTerrain
 
         private void GenerateMicroBiomes()
         {
-            _lateInput = _region._batch[ChunkGenerator.RegionalPilesVersion - ChunkGenerator.RegionalMarbleVersion]!._lateInput;
+            _lateInput = _region.RequireBatch(ChunkGenerator.RegionalPilesVersion)._lateInput;
             _lateSolid = _latePassSolid;
             _smoothFrameTables = CreateSmoothFrameMaterials(_settings);
             Array.Copy(_lateSolid, _smoothFrameTables.Solid, _smoothFrameTables.Solid.Length);
@@ -39,8 +39,8 @@ internal sealed partial class RegionalTerrain
             _microTiles = (IMicroBiomeTileRules)_settings.StructureRules;
             FramingPiles = true;
             foreach (int stage in new[] { ChunkGenerator.RegionalShimmerVersion, ChunkGenerator.RegionalHivesVersion, ChunkGenerator.RegionalJungleChestsVersion, ChunkGenerator.RegionalBuriedChestsVersion })
-                _microProtected.AddRange(_region._batch[stage - ChunkGenerator.RegionalMarbleVersion]!.Structures);
-            JungleLootIndex = _region._batch[ChunkGenerator.RegionalJungleChestsPlacementVersion - ChunkGenerator.RegionalMarbleVersion]!.JungleLootIndex;
+                _microProtected.AddRange(_region.RequireBatch(stage).Structures);
+            JungleLootIndex = _region.RequireBatch(ChunkGenerator.RegionalJungleChestsPlacementVersion).JungleLootIndex;
             MicroBiomeSettings config = _settings.MicroBiomes;
             Point Sample(int top, int right, int bottom, int left) => new(_random.Next(left, _settings.Width - right), _random.Next(top, _settings.Height - bottom));
             int Quota(MicroBiomeRange range)

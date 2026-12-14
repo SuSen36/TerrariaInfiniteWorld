@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using ReLogic.Utilities;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -27,37 +28,7 @@ internal sealed partial class RegionalTerrain
             {
                 if (_settings.DungeonLocation <= 0 || _settings.DungeonLocation >= _settings.Width)
                     throw new InvalidOperationException("Corruption requires Reset dungeonLocation.");
-                int num = _settings.Width;
-                int num2 = 0;
-                int num3 = _settings.Width;
-                int num4 = 0;
-                for (int x = 0; x < _settings.Width; x++)
-                {
-                    bool jungle = false;
-                    bool ice = false;
-                    for (int y = 0; y < _region._worldSurface;)
-                    {
-                        ReadOnlySpan<TileSnapshot> column = ReadStoneColumn(x, y, _region._worldSurface - y);
-                        foreach (ref readonly TileSnapshot tile in column)
-                        {
-                            if (jungle && ice) break;
-                            if (!tile.HasTile) continue;
-                            jungle |= tile.TileType == TileID.JungleGrass;
-                            ice |= tile.TileType is TileID.SnowBlock or TileID.IceBlock;
-                        }
-                        y += column.Length;
-                    }
-                    if (jungle)
-                    {
-                        num = Math.Min(x, num);
-                        num2 = x;
-                    }
-                    if (ice)
-                    {
-                        num3 = Math.Min(x, num3);
-                        num4 = x;
-                    }
-                }
+                (int num, int num2, int num3, int num4) = CorruptionPass.FindBiomeBounds(this, _region._jungle.Value.Edits.Keys);
                 int num5 = 10;
                 num -= num5;
                 num2 += num5;
@@ -1365,10 +1336,25 @@ internal sealed partial class RegionalTerrain
 
         private bool IsTileNearby(int x, int y, int type, int distance)
         {
+            int right = Math.Min(_settings.Width - 1, x + distance);
+            int top = Math.Max(0, y - distance);
+            int bottom = Math.Min(_settings.Height - 1, y + distance);
             bool found = false;
-            for (int col = Math.Max(0,x-distance); !found && col <= Math.Min(_settings.Width-1,x+distance); col++)
-                for (int row = Math.Max(0,y-distance); !found && row <= Math.Min(_settings.Height-1,y+distance); row++)
-                    found = Cell(col,row).HasTile && Cell(col,row).TileType == type;
+            for (int col = Math.Max(0, x - distance); !found && col <= right; col++)
+            {
+                int row = top;
+                while (!found && row <= bottom)
+                {
+                    ReadOnlySpan<TileSnapshot> column = ReadStoneColumn(col, row, bottom - row + 1);
+                    foreach (ref readonly TileSnapshot tile in column)
+                    {
+                        if (!tile.HasTile || tile.TileType != type) continue;
+                        found = true;
+                        break;
+                    }
+                    row += column.Length;
+                }
+            }
             return found;
         }
 
@@ -1392,7 +1378,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void SpreadGrass(int i, int j, int dirt, int grass, bool repeat = true)
+        public void SpreadGrass(int i, int j, int dirt, int grass, bool repeat = true)
         {
             if (i < 10 || j < 10 || i >= _settings.Width - 10 || j >= _settings.Height - 10) return;
             TileSnapshot seed = Cell(i,j);

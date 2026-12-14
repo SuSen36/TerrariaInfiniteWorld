@@ -25,7 +25,6 @@ public sealed class TerrainPass : ChunkGenPass
 		ctx.TerrainProfile.FillColumnStates(chunkStartX, width, ctx.SurfaceY, ctx.SurfaceYInt, ctx.RockLayerY,
 			true);
 
-		// 填充列
 		for (int x = 0; x < width; x++)
 		{
 			FillColumn(ctx, x, ctx.SurfaceY[x], ctx.RockLayerY[x]);

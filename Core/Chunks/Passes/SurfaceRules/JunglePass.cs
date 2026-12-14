@@ -34,7 +34,6 @@ public sealed class JunglePass : BiomePass
 			{
 				int globalY = ctx.GlobalY(y);
 
-				// 标记群系
 				ctx.BiomeMap[x, y] = BiomeType.Jungle;
 
 				TileSnapshot tile = ctx.Chunk[x, y];

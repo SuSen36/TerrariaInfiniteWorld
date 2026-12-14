@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -18,13 +17,14 @@ internal sealed partial class RegionalTerrain
             for (int x = 0; x < width; x++) columns[x] = (ulong[])jungle.BeeMaterialColumns[x].Clone();
 
             // 源列在生成第19项时已记录。后续阶段只会在各自的 owner 足迹新增候选。
-            foreach (Dictionary<ChunkCoord, JungleBlock> layer in new[] { _region._desert!.Edits, _region._islands!.Edits, _region._mushrooms!.Edits })
-                foreach ((ChunkCoord owner, JungleBlock block) in layer)
-                    foreach (int index in block.Modified) Mark(owner, index);
-            foreach (BatchField? prior in _region._batch)
+            foreach (RegionalTileField field in new RegionalTileField[] { _region._desert!, _region._islands!, _region._mushrooms! })
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
+                    foreach ((int index, _) in edits) Mark(owner, index);
+            foreach (PassLayer? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.OrderedChanges)
+                prior.CompleteOwners();
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in prior.Changes)
                     foreach ((int index, _) in edits) Mark(owner, index);
                 if (prior._version == ChunkGenerator.RegionalCorruptionVersion)
                     foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in _region._evilSurface)
@@ -118,7 +118,7 @@ internal sealed partial class RegionalTerrain
                 target.TileColor = color;
                 target.WallColor = wallColor;
                 if (_version == ChunkGenerator.RegionalQuickCleanupVersion)
-                    _region._decorationCandidates!.Observe(checked(_geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0)) + x), y, target);
+                    _region._decorationCandidates!.Observe(x, y, target);
             }
             if (tile.LiquidAmount > 0) ApplyBeeSourceLiquid((x, y), true);
         }

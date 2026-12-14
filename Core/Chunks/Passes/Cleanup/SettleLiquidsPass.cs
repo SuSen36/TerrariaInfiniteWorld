@@ -1,79 +1,115 @@
+using System;
+using System.Collections.Generic;
+using TerrariaInfiniteWorld.Core.World;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
-/// <summary>
-/// 旧生成路径按区块向下搬运液体。第51项母本的 QuickWater、WaterCheck 和活动/缓冲队列迭代会跨列与跨块传播，不能用这里的写入作为等价观察点。
-/// </summary>
+internal interface ILiquidSettlementContext : IRegionalPassContext
+{
+    (List<(int X, int Y, int Kill)> Active, List<(int X, int Y)> Buffer, int Capacity) BeginSettlement();
+    void RebuildSettleQueue();
+    void UpdateSettleCell(int index);
+    void DeleteSettleCell(int index, bool stuck);
+    void EnqueueSettleCell(int x, int y);
+    void ApplyUnderworldSeamPools();
+    void FinishSettlement();
+}
+
 public sealed class SettleLiquidsPass : ChunkGenPass
 {
-    private readonly int _regionalVersion;
+    private const int SettleCycles = 10;
+    private const int SettleRounds = 10;
+    private const int StuckLimit = 10000;
 
-    public SettleLiquidsPass() : this(0)
-    {
-    }
-
-    public SettleLiquidsPass(int regionalVersion)
+    public SettleLiquidsPass()
         : base("Settle Liquids", 0.4f,
             category: PassCategory.LiquidAndPhysics,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.CoordinateSeeded)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySettleLiquids(ctx, _regionalVersion);
-    }
-
-    private static void ApplyLegacy(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-
-        // 自下而上处理：上层液体能找到下层已经让出的空间，避免来回搬。
-        for (int x = 0; x < width; x++)
+        int oldActive = ctx.Chunk.Liquids.Count;
+        int oldBuffer = ctx.Chunk.LiquidBuffers.Count;
+        RegionalTerrain region = ctx.Region;
+        ILiquidSettlementContext input;
+        lock (region.GenerationLock)
         {
-            for (int y = height - 1; y >= 0; y--)
+            input = (ILiquidSettlementContext)region.FeatureInput(ctx, ChunkGenerator.RegionalSettleLiquidsVersion);
+            if (!input.Published)
             {
-                TileSnapshot tile = ctx.Chunk[x, y];
-                if (tile.LiquidAmount == 0)
-                {
-                    continue;
-                }
-
-                int targetY = y;
-                while (targetY + 1 < height)
-                {
-                    TileSnapshot below = ctx.Chunk[x, targetY + 1];
-                    if (below.HasTile || below.LiquidAmount >= byte.MaxValue)
-                    {
-                        break;
-                    }
-
-                    targetY++;
-                }
-
-                if (targetY == y)
-                {
-                    continue;
-                }
-
-                TileSnapshot dest = ctx.Chunk[x, targetY];
-                int room = byte.MaxValue - dest.LiquidAmount;
-                int moved = tile.LiquidAmount < room ? tile.LiquidAmount : room;
-                if (moved <= 0)
-                {
-                    continue;
-                }
-
-                dest.LiquidAmount = (byte)(dest.LiquidAmount + moved);
-                dest.LiquidType = tile.LiquidType;
-                tile.LiquidAmount = (byte)(tile.LiquidAmount - moved);
-
-                ctx.Chunk[x, targetY] = dest;
-                ctx.Chunk[x, y] = tile;
+                Generate(input, second: false);
+                input.Publish();
             }
         }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
+        ctx.Chunk.Liquids.RemoveRange(0, oldActive);
+        ctx.Chunk.LiquidBuffers.RemoveRange(0, oldBuffer);
+    }
+
+    internal static void Generate(ILiquidSettlementContext input, bool second)
+    {
+        RegionalTerrain region = input.Region;
+        TerrainRegionSettings settings = region.Settings;
+        (List<(int X, int Y, int Kill)> active, List<(int X, int Y)> buffer, int capacity) = input.BeginSettlement();
+        (int cycle, int stuckCount, int stuckAmount) = second ? region.SettleUpdateState : default;
+        int removalThreshold = settings.LiquidServerMode ? SettleCycles : 8;
+        int slice = capacity / SettleCycles;
+        for (int round = 0; round < SettleRounds; round++)
+        {
+            input.RebuildSettleQueue();
+            int budget = (active.Count + buffer.Count) * 5;
+            while (active.Count != 0 && budget-- > 0)
+            {
+                region.SettleQuickFall = true;
+                int start = cycle * slice;
+                cycle++;
+                int end = cycle == SettleCycles ? active.Count : cycle * slice;
+                if (end > active.Count)
+                {
+                    end = active.Count;
+                    cycle = SettleCycles;
+                }
+                for (int i = start; i < end; i++) input.UpdateSettleCell(i);
+                if (cycle != SettleCycles) continue;
+                cycle = 0;
+                for (int i = active.Count - 1; i >= 0; i--)
+                {
+                    (int x, int y, int kill) = active[i];
+                    if (kill < removalThreshold) continue;
+                    if (input.Cell(x, y).LiquidAmount == 254) input.Cell(x, y, true).LiquidAmount = byte.MaxValue;
+                    input.DeleteSettleCell(i, false);
+                }
+                int refill = Math.Min(active.Count, buffer.Count);
+                for (int i = 0; i < refill; i++)
+                {
+                    (int x, int y) = buffer[0];
+                    input.Cell(x, y, true).CheckingLiquid = false;
+                    input.EnqueueSettleCell(x, y);
+                    buffer[0] = buffer[^1];
+                    buffer.RemoveAt(buffer.Count - 1);
+                }
+                if (active.Count > 0 && Math.Abs(active.Count - stuckAmount) < 50) stuckCount++;
+                else
+                {
+                    stuckCount = 0;
+                    stuckAmount = active.Count;
+                }
+                if (stuckCount < StuckLimit) continue;
+                for (int i = active.Count - 1; i >= 0; i--) input.DeleteSettleCell(i, true);
+                stuckCount = 0;
+            }
+        }
+        // 第99项在最后一次 WaterCheck 前对齐连续世界的地狱熔池。
+        if (second && settings.ColumnMode == TerrainColumnMode.Continuous) input.ApplyUnderworldSeamPools();
+        input.RebuildSettleQueue();
+        region.SettleUpdateState = (cycle, stuckCount, stuckAmount);
+        input.FinishSettlement();
     }
 }

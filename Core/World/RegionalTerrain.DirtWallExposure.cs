@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -105,7 +106,7 @@ internal sealed partial class RegionalTerrain
             Dictionary<(int X, int Y), bool> overrides = new();
             foreach (((int x, int y), TileSnapshot tile) in _region._dunes.Value.SelectMany(group => group))
                 if (y < limit && tile.HasTile != (y >= surface[x])) overrides.Add((x, y), tile.HasTile);
-            foreach ((int x, int y) in _region._tunnels.Value.Concat(_region._mountains.Value).SelectMany(group => group))
+            foreach ((int x, int y) in _region.Tunnels.Concat(_region.Mountains).SelectMany(group => group))
             {
                 if (y >= limit) continue;
                 if (y < surface[x]) overrides[(x, y)] = true;
@@ -119,13 +120,13 @@ internal sealed partial class RegionalTerrain
             for (int x = 1; x < width - 1; x++)
             {
                 int y = 1 + Math.Max(0, Math.Max(surface[x], Math.Max(surface[x - 1], surface[x + 1])));
-                if (y < limit && _region.HasDirtWallRoof((x, y), active)) starts[x] = y;
+                if (y < limit && DirtWallBackgroundsPass.HasDirtWallRoof((x, y), active)) starts[x] = y;
             }
             foreach ((int x, int y) in overrides.Keys)
             {
                 for (int col = Math.Max(1, x - 1); col <= Math.Min(width - 2, x + 1); col++)
                     for (int row = Math.Max(1, y); row <= y + 2 && row < starts[col]; row++)
-                        if (_region.HasDirtWallRoof((col, row), active)) starts[col] = row;
+                        if (DirtWallBackgroundsPass.HasDirtWallRoof((col, row), active)) starts[col] = row;
             }
             return starts;
 
@@ -171,21 +172,15 @@ internal sealed partial class RegionalTerrain
                 }
             }
 
-            AddBlocks(_region._jungle.Value.Edits, true);
-            AddBlocks(_region._desert!.Edits, false);
-            AddBlocks(_region._islands!.Edits, false);
-            AddBlocks(_region._mushrooms!.Edits, false);
-            foreach (BatchField? field in _region._batch)
+            foreach ((ChunkCoord owner, JungleBlock block) in _region._jungle.Value.Edits) AddBlock(owner, block, true);
+            AddChanges(_region._desert!);
+            AddChanges(_region._islands!);
+            AddChanges(_region._mushrooms!);
+            foreach (PassLayer? field in _region._batch)
             {
-                if (field == null || field._version >= _version) continue;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] entries) in field.OrderedChanges)
-                {
-                    int top = _geometry.GetChunkStartY(owner);
-                    if (top >= limit) continue;
-                    int left = checked((int)_geometry.GetChunkStartX(owner));
-                    foreach ((int index, TileSnapshot tile) in entries)
-                        Input((left + index / _geometry.Height, top + index % _geometry.Height), tile, false);
-                }
+                // 矿脉只改类型，不会新增空气、沙或墙。原来的开口与墙已在前序候选中。
+                if (field == null || field._version >= _version || field._version == ChunkGenerator.RegionalShiniesVersion) continue;
+                AddChanges(field);
             }
             for (int slot = 0; slot < _blocks.Length; slot++)
             {
@@ -210,9 +205,16 @@ internal sealed partial class RegionalTerrain
                 int reach = tile.WallType is 2 or 40 ? DirtWallReach : 0;
                 for (int col = Math.Max(DirtWallReach, x - reach); col <= Math.Min(width - DirtWallReach - 1, x + reach); col++) Add(col, y);
             }
-            void AddBlocks(Dictionary<ChunkCoord, JungleBlock> blocks, bool beforeClumps)
+            void AddChanges(RegionalTileField field)
             {
-                foreach ((ChunkCoord owner, JungleBlock block) in blocks) AddBlock(owner, block, beforeClumps);
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] entries) in field.Changes)
+                {
+                    int top = _geometry.GetChunkStartY(owner);
+                    if (top >= limit) continue;
+                    int left = checked((int)_geometry.GetChunkStartX(owner));
+                    foreach ((int index, TileSnapshot tile) in entries)
+                        Input((left + index / _geometry.Height, top + index % _geometry.Height), tile, false);
+                }
             }
             void AddBlock(ChunkCoord owner, JungleBlock block, bool beforeClumps)
             {

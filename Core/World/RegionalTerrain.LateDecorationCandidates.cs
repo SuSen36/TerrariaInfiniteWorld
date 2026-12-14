@@ -12,12 +12,10 @@ internal sealed partial class RegionalTerrain
     // 在前序 owner 写入图格时更新；同一坐标的后写覆盖先写。区域发布后只读。
     internal sealed partial class LateDecorationCandidates
     {
-        private readonly SortedDictionary<long, Column> _columns = new();
-        private long _cachedGlobalX;
-        private Column? _cachedColumn;
+        // 每个区域只有一段连续的列，按区内 X 遍历即为全局升序。
+        private readonly Column?[] _columns;
         private readonly ulong[][]? _remixTargets;
         internal ReadOnlySpan<ulong> RemixColumn(int x) => _remixTargets![x];
-        private readonly long _region;
         private readonly int _width, _height, _surface;
         private readonly double _high;
         private readonly IRegionalStructureAdapter _rules;
@@ -31,23 +29,22 @@ internal sealed partial class RegionalTerrain
             internal readonly ulong[] AirWall = new ulong[(surface+64)/64];
         }
 
-        internal LateDecorationCandidates(TerrainRegionSettings settings, long region, int surface, double high)
+        internal LateDecorationCandidates(TerrainRegionSettings settings, int surface, double high)
         {
+            _columns = new Column?[settings.Width];
             if (settings.Remix) _remixTargets = new ulong[settings.Width][];
             _rules = settings.StructureRules;
-            _region = region;
             _width = settings.Width;
             _height = settings.Height;
             _surface = surface;
             _high = high;
         }
 
-        internal void Observe(long globalX, int y, in TileSnapshot tile)
+        internal void Observe(int x, int y, in TileSnapshot tile)
         {
-            if (ChunkGeometry.FloorDiv(globalX, _width) != _region || (uint)y >= (uint)_height) throw new ArgumentOutOfRangeException();
+            if ((uint)x >= (uint)_width || (uint)y >= (uint)_height) throw new ArgumentOutOfRangeException();
             if (_remixTargets != null)
             {
-                int x = ChunkGeometry.FloorMod(globalX, _width);
                 ushort type = tile.TileType, wall = tile.WallType;
                 bool target = tile.TileColor != 0 || tile.WallColor != 0 || type == 2 || tile.HasTile && (type is 0 or 40 || _rules.IsOre(type) || _rules is IRegionalDecorationRules rules && rules.Moss[type] || TileID.Sets.Conversion.Stone[type] || TileID.Sets.Conversion.JungleGrass[type] || TileID.Sets.Conversion.Grass[type] || TileID.Sets.Conversion.Ice[type] || TileID.Sets.Conversion.Sand[type] || TileID.Sets.Conversion.HardenedSand[type] || TileID.Sets.Conversion.Sandstone[type] || TileID.Sets.Conversion.Thorn[type]) || wall > 0 && (WallID.Sets.Conversion.Grass[wall] || WallID.Sets.Conversion.Stone[wall] || WallID.Sets.Conversion.HardenedSand[wall] || WallID.Sets.Conversion.Sandstone[wall] || WallID.Sets.Conversion.NewWall1[wall] || WallID.Sets.Conversion.NewWall2[wall] || WallID.Sets.Conversion.NewWall3[wall] || WallID.Sets.Conversion.NewWall4[wall]);
                 if (target || _remixTargets[x] != null)
@@ -59,23 +56,13 @@ internal sealed partial class RegionalTerrain
             }
             bool jungle = tile.HasTile && tile.TileType == 60 && y >= _surface-1 && y < _height-350;
             bool settlement = tile.WallType is 187 or 216 || tile.Slope != 0 || tile.HalfBlock || (y<_surface && tile.HasTile && tile.TileType==53);
-            Column? column;
-            if (_cachedColumn != null && _cachedGlobalX == globalX)
-            {
-                column = _cachedColumn;
-            }
-            else
-            {
-                _columns.TryGetValue(globalX, out column);
-            }
+            Column? column = _columns[x];
             if (column == null)
             {
                 if (!jungle && !settlement && (y>_surface || (!tile.HasTile && tile.WallType==0))) return;
                 column = new Column(_height,_surface);
-                _columns.Add(globalX,column);
+                _columns[x] = column;
             }
-            _cachedGlobalX = globalX;
-            _cachedColumn = column;
             int word=y/64;
             ulong bit=1UL<<(y&63);
             column.Jungle[word] = (column.Jungle[word] & ~bit) | (jungle ? bit : 0);
@@ -91,9 +78,9 @@ internal sealed partial class RegionalTerrain
 
         internal IEnumerable<Point> Ordered(int boundary)
         {
-            foreach ((long global, Column column) in _columns)
+            for (int x = 0; x < _columns.Length; x++)
             {
-                int x = ChunkGeometry.FloorMod(global,_width);
+                if (_columns[x] is not Column column) continue;
                 if (boundary==75 && (x<50 || x>=_width-50)) continue;
                 ulong[] words=boundary switch {70=>column.Jungle,72=>column.Settlement,75=>column.Materials,_=>throw new ArgumentOutOfRangeException(nameof(boundary))};
                 for (int word=0;word<words.Length;word++)
@@ -107,9 +94,9 @@ internal sealed partial class RegionalTerrain
 
         internal IEnumerable<Point> ExposedSurface()
         {
-            foreach ((long global, Column column) in _columns)
+            for (int x = 0; x < _columns.Length; x++)
             {
-                int x=ChunkGeometry.FloorMod(global,_width);
+                if (_columns[x] is not Column column) continue;
                 if(x<10 || x>=_width-10) continue;
                 bool open=true, done=false;
                 for(int w=0;w<column.Active.Length && !done;w++)

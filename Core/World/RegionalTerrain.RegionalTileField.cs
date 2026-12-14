@@ -1,18 +1,13 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
-using System.IO;
-using System.IO.Compression;
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    // 完整前态按 owner 首次读取时压缩保存。后续阶段各自取得可写副本；_desertLock 串行化生成。
-    private readonly Dictionary<(ChunkCoord Owner, bool BeeMudGrass), byte[]> _mudGrassInputs = new();
-
     private abstract partial class RegionalTileField
     {
         protected static ulong FastSeed(ulong seed) => unchecked(seed * 25214903917UL + 11) & 0xffffffffffffUL;
@@ -25,10 +20,8 @@ internal sealed partial class RegionalTerrain
         protected JungleBlock?[] _blocks;
         protected readonly long _firstChunk;
         protected RegionalTileField? _previous;
-        private readonly RegionalTileField? _fullInput;
-        private readonly bool _beeMudGrass;
         protected readonly int _fileSeed;
-        internal Dictionary<ChunkCoord, JungleBlock> Edits { get; } = new();
+        internal readonly Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> Changes = new();
 
         protected RegionalTileField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField? batchInput = null, Random? preparedRandom = null)
         {
@@ -38,7 +31,6 @@ internal sealed partial class RegionalTerrain
             _fileSeed = ctx.Seed ^ _settings.Seed ^ region._regionSeed;
             _geometry = ctx.Geometry;
             _rows = (_settings.Height + _geometry.Height - 1) / _geometry.Height;
-            _fullInput = batchInput?._fullInput ?? batchInput;
             if (batchInput != null && batchInput._geometry.Width == _geometry.Width && batchInput._geometry.Height == _geometry.Height)
             {
                 _columnIndex = batchInput._columnIndex;
@@ -54,36 +46,18 @@ internal sealed partial class RegionalTerrain
                     _rowIndex[y] = (_geometry.GetChunkCoord(0,y).Y,_geometry.GetLocalY(y));
             }
             _blocks = new JungleBlock?[_settings.Width / _geometry.Width * _rows];
-            _beeMudGrass = _settings.NotTheBees;
             _firstChunk = ctx.Coord.X - ChunkGeometry.FloorMod(ctx.ChunkStartX, _settings.Width) / _geometry.Width;
         }
 
-        protected void FinishEdits(Action<ChunkCoord, (int Index, TileSnapshot Tile)[]>? changes = null)
+        // 前三层与后续 Pass 共用同一份可写前态。发布的历史快照只保留本层写过的格子。
+        protected void FinishEdits(int version = ChunkGenerator.RegionalMarbleVersion - 1)
         {
-            // 密集阶段的稀疏数组可能超过原图块大小，先释放所有只读块，再逐块打包。
-            if (changes != null)
-            {
-                for (int slot = 0; slot < _blocks.Length; slot++)
-                    if (_blocks[slot]?.Modified.Count == 0) _blocks[slot] = null;
-            }
             for (int slot = 0; slot < _blocks.Length; slot++)
             {
-                JungleBlock? block = _blocks[slot];
-                _blocks[slot] = null;
-                if (block == null || block.Modified.Count == 0) continue;
+                if (_blocks[slot] is not JungleBlock block) continue;
                 ChunkCoord key = new(slot / _rows, slot % _rows);
-                if (changes == null)
-                {
-                    Edits.Add(key, block);
-                    continue;
-                }
-                (int, TileSnapshot)[] entries = new (int, TileSnapshot)[block.Modified.Count];
-                for (int i = 0; i < entries.Length; i++)
-                {
-                    int index = block.Modified[i];
-                    entries[i] = (index, block.Tiles[index]);
-                }
-                changes(key, entries);
+                if (FinishOwnerEdits(key) is { } edits) Changes.Add(key, edits);
+                _region._batchInputs[key] = (version, block);
             }
             _blocks = Array.Empty<JungleBlock?>();
         }
@@ -109,7 +83,8 @@ internal sealed partial class RegionalTerrain
             return entries;
         }
 
-        protected ref TileSnapshot Cell(int x, int y, bool write = false)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public ref TileSnapshot Cell(int x, int y, bool write = false)
         {
             (int colSlot, int colCell) = _columnIndex[x];
             (int rowSlot, int rowCell) = _rowIndex[y];
@@ -127,46 +102,35 @@ internal sealed partial class RegionalTerrain
 
         protected virtual JungleBlock LoadInput(ChunkCoord key)
         {
-            // Batch 的稀疏改动由其 LoadInput 重放，完整块从批次入口的上一层查起。
-            for (RegionalTileField? prior = _fullInput ?? _previous; prior != null; prior = prior._previous)
+            JungleBlock block;
+            if (this is not PassLayer && _region._batchInputs.Remove(key, out (int Version, JungleBlock Block) cached))
             {
-                if (!prior.Edits.TryGetValue(key, out JungleBlock? previousBlock)) continue;
-                JungleBlock copy = new();
-                previousBlock.Tiles.CopyTo(copy.Tiles, 0);
-                return copy;
-            }
-            bool beeMudGrass = _beeMudGrass;
-            JungleBlock block = new();
-            Span<byte> bytes = MemoryMarshal.AsBytes(block.Tiles.AsSpan());
-            if (_region._mudGrassInputs.TryGetValue((key, beeMudGrass), out byte[]? packed) && packed.Length != 0)
-            {
-                if (packed[0] == MudGrassInputCodec.PaletteRuns)
-                    MudGrassInputCodec.Decode(packed.AsSpan(1), bytes);
-                else if (packed[0] != MudGrassInputCodec.Brotli || !BrotliDecoder.TryDecompress(packed.AsSpan(1), bytes, out int written) || written != bytes.Length)
-                    throw new InvalidDataException("Invalid regional mud grass input.");
-                return block;
-            }
-            ReadOnlySpan<TileSnapshot> input = _region._jungle.Value.DesertInput(key);
-            ChunkCoord global = new(_firstChunk + key.X, key.Y);
-            input.CopyTo(block.Tiles);
-            _region.ApplyMudCavesToGrass((_geometry, global, beeMudGrass), (block.Tiles, _geometry.Height, 1));
-            // 空数组记录压缩失败；保留重建路径，避免每次读取都重复试压。
-            if (packed == null)
-            {
-                int limit = bytes.Length / 8;
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(limit);
-                int length = MudGrassInputCodec.Encode(bytes, buffer.AsSpan(1, limit - 1));
-                byte format = MudGrassInputCodec.PaletteRuns;
-                if (length < 0)
+                block = cached.Block;
+                if (block.Modified.Count > 0)
                 {
-                    format = MudGrassInputCodec.Brotli;
-                    if (!BrotliEncoder.TryCompress(bytes, buffer.AsSpan(1, limit - 1), out length, quality: 1, window: 18)) length = -1;
+                    block.Dirty.SetAll(false);
+                    block.Modified.Clear();
                 }
-                buffer[0] = format;
-                _region._mudGrassInputs.Add((key, beeMudGrass), length < 0 ? Array.Empty<byte>() : buffer.AsSpan(0, length + 1).ToArray());
-                ArrayPool<byte>.Shared.Return(buffer);
+            }
+            else
+            {
+                block = _region._jungle.Value.TakeDesertInput(key);
+                MudCavesToGrassPass.Apply((_region, _geometry, key), (block.Tiles, _geometry.Height, 1));
+                // 回读早期版本不能借用更晚的可写块。按发布顺序还原批次入口。
+                if (this is PassLayer)
+                {
+                    ApplyChanges(_region._desert!);
+                    ApplyChanges(_region._islands!);
+                    ApplyChanges(_region._mushrooms!);
+                }
             }
             return block;
+
+            void ApplyChanges(RegionalTileField field)
+            {
+                if (field.Changes.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? edits))
+                    foreach ((int index, TileSnapshot tile) in edits) block.Tiles[index] = tile;
+            }
         }
 
         protected void SquareWallFrame(int x, int y)

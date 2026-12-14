@@ -10,17 +10,54 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    internal bool SettleQuickFall { get; private set; }
-    internal (int Cycle, int StuckCount, int StuckAmount) SettleUpdateState { get; private set; }
+    internal bool SettleQuickFall { get; set; }
+    internal (int Cycle, int StuckCount, int StuckAmount) SettleUpdateState { get; set; }
 
-    // 第51项的 WaterCheck 重建两个队列。ApplyBatch 只追加本块拥有的结果。
-    internal void ApplySettleLiquids(ChunkGenContext ctx, int version)
+    private ulong[][]? _settledWetColumns;
+    private int _nextWetVersion;
+
+    private partial class PassLayer
     {
-        int oldActive = ctx.Chunk.Liquids.Count;
-        int oldBuffer = ctx.Chunk.LiquidBuffers.Count;
-        ApplyBatch(ctx, version);
-        ctx.Chunk.Liquids.RemoveRange(0, oldActive);
-        ctx.Chunk.LiquidBuffers.RemoveRange(0, oldBuffer);
+        public IEnumerable<(int X, int Y)> CurrentWetCells(int distance = 0)
+        {
+            // 同一区域只前进一次。瀑布的两遍候选共享快照，结冰只补其间发布的改动。
+            ulong[][] columns = _region._settledWetColumns ?? throw new InvalidOperationException("Missing settled liquid columns.");
+            for (int version = _region._nextWetVersion; version < _version; version++)
+            {
+                PassLayer previous = _region._batch[version - ChunkGenerator.RegionalMarbleVersion]!;
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in previous.Changes)
+                {
+                    int left = checked((int)_geometry.GetChunkStartX(owner));
+                    int top = _geometry.GetChunkStartY(owner);
+                    foreach ((int index, TileSnapshot tile) in changes)
+                    {
+                        int x = left + index / _geometry.Height, y = top + index % _geometry.Height;
+                        ulong mask = 1UL << (y & 63);
+                        if (tile.LiquidAmount != 0)
+                        {
+                            ulong[] words = columns[x] ??= new ulong[(_settings.Height + 63) / 64];
+                            words[y / 64] |= mask;
+                        }
+                        else if (columns[x] is ulong[] dry) dry[y / 64] &= ~mask;
+                    }
+                }
+            }
+            _region._nextWetVersion = _version;
+
+            // 相邻两列按位合并，同一候选只出现一次。这里按行升序，液体队列的 SettleColumnCells 则按行降序。
+            for (int x = distance; x < columns.Length - distance; x++)
+            {
+                ulong[]? left = columns[x - distance];
+                ulong[]? right = distance == 0 ? null : columns[x + distance];
+                int count = left?.Length ?? right?.Length ?? 0;
+                for (int word = 0; word < count; word++)
+                {
+                    ulong candidates = (left?[word] ?? 0) | (right?[word] ?? 0);
+                    for (ulong bits = candidates; bits != 0; bits &= bits - 1)
+                        yield return (x, word * 64 + BitOperations.TrailingZeroCount(bits));
+                }
+            }
+        }
     }
 
     private sealed partial class BatchField
@@ -29,16 +66,16 @@ internal sealed partial class RegionalTerrain
         private List<(int X, int Y, int Kill)>? _settleActive;
         private List<(int X, int Y)>? _settleBuffer;
         private ushort _settleCrackedType;
-        private const int SettleCycles = 10;
         private int _settleCapacity;
 
-        private void GenerateSettleLiquids(bool reducedMaxLiquids = false, bool generatingWorld = true)
+        public (List<(int X, int Y, int Kill)> Active, List<(int X, int Y)> Buffer, int Capacity) BeginSettlement()
         {
+            bool generatingWorld = _settings.WorldGenActive && _settings.GeneratingWorld;
             Point? center = generatingWorld
-                ? _region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion]?.ShimmerCenter ?? throw new InvalidOperationException("Settle Liquids requires the generated Shimmer center.")
+                ? (_region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion] as BatchField)?.ShimmerCenter ?? throw new InvalidOperationException("Settle Liquids requires the generated Shimmer center.")
                 : null;
             _settleCrackedType = _region.DungeonState?.CrackedType ?? throw new InvalidOperationException("Settle Liquids requires the generated Dungeon state.");
-            _settleCapacity = reducedMaxLiquids ? 5000 : ActiveLiquidLimit + 1;
+            _settleCapacity = _settings.ReducedMaxLiquids ? 5000 : ActiveLiquidLimit + 1;
             if (_version == ChunkGenerator.RegionalSettleLiquidsAgainVersion)
             {
                 _latePassSolid![10] = _latePassSolid[138] = _latePassSolid[190] = _latePassSolid[191] = _latePassSolid[192] = _latePassSolid[484] = _latePassSolid[546] = false;
@@ -84,49 +121,11 @@ internal sealed partial class RegionalTerrain
             _underworldWetRows = [];
             _settleActive = new();
             _settleBuffer = new();
-            (int cycle, int stuckCount, int stuckAmount) = _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion ? _region.SettleUpdateState : default;
-            int removalThreshold = _settings.LiquidServerMode ? SettleCycles : 8;
-            for (int round = 0; round <= 10; round++)
-            {
-                if (round == 10 && _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion &&
-                    _settings.ColumnMode == TerrainColumnMode.Continuous) ApplyUnderworldSeamPools();
-                RebuildSettleQueue();
-                if (round == 10) break;
-                int budget = (_settleActive.Count + _settleBuffer.Count) * 5;
-                while (_settleActive.Count != 0 && budget-- > 0)
-                {
-                    _region.SettleQuickFall = true;
-                    int slice = _settleCapacity / SettleCycles;
-                    int start = cycle * slice;
-                    cycle++;
-                    int end = cycle == SettleCycles ? _settleActive.Count : cycle * slice;
-                    if (end > _settleActive.Count) { end = _settleActive.Count; cycle = SettleCycles; }
-                    for (int i = start; i < end; i++) UpdateSettleCell(i);
-                    if (cycle != SettleCycles) continue;
-                    cycle = 0;
-                    for (int i = _settleActive.Count - 1; i >= 0; i--)
-                    {
-                        (int x, int y, int kill) = _settleActive[i];
-                        if (kill < removalThreshold) continue;
-                        if (Cell(x, y).LiquidAmount == 254) Cell(x, y, true).LiquidAmount = byte.MaxValue;
-                        DeleteSettleCell(i, false);
-                    }
-                    int refill = Math.Min(_settleActive.Count, _settleBuffer.Count);
-                    for (int i = 0; i < refill; i++)
-                    {
-                        (int x, int y) = _settleBuffer[0];
-                        Cell(x, y, true).CheckingLiquid = false;
-                        EnqueueSettleCell(x, y);
-                        _settleBuffer[0] = _settleBuffer[^1];
-                        _settleBuffer.RemoveAt(_settleBuffer.Count - 1);
-                    }
-                    if (_settleActive.Count > 0 && Math.Abs(_settleActive.Count - stuckAmount) < 50) stuckCount++;
-                    else { stuckCount = 0; stuckAmount = _settleActive.Count; }
-                    if (stuckCount < 10000) continue;
-                    for (int i = _settleActive.Count - 1; i >= 0; i--) DeleteSettleCell(i, true);
-                    stuckCount = 0;
-                }
-            }
+            return (_settleActive, _settleBuffer, _settleCapacity);
+        }
+
+        public void FinishSettlement()
+        {
             for (int i = 0; i < _settleActive.Count + _settleBuffer.Count; i++)
             {
                 (int x, int y) = i < _settleActive.Count ? (_settleActive[i].X, _settleActive[i].Y) : _settleBuffer[i - _settleActive.Count];
@@ -136,11 +135,11 @@ internal sealed partial class RegionalTerrain
                 queue.Add((x, y, order));
             }
             LiquidCount = _settleActive.Count + _settleBuffer.Count;
-            _region.SettleUpdateState = (cycle, stuckCount, stuckAmount);
             if (_version == ChunkGenerator.RegionalSettleLiquidsVersion)
             {
                 CaptureSandDrainCandidates(FinalSettleWetCells());
                 _region._settledWetColumns = _settleColumns;
+                _region._nextWetVersion = _version + 1;
             }
             _settleColumns = [];
             _settleActive = null;
@@ -191,7 +190,7 @@ internal sealed partial class RegionalTerrain
 
         private IEnumerable<(int X, int Y)> FinalSettleWetCells()
         {
-            foreach ((int x, int y) in IndexedSettleColumns())
+            foreach ((int x, int y) in new SettleColumnCells(_settleColumns))
             {
                 TileSnapshot tile = Cell(x, y);
                 if (tile.LiquidAmount != 0) yield return (x, y);
@@ -202,20 +201,37 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private IEnumerable<(int X, int Y)> IndexedSettleColumns()
+        private struct SettleColumnCells(ulong[][] columns)
         {
-            for (int x = 0; x < _settleColumns.Length; x++)
+            private ulong[]? _words;
+            private ulong _bits;
+            private int _x = -1;
+            private int _word;
+            private int _y;
+
+            public readonly (int X, int Y) Current => (_x, _y);
+            public readonly SettleColumnCells GetEnumerator() => this;
+
+            public bool MoveNext()
             {
-                if (_settleColumns[x] is not ulong[] words) continue;
-                for (int word = words.Length - 1; word >= 0; word--)
+                while (_bits == 0 && _x < columns.Length)
                 {
-                    for (ulong bits = words[word]; bits != 0;)
+                    // 队列重建会修改索引，当前字仍按进入这一字时的快照遍历。
+                    if (_word > 0) _bits = _words![--_word];
+                    else if (++_x < columns.Length)
                     {
-                        int bit = 63 - BitOperations.LeadingZeroCount(bits);
-                        bits &= ~(1UL << bit);
-                        yield return (x, word * 64 + bit);
+                        _words = columns[_x];
+                        _word = _words?.Length ?? 0;
                     }
                 }
+                bool found = _bits != 0;
+                if (found)
+                {
+                    int bit = 63 - BitOperations.LeadingZeroCount(_bits);
+                    _bits &= ~(1UL << bit);
+                    _y = _word * 64 + bit;
+                }
+                return found;
             }
         }
     }

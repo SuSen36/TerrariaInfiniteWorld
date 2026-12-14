@@ -348,7 +348,8 @@ internal sealed partial class RegionalTerrain
             bool exists = false;
             for (int i = 0; i <= _version - ChunkGenerator.RegionalMarbleVersion; i++)
             {
-                BatchField field = i == _version - ChunkGenerator.RegionalMarbleVersion ? this : _region._batch[i]!;
+                PassLayer layer = i == _version - ChunkGenerator.RegionalMarbleVersion ? this : _region._batch[i]!;
+                if (layer is not BatchField field) continue;
                 foreach (List<(int X, int Y, byte[][] Items)> entries in field.StructureChests.Values) count += entries.Count;
                 if (field.StructureChests.TryGetValue(owner, out List<(int X, int Y, byte[][] Items)>? entriesAtOwner))
                     exists |= entriesAtOwner.Exists(entry => entry.X == left && entry.Y == top);

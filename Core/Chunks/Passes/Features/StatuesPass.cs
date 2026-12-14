@@ -38,7 +38,6 @@ public sealed class StatuesPass : ChunkGenPass
     /// <summary>雕像物件宽度（TileID.Statues 是 2x3 的多格物件）。</summary>
     private const int StatueWidth = 2;
 
-    /// <summary>雕像物件高度。</summary>
     private const int StatueHeight = 3;
 
     /// <summary>图格的帧步长，雕像贴图按 18 像素一格切。</summary>

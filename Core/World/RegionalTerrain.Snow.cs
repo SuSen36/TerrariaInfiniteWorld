@@ -28,8 +28,11 @@ internal sealed partial class RegionalTerrain
         private readonly int _width, _fringe;
         private readonly (int Left, int Right)[] _rows;
         private readonly BitArray?[] _tails;
+        private readonly (int Left, int Right)[] _tailRowBounds;
         private readonly int[] _surfaceRuns;
         internal int Top { get; }
+        internal int Fringe => _fringe;
+        internal ReadOnlySpan<(int Left, int Right)> TailRowBounds => _tailRowBounds;
         internal int Bottom => _rows.Length - 1;
         internal int GemMinY { get; }
         internal int GemEndY { get; }
@@ -44,6 +47,8 @@ internal sealed partial class RegionalTerrain
             GemEndY = settings.Remix ? settings.Height - 300 : region._holeLavaLine;
             _rows = new (int, int)[depth.Bottom + 1];
             _tails = new BitArray?[_width];
+            _tailRowBounds = new (int, int)[Bottom - _fringe + MaxTail];
+            Array.Fill(_tailRowBounds, (_width, 0));
             int left = settings.SnowLeft, right = settings.SnowRight, tail = 10;
             for (int y = 0; y < _rows.Length; y++)
             {
@@ -73,8 +78,13 @@ internal sealed partial class RegionalTerrain
                     if (tail < 0) tail = random.Next(3);
                     else if (tail > MaxTail) tail = MaxTail - random.Next(3);
                     if ((uint)x >= _width || tail == 0) continue;
-                    BitArray column = _tails[x] ??= new BitArray(Bottom - _fringe + MaxTail);
-                    for (int k = y - _fringe; k < y - _fringe + tail; k++) column[k] = true;
+                    BitArray column = _tails[x] ??= new BitArray(_tailRowBounds.Length);
+                    for (int k = y - _fringe; k < y - _fringe + tail; k++)
+                    {
+                        column[k] = true;
+                        (int tailLeft, int tailRight) = _tailRowBounds[k];
+                        _tailRowBounds[k] = (Math.Min(tailLeft, x), Math.Max(tailRight, x + 1));
+                    }
                 }
             }
             List<int> runs = new() { 0 };

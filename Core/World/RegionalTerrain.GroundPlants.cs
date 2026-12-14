@@ -1,4 +1,3 @@
-using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -8,7 +7,7 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField
     {
-        private bool PreparePlantPlacement((int X, int Y) anchor, ushort type)
+        public bool PreparePlantPlacement((int X, int Y) anchor, ushort type)
         {
             (int x, int y) = anchor;
             TileSnapshot before = Cell(x, y);
@@ -22,7 +21,7 @@ internal sealed partial class RegionalTerrain
             return valid;
         }
 
-        private void FrameDecorationSquare(int x, int y, bool resetFrame = true)
+        public void FrameDecorationSquare(int x, int y, bool resetFrame = true)
         {
             for (int col = x - 1; col <= x + 1; col++)
             for (int row = y - 1; row <= y + 1; row++)
@@ -32,51 +31,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void GenerateWeeds(bool halloween)
-        {
-            if (halloween)
-            {
-                for (int i = 40; i < _settings.Width - 40; i++)
-                {
-                    for (int j = 50; (double)j < _region._worldSurface; j++)
-                    {
-                        if (Cell(i, j).HasTile && Cell(i, j).TileType == 2 && _random.Next(15) == 0)
-                        {
-                            PlacePumpkin(i, j - 1);
-                            int num = _random.Next(5);
-                            for (int k = 0; k < num; k++)
-                            {
-                                GrowPumpkin(i, j - 1, 254);
-                            }
-                        }
-                    }
-                }
-            }
-            for (int x = 0; x < _settings.Width; x++)
-            {
-                (int columnSlot, int columnOffset) = _columnIndex[x];
-                for (int y = 1; y < _settings.Height;)
-                {
-                    (int rowSlot, int rowOffset) = _rowIndex[y];
-                    JungleBlock block = _blocks[columnSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, y));
-                    int length = Math.Min(_geometry.Height - rowOffset, _settings.Height - y);
-                    ReadOnlySpan<TileSnapshot> column = block.Tiles.AsSpan(columnOffset + rowOffset, length);
-                    foreach (ref readonly TileSnapshot ground in column)
-                    {
-                        ushort plant = 0;
-                        if (ground.HasTile) plant = ground.TileType switch { 2 => 3, 23 => 24, 199 => 201, 633 => 637, _ => 0 };
-                        if (plant != 0 && !ground.Inactive && !Cell(x, y - 1).HasTile)
-                        {
-                            PlaceGroundPlant((x, y - 1), plant);
-                            if (plant == 3) CopyAshTreeColor(ref Cell(x, y - 1, true), ground);
-                        }
-                        y++;
-                    }
-                }
-            }
-        }
-
-        private void PlacePumpkin(int x, int superY)
+        public void PlacePumpkin(int x, int superY)
         {
             ushort num = 254;
             int num2 = _random.Next(6) * 36;
@@ -124,7 +79,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void GrowPumpkin(int i, int j, int type)
+        public void GrowPumpkin(int i, int j, int type)
         {
             bool flag = false;
             int num = j;
@@ -210,7 +165,7 @@ internal sealed partial class RegionalTerrain
         private static readonly int[] AshFlowerFrames = { 6, 7, 8, 9, 10 };
 
 
-        private void PlaceGroundPlant((int X, int Y) anchor, ushort num)
+        public void PlaceGroundPlant((int X, int Y) anchor, ushort num)
         {
                     (int i, int j) = anchor;
                     if (!PreparePlantPlacement(anchor, num)) return;

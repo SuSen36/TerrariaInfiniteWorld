@@ -5,11 +5,14 @@ using System.Linq;
 using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
+    private ulong[][]? _preUnderworldLiquidRows;
+
     private sealed partial class BatchField
     {
         private const int UnderworldLavaMargin = 10;
@@ -45,18 +48,14 @@ internal sealed partial class RegionalTerrain
                     }
                     if (i < seamWidth) seamRoofs[i] = num;
                     else if (i >= _settings.Width - seamWidth) seamRoofs[i - _settings.Width + 2 * seamWidth] = num;
-                    for (int j = num - UnderworldAshRoofDepth - _random.Next(3); j < _settings.Height; j++)
+                    int roof = num - UnderworldAshRoofDepth - _random.Next(3);
+                    for (int j = roof; j < num; j++) Cell(i, j, true).TileType = TileID.Ash;
+                    for (int row = num; row < _settings.Height; row++)
                     {
-                        if (j >= num)
-                        {
-                            Cell(i, j, true).HasTile = false;
-                            Cell(i, j, true).LiquidAmount = 0;
-                            SetRegionalLava((i, j), false);
-                        }
-                        else
-                        {
-                            Cell(i, j, true).TileType = 57;
-                        }
+                        ref TileSnapshot tile = ref Cell(i, row, true);
+                        tile.HasTile = false;
+                        tile.LiquidAmount = 0;
+                        if (tile.LiquidType == LiquidID.Lava) tile.LiquidType = (ushort)LiquidID.Water;
                     }
                 }
                 int num2 = _settings.Height - _random.Next(40, 70);
@@ -73,12 +72,11 @@ internal sealed partial class RegionalTerrain
                     }
                     for (int l = num2; l < _settings.Height - 10; l++)
                     {
-                        if (!Cell(k, l).HasTile)
-                        {
-                            SetRegionalLava((k, l), true);
-                            Cell(k, l, true).LiquidAmount = byte.MaxValue;
-                            MarkUnderworldLiquid(k, l);
-                        }
+                        // 本列下方刚刚清空，所有格已记入本层修改集。
+                        ref TileSnapshot lava = ref Cell(k, l);
+                        lava.LiquidType = (ushort)LiquidID.Lava;
+                        lava.LiquidAmount = byte.MaxValue;
+                        MarkUnderworldLiquid(k, l);
                     }
                 }
                 for (int m = 0; m < _settings.Width; m++)
@@ -364,7 +362,7 @@ internal sealed partial class RegionalTerrain
             ApplyUnderworldSeamPools();
         }
 
-        private void ApplyUnderworldSeamPools()
+        public void ApplyUnderworldSeamPools()
         {
             CoordinateNoise lavaNoise = new(_settings.Seed ^ UnderworldLavaSalt);
             long start = unchecked(_region.RegionIndex * _settings.Width);
@@ -1005,29 +1003,36 @@ internal sealed partial class RegionalTerrain
             RegionalTileRunner runner = new(_settings, _random, (col, row, lava) =>
             {
                 ref TileSnapshot tile = ref Cell(col, row);
-                if (type < 0 && tile.TileType != TileID.Sand)
+                if (type < 0 && tile.TileType != TileID.Sand && tile.HasTile)
                 {
-                    if (type == -2 && tile.HasTile && (row < _region._holeWaterLine || row > _region._holeLavaLine))
+                    ref TileSnapshot carved = ref Cell(col, row, true);
+                    if (type == -2 && (row < _region._holeWaterLine || row > _region._holeLavaLine))
                     {
                         bool hot = row > _region._holeLavaLine && (!_settings.Remix ||
                             ((row < _region._rockLayer - 80 || row > _settings.Height - 350) && !OceanDepths(col, row)));
-                        Cell(col, row, true).LiquidAmount = byte.MaxValue;
-                        SetRegionalLava((col, row), lava || hot);
+                        carved.LiquidAmount = byte.MaxValue;
+                        if (lava || hot) carved.LiquidType = (ushort)LiquidID.Lava;
+                        else if (carved.LiquidType == LiquidID.Lava) carved.LiquidType = (ushort)LiquidID.Water;
                         MarkUnderworldLiquid(col, row);
                     }
-                    if (tile.HasTile) Cell(col, row, true).HasTile = false;
+                    carved.HasTile = false;
                 }
                 else if (type >= 0 && (!_settings.Drunk || type != 57 || row >= _settings.Height - 300))
                 {
-                    WriteOreOrWeb((col, row), (ushort)type);
-                    if (addTile)
+                    bool surface = row < _region._worldSurface;
+                    bool replace = ShiniesPass.CanReplace(tile.TileType, ((ushort)type, surface));
+                    if (replace || addTile || noYChange && surface)
                     {
-                        ref TileSnapshot ash = ref Cell(col, row, true);
-                        ash.HasTile = true;
-                        ash.LiquidAmount = 0;
-                        SetRegionalLava((col, row), false);
+                        ref TileSnapshot placed = ref Cell(col, row, true);
+                        if (replace) placed.TileType = (ushort)type;
+                        if (addTile)
+                        {
+                            placed.HasTile = true;
+                            placed.LiquidAmount = 0;
+                            if (placed.LiquidType == LiquidID.Lava) placed.LiquidType = (ushort)LiquidID.Water;
+                        }
+                        if (noYChange && surface) placed.WallType = 2;
                     }
-                    if (noYChange && row < _region._worldSurface) Cell(col, row, true).WallType = 2;
                 }
             });
             runner.Run((x, y), (strength, steps, speedX, speedY), noYChange, ash: type == TileID.Ash);
@@ -1056,6 +1061,9 @@ internal sealed partial class RegionalTerrain
             else PlaceHellFortDoor((x, y), style);
         }
 
+        // 同一轮按行从左向右推进。只复用连续、下方已满且右端封闭的液带。
+        private (int NextX, int Y, int EndX) _supportedLiquidRun;
+
         private void SettleWaterAt(int originX, int originY)
         {
             (int originSlot, int originCell) = _columnIndex[originX];
@@ -1076,6 +1084,14 @@ internal sealed partial class RegionalTerrain
             ushort b = tile.LiquidType;
             // 原版水的类型位为零。快照用 None 表示无水，非水类型位即使清空液量也要保留。
             ref TileSnapshot origin = ref Cell(originX, originY, true);
+            if (_supportedLiquidRun.NextX == originX && _supportedLiquidRun.Y == originY && originX <= _supportedLiquidRun.EndX)
+            {
+                _supportedLiquidRun.NextX++;
+                MarkUnderworldLiquid(originX, originY);
+                MergeUnderworldLiquids(originX, originY, tile.LiquidType);
+                return;
+            }
+            _supportedLiquidRun = default;
             origin.LiquidAmount = 0;
             bool flag3 = true;
             while (true)
@@ -1114,6 +1130,7 @@ internal sealed partial class RegionalTerrain
                 bool flag5 = false;
                 bool flag6 = false;
                 bool flag7 = false;
+                bool supportedRun = flag3 && num2 == originY;
                 (int Slot, int Cell) scanRow = _rowIndex[num2], supportRow = _rowIndex[num2 + 1];
                 while (true)
                 {
@@ -1138,6 +1155,8 @@ internal sealed partial class RegionalTerrain
                     belowX = probeX; belowY = num2 + 1;
                     tile2 = _blocks[columnSlot + supportRow.Slot] is JungleBlock support
                         ? support.Tiles[columnCell + supportRow.Cell] : Cell(belowX, belowY);
+                    if (tile2.LiquidAmount != byte.MaxValue || probeX < originX || (probeX > originX && amount == 0))
+                        supportedRun = false;
                     if (tile2.LiquidAmount != 0 && tile2.LiquidAmount != byte.MaxValue && tile2.LiquidType == b)
                     {
                         int num8 = 255 - tile2.LiquidAmount;
@@ -1174,6 +1193,9 @@ internal sealed partial class RegionalTerrain
                     }
                     if (flag6 && flag5)
                     {
+                        // 起点暂时清空，其余格均非空。下一格左侧会被恢复的起点挡住。
+                        if (supportedRun && probeX > originX)
+                            _supportedLiquidRun = (originX + 1, originY, probeX);
                         break;
                     }
                     if (flag5)
@@ -1207,7 +1229,7 @@ internal sealed partial class RegionalTerrain
             }
             ref TileSnapshot settled = ref Cell(num, num2, true);
             settled.LiquidAmount = (byte)num3;
-            Cell(num, num2, true).LiquidType = b;
+            settled.LiquidType = b;
             if (settled.LiquidAmount > 0)
             {
                 MarkUnderworldLiquid(num, num2);
@@ -1216,7 +1238,7 @@ internal sealed partial class RegionalTerrain
 
         }
 
-        internal static bool BlocksQuickWater(TileSnapshot tile) => tile.HasTile && !tile.Inactive &&
+        internal static bool BlocksQuickWater(in TileSnapshot tile) => tile.HasTile && !tile.Inactive &&
             tile.TileType is not (138 or 484 or 546) && SolidGenerationMaterial(tile.TileType);
 
         private void MarkUnderworldLiquid(int x, int y)
@@ -1227,39 +1249,60 @@ internal sealed partial class RegionalTerrain
 
         private void IndexUnderworldLiquidSources()
         {
-            _underworldWetRows = new ulong[_settings.Height][];
-            // 洞穴的两位命中记录中，只有高位为一的 Water/Lava 会注入液体。
-            foreach (byte[][] mask in new[] { _region._smallHoles.Value, _region._dirtLayerCaves.Value, _region._rockLayerCaves.Value })
+            int firstVersion = ChunkGenerator.RegionalMarbleVersion;
+            if (_version == ChunkGenerator.RegionalSettleLiquidsVersion && _region._preUnderworldLiquidRows is { } prefix)
             {
-                for (int x = 0; x < mask.Length; x++)
+                _underworldWetRows = prefix;
+                _region._preUnderworldLiquidRows = null;
+                firstVersion = ChunkGenerator.RegionalUnderworldVersion;
+            }
+            else
+            {
+                _underworldWetRows = new ulong[_settings.Height][];
+                // 洞穴的两位命中记录中，只有高位为一的 Water/Lava 会注入液体。
+                foreach (byte[][] mask in new[] { _region._smallHoles.Value, _region._dirtLayerCaves.Value, _region._rockLayerCaves.Value })
                 {
-                    if (mask[x] is not byte[] column) continue;
-                    for (int i = 0; i < column.Length; i++)
+                    for (int x = 0; x < mask.Length; x++)
                     {
-                        for (uint wet = (uint)(column[i] & 0xaa); wet != 0; wet &= wet - 1)
-                            MarkUnderworldLiquid(x, i * 4 + BitOperations.TrailingZeroCount(wet) / 2);
+                        if (mask[x] is not byte[] column) continue;
+                        for (int i = 0; i < column.Length; i++)
+                        {
+                            for (uint wet = (uint)(column[i] & 0xaa); wet != 0; wet &= wet - 1)
+                                MarkUnderworldLiquid(x, i * 4 + BitOperations.TrailingZeroCount(wet) / 2);
+                        }
                     }
                 }
-            }
-            foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> owner in _region._surfaceCaves.Value)
-                foreach (((int x, int y), SurfaceCut cut) in owner)
-                    if (cut == SurfaceCut.WetTunnel) MarkUnderworldLiquid(x, y);
+                foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> owner in _region._surfaceCaves.Value)
+                    foreach (((int x, int y), SurfaceCut cut) in owner)
+                        if (cut == SurfaceCut.WetTunnel) MarkUnderworldLiquid(x, y);
 
-            foreach (Dictionary<ChunkCoord, JungleBlock> edits in new[] { _region._jungle.Value.Edits,
-                _region._desert!.Edits, _region._islands!.Edits, _region._mushrooms!.Edits })
-                foreach ((ChunkCoord key, JungleBlock block) in edits)
+                foreach ((ChunkCoord key, JungleBlock block) in _region._jungle.Value.Edits)
                     foreach (int index in block.Modified)
                         if (block.Tiles[index].LiquidAmount != 0) MarkInput(key, index);
-            foreach (BatchField? prior in _region._batch)
+                foreach (RegionalTileField field in new RegionalTileField[] { _region._desert!, _region._islands!, _region._mushrooms! })
+                    foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
+                        foreach ((int index, TileSnapshot tile) in edits)
+                            if (tile.LiquidAmount != 0) MarkInput(key, index);
+            }
+            foreach (PassLayer? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
                 // Shinies 只改矿石类型，保留的液体坐标已由更早的输入标记。
                 // 此处无需物化矿石 owner；真实读块仍由历史前态入口重放矿石。
-                if (prior._version == ChunkGenerator.RegionalShiniesVersion) continue;
-                foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] layer) in prior.OrderedChanges)
+                if (prior._version < firstVersion || prior._version == ChunkGenerator.RegionalShiniesVersion) continue;
+                foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] layer) in prior.Changes)
                     foreach ((int index, TileSnapshot tile) in layer)
                         if (tile.LiquidAmount != 0) MarkInput(key, index);
             }
+            // QuickWater 会在原位追加临时流经的格子。给第一次结算保留入口快照，只重放地狱及后续层的最终液体。
+            if (_version == ChunkGenerator.RegionalUnderworldVersion && !_isFinalLayer)
+            {
+                ulong[][] snapshot = new ulong[_underworldWetRows.Length][];
+                for (int y = 0; y < snapshot.Length; y++)
+                    if (_underworldWetRows[y] is { } row) snapshot[y] = (ulong[])row.Clone();
+                _region._preUnderworldLiquidRows = snapshot;
+            }
+
             void MarkInput(ChunkCoord key, int index) => MarkUnderworldLiquid(
                 checked((int)_geometry.GetChunkStartX(key)) + index / _geometry.Height,
                 _geometry.GetChunkStartY(key) + index % _geometry.Height);
@@ -1267,6 +1310,7 @@ internal sealed partial class RegionalTerrain
 
         private void SettleUnderworldLiquid()
         {
+            _supportedLiquidRun = default;
             // 初始前缀执行 Underworld 时 gen 为真、generatingWorld 为假；只执行 QuickWater 的沉降与接触反应。
             for (int y = _settings.Height - 3; y >= 3; y--)
             {
@@ -1293,14 +1337,27 @@ internal sealed partial class RegionalTerrain
 
         private void MergeUnderworldLiquids(int x, int y, ushort original)
         {
-            foreach (ushort kind in ReactiveLiquids)
+            // 单一液体只需读取四邻一次。发生反应后，后续种类必须重新读取已变化的邻格。
+            bool mixed = false;
+            foreach ((int dx, int dy) in LiquidNeighbors)
             {
-                foreach ((int dx, int dy) in LiquidNeighbors)
+                ref readonly TileSnapshot neighbor = ref Cell(x + dx, y + dy);
+                if (neighbor.LiquidAmount == 0 || neighbor.LiquidType == original) continue;
+                mixed = true;
+                break;
+            }
+            if (mixed)
+            {
+                _supportedLiquidRun = default;
+                foreach (ushort kind in ReactiveLiquids)
                 {
-                    TileSnapshot neighbor = Cell(x + dx, y + dy);
-                    if (neighbor.LiquidAmount == 0 || (neighbor.LiquidType == kind) == (original == kind)) continue;
-                    MergeUnderworldAt(original == kind ? (x,y) : (x+dx,y+dy), kind);
-                    break;
+                    foreach ((int dx, int dy) in LiquidNeighbors)
+                    {
+                        ref readonly TileSnapshot neighbor = ref Cell(x + dx, y + dy);
+                        if (neighbor.LiquidAmount == 0 || (neighbor.LiquidType == kind) == (original == kind)) continue;
+                        MergeUnderworldAt(original == kind ? (x, y) : (x + dx, y + dy), kind);
+                        break;
+                    }
                 }
             }
         }

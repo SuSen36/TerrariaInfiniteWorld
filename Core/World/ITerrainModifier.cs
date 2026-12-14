@@ -11,7 +11,6 @@ namespace TerrariaInfiniteWorld.Core.World;
 /// </summary>
 public interface ITerrainModifier
 {
-	/// <summary>单点求值。</summary>
 	double Compute(TerrainContext ctx);
 
 	/// <summary>
@@ -32,18 +31,13 @@ public interface ITerrainModifier
 	/// <summary>值域上界。</summary>
 	double MaxValue { get; }
 
-	// --- 默认组合方法（链式调用）---
-
 	/// <summary>夹紧到 [min, max]。</summary>
 	ITerrainModifier Clamp(double min, double max) => TerrainModifiers.Clamp(this, min, max);
 
-	/// <summary>取绝对值。</summary>
 	ITerrainModifier Abs() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Abs);
 
-	/// <summary>平方。</summary>
 	ITerrainModifier Square() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Square);
 
-	/// <summary>立方。</summary>
 	ITerrainModifier Cube() => TerrainModifiers.Map(this, TerrainModifiers.MappedType.Cube);
 
 	/// <summary>半负（正值不变，负值减半）。</summary>

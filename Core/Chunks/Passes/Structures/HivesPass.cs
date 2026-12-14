@@ -321,8 +321,6 @@ public sealed class HivesPass : StructurePass
 		}
 	}
 
-	// ----- 单元格写入 -----
-
 	private static void FillHiveCore(ChunkGenContext ctx, long gx, int gy, bool filled)
 	{
 		if (!TryGetCell(ctx, gx, gy, out int lx, out int ly))

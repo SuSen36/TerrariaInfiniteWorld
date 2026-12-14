@@ -7,6 +7,71 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField
     {
+        private static readonly byte[,] WallPhlebasVariants = { { 1, 3, 1 }, { 0, 2, 0 }, { 1, 1, 3 }, { 0, 0, 2 } };
+
+        public void FrameGenerationWall(int x, int y)
+        {
+            for (int col = x - 1; col <= x + 1; col++)
+            {
+                for (int row = y - 1; row <= y + 1; row++)
+                {
+                    if (col <= 0 || col >= _settings.Width - 1 || row <= 0 || row >= _settings.Height - 1) continue;
+                    ref TileSnapshot t = ref Cell(col, row);
+                    if (t.WallType == 0)
+                    {
+                        if (t.WallColor == 0 && !t.FullbrightWall && !t.InvisibleWall) continue;
+                        Cell(col, row, true).WallColor = 0;
+                        t.FullbrightWall = t.InvisibleWall = false;
+                        continue;
+                    }
+                    int mask = (Connects(col, row - 1) ? 1 : 0) | (Connects(col - 1, row) ? 2 : 0) |
+                        (Connects(col + 1, row) ? 4 : 0) | (Connects(col, row + 1) ? 8 : 0);
+                    int variant = t.WallFrameBits & 3;
+                    if (t.WallType is 146 or 147 or 167 or 179) variant = WallPhlebasVariants[row % 4, col % 3];
+                    else if (t.WallType is 185 or 224 or 274 or (>= 323 and <= 330)) variant = (col & 1) + 2 * (row & 1);
+                    else if (col == x && row == y)
+                    {
+                        variant = _random.Next(3);
+                        if (t.WallType == 21 && _random.Next(2) == 0) variant = 2;
+                    }
+                    ushort bits = JungleField.DesertWallFrame(mask, col, row, variant);
+                    if (t.WallFrameBits != bits) Cell(col, row, true).WallFrameBits = bits;
+                }
+            }
+
+            bool Connects(int col, int row)
+            {
+                ref TileSnapshot near = ref Cell(col, row);
+                return !near.InvisibleWall && (near.WallType != 0 || near.HasTile && near.TileType == 54);
+            }
+        }
+
+        internal void FrameLateDecoration(int x, int y, int material)
+        {
+            if (material == 165) CheckTight(x, y);
+            else if (material == 178) FrameDecorationGem(x, y);
+            else if (material == 184) FrameLateMoss(x, y);
+            else if (material == 185) FrameSmallPile(x, y);
+            else if (!_destroyingPile) CheckLargePile(x, y);
+        }
+
+        private void FrameLateMoss(int x, int y)
+        {
+            int variant = _random.Next(3) * 18;
+            for (int side = 0; side <= 4; side++)
+            {
+                if (side == 4) { KillDecorationTile(x, y); break; }
+                TileSnapshot support = side switch { 0 => Cell(x, y + 1), 1 => Cell(x, y - 1), 2 => Cell(x - 1, y), _ => Cell(x + 1, y) };
+                if (!support.HasTile || side == 0 && (support.HalfBlock || support.Slope is 1 or 2) || side == 1 && support.Slope is 3 or 4) continue;
+                int color = support.TileType switch { 179 or 512 => 0, 180 or 513 => 1, 181 or 514 => 2, 182 or 515 => 3, 183 or 516 => 4, 381 or 517 => 5, 534 or 535 => 6, 536 or 537 => 7, 539 or 540 => 8, 625 or 626 => 9, 627 or 628 => 10, _ => -1 };
+                if (color < 0) continue;
+                ref TileSnapshot moss = ref Cell(x, y, true);
+                moss.FrameX = (short)(22 * color);
+                if (moss.FrameY < side * 54 || moss.FrameY > side * 54 + 36) moss.FrameY = (short)(side * 54 + variant);
+                break;
+            }
+        }
+
         internal void FrameDecorationGem(int x, int y)
         {
             int variant = _random.Next(3) * 18;
@@ -23,7 +88,7 @@ internal sealed partial class RegionalTerrain
             bool Attached(TileSnapshot tile) => tile.HasTile && !tile.Inactive && DecorationMaterialSolid(tile.TileType);
         }
 
-        private bool DecorationMaterialSolid(ushort type)
+        public bool DecorationMaterialSolid(ushort type)
         {
             if (_latePassSolid != null) return _latePassSolid[type] && !_settings.StructureRules.IsSolidTop(type);
             bool solid = type switch

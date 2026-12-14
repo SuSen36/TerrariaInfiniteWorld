@@ -30,7 +30,7 @@ internal sealed partial class RegionalTerrain
             // 仅这些足迹能改变第 20 项以前的活动位。其余基础材料保持整列的地表阶跃。
             foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), TileSnapshot>> group in _region._dunes.Value)
                 foreach (KeyValuePair<(int X, int Y), TileSnapshot> edit in group) Mark(edit.Key);
-            foreach (IGrouping<ChunkCoord, (int X, int Y)> group in _region._tunnels.Value.Concat(_region._mountains.Value).Concat(_region._grass.Value))
+            foreach (IGrouping<ChunkCoord, (int X, int Y)> group in _region.Tunnels.Concat(_region.Mountains).Concat(_region._grass.Value))
                 foreach ((int x, int y) in group) Mark((x, y));
             foreach (IGrouping<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> group in _region._surfaceCaves.Value)
                 foreach (KeyValuePair<(int X, int Y), SurfaceCut> edit in group) Mark(edit.Key);
@@ -73,13 +73,14 @@ internal sealed partial class RegionalTerrain
                 for (int word = 0; word < words; word++) unresolved[x][word] |= candidates[x][word];
                 Array.Clear(candidates[x]);
             }
-            foreach (Dictionary<ChunkCoord, JungleBlock> edits in new[] { _region._desert!.Edits, _region._islands!.Edits, _region._mushrooms!.Edits })
-                foreach ((ChunkCoord owner, JungleBlock block) in edits)
-                    foreach (int i in block.Modified) Record(Position(owner, i), block.Tiles[i]);
-            foreach (BatchField? prior in _region._batch)
+            foreach (RegionalTileField field in new RegionalTileField[] { _region._desert!, _region._islands!, _region._mushrooms! })
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
+                    foreach ((int i, TileSnapshot tile) in edits) Record(Position(owner, i), tile);
+            foreach (PassLayer? prior in _region._batch)
             {
                 if (prior == null || prior._version >= _version) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in prior.OrderedChanges)
+                prior.CompleteOwners();
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in prior.Changes)
                     foreach ((int i, TileSnapshot tile) in layer) Record(Position(owner, i), tile);
                 if (prior._version == ChunkGenerator.RegionalCorruptionVersion)
                     foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] layer) in _region._evilSurface)
@@ -93,8 +94,6 @@ internal sealed partial class RegionalTerrain
                         int y = word * 64 + BitOperations.TrailingZeroCount(bits);
                         if (y >= SmoothMargin - 2 && y < height - SmoothMargin + 2) Record((x, y), Cell(x, y));
                     }
-                if (x % _geometry.Width == _geometry.Width - 1 || x == width - SmoothMargin + 1)
-                    Array.Clear(_blocks, _columnIndex[x].Slot, _rows);
             }
             for (int x = SmoothMargin - 2; x < width - SmoothMargin + 2; x++)
             {

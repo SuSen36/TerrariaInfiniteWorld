@@ -40,7 +40,6 @@ public sealed class DungeonStructure : IStructure
 			if (ly < 0 || ly >= h)
 				continue;
 
-			// 竖井两侧墙壁
 			for (int dx = -shaftWidth - 1; dx <= shaftWidth + 1; dx++)
 			{
 				if (!InChunkX(dx))
@@ -100,7 +99,6 @@ public sealed class DungeonStructure : IStructure
 			int roomX = currentX + roomDir * ctx.HashRange(seed, salt++, roomWidth, roomWidth + 10);
 			int roomY = currentY + ctx.HashRange(seed, salt++, -5, 5);
 
-			// 房间体
 			for (int dy = 0; dy < roomHeight; dy++)
 			{
 				int ly = roomY + dy - ctx.ChunkStartY;
@@ -132,7 +130,6 @@ public sealed class DungeonStructure : IStructure
 				}
 			}
 
-			// 走廊连接
 			int hallStartX = currentX;
 			int hallStartY = currentY;
 			int hallEndX = roomX + roomWidth / 2;
@@ -144,7 +141,6 @@ public sealed class DungeonStructure : IStructure
 			int hy = Math.Min(hallStartY, hallEndY);
 			int hyEnd = Math.Max(hallStartY, hallEndY);
 
-			// 水平段
 			for (int hhx = hx; hhx <= hxEnd; hhx++)
 			{
 				for (int hdy = -hallWidth / 2; hdy <= hallWidth / 2; hdy++)
@@ -171,7 +167,6 @@ public sealed class DungeonStructure : IStructure
 				}
 			}
 
-			// 垂直段
 			for (int hhy = hy; hhy <= hyEnd; hhy++)
 			{
 				for (int hdx = -hallWidth / 2; hdx <= hallWidth / 2; hdx++)

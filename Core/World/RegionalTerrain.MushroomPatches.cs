@@ -22,14 +22,13 @@ internal sealed partial class RegionalTerrain
             _islands ??= new IslandField(this, ctx, _desert);
             field = _mushrooms ??= new MushroomField(this, ctx, _islands);
         }
-        int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
-        if (field.Edits.TryGetValue(key, out JungleBlock? block))
+        int left = ctx.RegionStartX;
+        ChunkCoord key = ctx.RegionOwner;
+        if (field.Changes.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? changes))
         {
-            foreach (int index in block.Modified)
+            foreach ((int index, TileSnapshot tile) in changes)
             {
                 int x = index / ctx.Geometry.Height, y = index % ctx.Geometry.Height;
-                TileSnapshot tile = block.Tiles[index];
                 ctx.Chunk.SetTileWithoutDirty(x, y, tile);
                 if (tile.TileType == MushroomGrass || tile.WallType == 80) ctx.BiomeMap[x, y] = BiomeType.Mushroom;
             }
@@ -102,8 +101,8 @@ internal sealed partial class RegionalTerrain
                 }
             }
             // 第20项已经处理原有暴露泥。此后的材料或支撑变化只影响改格本身及相邻一格。
-            IncludeEdits(region._desert!.Edits);
-            IncludeEdits(islands.Edits);
+            IncludeEdits(region._desert!);
+            IncludeEdits(islands);
             if (_settings.NotTheBees)
                 foreach (var owner in region._grass.Value)
                     foreach ((int x, int y) in owner) Include(x, y);
@@ -138,13 +137,13 @@ internal sealed partial class RegionalTerrain
             return block;
         }
 
-        private void IncludeEdits(Dictionary<ChunkCoord, JungleBlock> edits)
+        private void IncludeEdits(RegionalTileField field)
         {
-            foreach ((ChunkCoord key, JungleBlock block) in edits)
+            foreach ((ChunkCoord key, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
             {
                 int left = checked((int)_geometry.GetChunkStartX(key));
                 int top = _geometry.GetChunkStartY(key);
-                foreach (int index in block.Modified)
+                foreach ((int index, _) in edits)
                     Include(left + index / _geometry.Height, top + index % _geometry.Height);
             }
         }

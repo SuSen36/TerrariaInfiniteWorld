@@ -75,7 +75,6 @@ public sealed class ChunkPumpSettings
     };
 }
 
-/// <summary>生成泵诊断快照。</summary>
 public readonly record struct ChunkPumpStats(
     int Queued,
     int InFlight,

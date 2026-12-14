@@ -1,31 +1,33 @@
+using System;
+using System.Collections.Generic;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
+    internal const int SandDrainTop = 100;
+
+    internal IReadOnlyCollection<int> SandDrainColumns => RequireBatch(ChunkGenerator.RegionalSettleLiquidsVersion).SandDrainColumns
+        ?? throw new InvalidOperationException("Remove Water From Sand requires the preceding liquid stage's wet-cell candidates.");
+
     private sealed partial class BatchField
     {
-        // 调用方在本列最后一个可能改变表层或积液的生成源完成后调用，每个候选列只处理一次。
-        private void DrainSurfaceSandColumn(int x)
+        // null 表示上游尚未交接，空集合表示没有候选列。
+        internal SortedSet<int>? SandDrainColumns { get; private set; }
+
+        private void CaptureSandDrainCandidates(IEnumerable<(int X, int Y)> wetCells)
         {
             const int edge = 400;
-            const int top = 100;
-            if (x >= edge && x < _settings.Width - edge)
+            int lastFloorExclusive = _region._worldSurface - 1;
+            SortedSet<int> columns = SandDrainColumns ?? new SortedSet<int>();
+            foreach ((int x, int y) in wetCells)
             {
-                int floor = top;
-                while (floor < _region._worldSurface - 1 && !Cell(x, floor).HasTile) floor++;
-                if (floor < _region._worldSurface - 1 && Cell(x, floor).TileType is 53 or 396 or 397 or 404 or 407 or 151)
-                {
-                    for (int y = floor - 1; y >= top; y--)
-                    {
-                        TileSnapshot tile = Cell(x, y);
-                        if (tile.LiquidAmount == 0) continue;
-                        tile.LiquidAmount = 0;
-                        Cell(x, y, true) = tile;
-                    }
-                }
+                // 湿格下方至少还要有一行可以成为首个活动格。
+                if (x >= edge && x < _settings.Width - edge && y >= SandDrainTop && y + 1L < lastFloorExclusive)
+                    columns.Add(x);
             }
+            SandDrainColumns = columns;
         }
 
         // 生成源传入 CanPoundTile 的结果，在最终邻格已知时只处理变化轮廓及其一格边界。

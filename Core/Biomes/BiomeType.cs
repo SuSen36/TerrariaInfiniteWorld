@@ -6,7 +6,6 @@ namespace TerrariaInfiniteWorld.Core.Biomes;
 /// </summary>
 public enum BiomeType
 {
-	// --- 地表群系 ---
 	Forest,
 	Snow,
 	Jungle,
@@ -16,11 +15,9 @@ public enum BiomeType
 	Corruption,
 	Crimson,
 
-	// --- 地下群系 ---
 	Granite,
 	Marble,
 	Mushroom,
 
-	// --- 地狱群系 ---
 	Underworld
 }

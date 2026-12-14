@@ -9,7 +9,7 @@ internal sealed partial class RegionalTerrain
 {
     private sealed partial class BatchField
     {
-        private bool BlocksMovingLiquid(TileSnapshot tile) => _version == ChunkGenerator.RegionalSpreadingGrassVersion
+        private bool BlocksMovingLiquid(in TileSnapshot tile) => _version == ChunkGenerator.RegionalSpreadingGrassVersion
             ? tile.HasTile && !tile.Inactive && tile.TileType is not (138 or 484 or 546) && (_lateSolid[tile.TileType] || tile.TileType == 379) && !_settings.StructureRules.IsSolidTop(tile.TileType)
             : BlocksInitialLiquid(tile);
 

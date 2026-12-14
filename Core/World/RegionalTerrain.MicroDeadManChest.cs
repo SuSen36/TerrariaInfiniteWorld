@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -30,9 +31,8 @@ internal sealed partial class RegionalTerrain
             _microChestItems = new();
             List<Point> candidates = new();
             int slots = 0;
-            foreach (BatchField? prior in _region._batch)
+            foreach (BatchField prior in _region._batch.OfType<BatchField>())
             {
-                if (prior == null) break;
                 foreach ((int x, int y, byte[][] items) in prior.StructureChestOrder)
                 {
                     if (slots == 8000) break;

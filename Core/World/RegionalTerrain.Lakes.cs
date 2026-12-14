@@ -12,7 +12,6 @@ internal sealed partial class RegionalTerrain
     private const int LakeCapacity = 50;
     private const int LakesBeachAvoidance = 340;
     internal IReadOnlyList<long> LakeXs { get; private set; } = Array.Empty<long>();
-    private readonly List<int> _lakeTunnelXs = new();
 
     private sealed partial class BatchField
     {
@@ -21,9 +20,9 @@ internal sealed partial class RegionalTerrain
 
                 long regionStart = _geometry.GetChunkStartX(new ChunkCoord(_firstChunk, 0));
                 List<long> lakeXs = new();
-                _ = _region._tunnels.Value;
-                if (_settings.TunnelCapacity > 0 && _settings.Width * 0.0015 >= 1 && _region._lakeTunnelXs.Count == 0)
-                    throw new InvalidOperationException("Lakes requires the tunnel centers recorded by BuildTunnels.");
+                IReadOnlyList<int> tunnelCenters = _region._tunnels.Value.Centers;
+                if (_settings.TunnelCapacity > 0 && _settings.Width * 0.0015 >= 1 && tunnelCenters.Count == 0)
+                    throw new InvalidOperationException("Lakes requires the tunnel centers recorded by Tunnels.");
                 double num = (double)_settings.Width / 4200.0;
                 int num2 = _random.Next((int)(num * 3.0), (int)(num * 6.0));
                 for (int i = 0; i < num2; i++)
@@ -59,17 +58,17 @@ internal sealed partial class RegionalTerrain
                                 break;
                             }
                         }
-                        for (int k = 0; k < _region._webMountCaves.Count; k++)
+                        for (int k = 0; k < _region.WebAnchors.Count; k++)
                         {
-                            if (Math.Abs(num4 - _region._webMountCaves[k].X) < 100)
+                            if (Math.Abs(num4 - _region.WebAnchors[k].X) < 100)
                             {
                                 flag = true;
                                 break;
                             }
                         }
-                        for (int l = 0; l < _region._lakeTunnelXs.Count; l++)
+                        for (int l = 0; l < tunnelCenters.Count; l++)
                         {
-                            if (Math.Abs(num4 - _region._lakeTunnelXs[l]) < 100)
+                            if (Math.Abs(num4 - tunnelCenters[l]) < 100)
                             {
                                 flag = true;
                                 break;

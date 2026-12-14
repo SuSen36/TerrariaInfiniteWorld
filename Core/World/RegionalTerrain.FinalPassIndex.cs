@@ -15,6 +15,10 @@ internal sealed partial class RegionalTerrain
         private readonly int _width, _stride;
         private readonly bool _special;
         private readonly ulong[][] _bits;
+        private readonly uint _enabledLayers;
+        private readonly ulong[] _occupied;
+        private long _lastColumnX;
+        private int _lastColumnOffset;
 
         internal FinalPassIndex(int width, int height, bool special = false)
         {
@@ -22,14 +26,24 @@ internal sealed partial class RegionalTerrain
             _special = special;
             _stride = (height + 63) / 64;
             _bits = new ulong[Enum.GetValues<FinalMask>().Length][];
+            int layers = special ? _bits.Length : (int)FinalMask.Special;
+            _enabledLayers = (1U << layers) - 1;
+            int words = checked(width * _stride);
+            _occupied = new ulong[words];
             for (int layer = 0; layer < _bits.Length; layer++)
-                _bits[layer] = special || layer < (int)FinalMask.Special ? new ulong[checked(width * _stride)] : Array.Empty<ulong>();
+                _bits[layer] = layer < layers ? new ulong[words] : Array.Empty<ulong>();
         }
 
         internal void Observe(long globalX, int y, TileSnapshot tile)
         {
-            int word = ChunkGeometry.FloorMod(globalX, _width) * _stride + y / 64;
+            if (globalX != _lastColumnX)
+            {
+                _lastColumnOffset = ChunkGeometry.FloorMod(globalX, _width) * _stride;
+                _lastColumnX = globalX;
+            }
+            int word = _lastColumnOffset + y / 64;
             ulong bit = 1UL << (y & 63);
+            uint matches = 0;
             ushort type = tile.TileType;
             if (_special)
             {
@@ -57,11 +71,23 @@ internal sealed partial class RegionalTerrain
                 (tile.WallType is 7 or 8 or 9 or >= 94 and <= 99) && (tile.LiquidType == LiquidID.Lava || tile.HasTile && type == 56) ||
                 tile.WallType is (187 or 216) && tile.LiquidAmount > 0 || tile.LiquidAmount is > 0 and < 255);
 
-            void Set(FinalMask layer, bool present)
+            ref ulong occupied = ref _occupied[word];
+            // 同一个入口也接收后续 edit 和特殊种子刷新，已有候选必须能整行清零。
+            if ((occupied & bit) != 0)
             {
-                ref ulong entry = ref _bits[(int)layer][word];
-                entry = present ? entry | bit : entry & ~bit;
+                for (uint layers = _enabledLayers & ~matches; layers != 0; layers &= layers - 1)
+                {
+                    ref ulong entry = ref _bits[BitOperations.TrailingZeroCount(layers)][word];
+                    if ((entry & bit) != 0) entry &= ~bit;
+                }
+                if (matches == 0) occupied &= ~bit;
             }
+            else if (matches != 0) occupied |= bit;
+
+            for (uint layers = matches; layers != 0; layers &= layers - 1)
+                _bits[BitOperations.TrailingZeroCount(layers)][word] |= bit;
+
+            void Set(FinalMask layer, bool present) => matches |= present ? 1U << (int)layer : 0;
         }
 
         internal bool Has(FinalMask layer, int x, int y) => (_bits[(int)layer][x * _stride + y / 64] & (1UL << (y & 63))) != 0;

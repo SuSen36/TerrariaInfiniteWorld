@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
+using static TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules.OceanSandPass;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed class SurfaceTileReader(RegionalTerrain region, HashSet<(int X, int Y)>? liveTunnels = null, bool includeMountains = false)
+    internal sealed class SurfaceTileReader(RegionalTerrain region, HashSet<(int X, int Y)>? liveTunnels = null, bool includeMountains = false)
     {
         private const byte Dune = 1, ActiveDune = 2, SandMaterial = 4, Tunnel = 8, Mountain = 16;
         private readonly ChunkGeometry _geometry = new();
@@ -41,8 +42,8 @@ internal sealed partial class RegionalTerrain
             IReadOnlyList<KeyValuePair<(int X, int Y), TileSnapshot>> dunes = region._dunes.Value[owner];
             region._ocean.Value.Owners.TryGetValue(owner, out OceanOwner? ocean);
             IReadOnlyList<(int X, int Y)> patches = region._sandPatches.Value[owner];
-            ILookup<ChunkCoord, (int X, int Y)>? tunnels = liveTunnels == null ? region._tunnels.Value : null;
-            ILookup<ChunkCoord, (int X, int Y)>? mountains = includeMountains ? region._mountains.Value : null;
+            ILookup<ChunkCoord, (int X, int Y)>? tunnels = liveTunnels == null ? region.Tunnels : null;
+            ILookup<ChunkCoord, (int X, int Y)>? mountains = includeMountains ? region.Mountains : null;
             byte[] cells = Array.Empty<byte>();
             if (dunes.Count > 0 || ocean != null || patches.Count > 0 || tunnels?.Contains(owner) == true || mountains?.Contains(owner) == true)
             {

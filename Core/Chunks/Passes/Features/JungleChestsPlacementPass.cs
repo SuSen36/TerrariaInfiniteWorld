@@ -51,8 +51,6 @@ public sealed class JungleChestsPlacementPass : ChunkGenPass
     private const int SaltCenterY = 10602;
     private const int SaltChestKind = 10603;
 
-    // --- 箱子几何 ---
-
     private const int ChestWidth = 2;
     private const int ChestHeight = 2;
 

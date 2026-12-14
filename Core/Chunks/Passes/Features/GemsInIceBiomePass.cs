@@ -1,158 +1,73 @@
-﻿using System;
-using TerrariaInfiniteWorld.Core.Biomes;
+using System;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>
-/// 雪地冰层中的宝石。对应原版 "Gems In Ice Biome"（AddGenPasses 第 86 项，WorldGen.cs:16110）。
-///
-/// 原版：次数 = maxTilesX * 0.25；每次在雪地范围（GenVars.snowMinX/MaxX）内取 x、
-/// y ∈ [(worldSurface + rockLayer) / 2, lavaLine)；若该格是冰/雪/薄冰/雪泥
-/// （147/161/162/224），就在 1..3 的随机小方块里把空格放成 178（宝石），
-/// 样式由 rand(12) 映射到 0..5。
-///
-/// 无限世界：雪地范围用群系判定代替；次数按每列 0.25 次折算（200 列 → 50 次/chunk）。
-/// </summary>
 public sealed class GemsInIceBiomePass : ChunkGenPass
 {
     private const ushort GemTile = 178;
+    private const double AttemptDensity = 0.25;
+    private const int MinReach = 1;
+    private const int ReachEnd = 4;
+    private const int StyleRollCount = 12;
 
-    private const ushort IceTile = 147;
-    private const ushort SnowTile = 161;
-    private const ushort ThinIceTile = 162;
-    private const ushort SnowMudTile = 224;
-
-    private const int SaltRoll = 9601;
-    private const int SaltY = 9602;
-    private const int SaltStyle = 9603;
-    private const int SaltBox = 9604;
-
-    private readonly int _regionalVersion;
-
-    public GemsInIceBiomePass() : this(0)
-    {
-    }
-
-    internal GemsInIceBiomePass(int regionalVersion)
+    public GemsInIceBiomePass()
         : base("Gems In Ice Biome", 0.5f,
             category: PassCategory.ResourceAndObject,
             readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        ILateGrowthContext input;
+        lock (region.GenerationLock)
+        {
+            input = (ILateGrowthContext)region.FeatureInput(ctx, ChunkGenerator.RegionalGemsInIceBiomeVersion);
+            if (!input.Published)
+            {
+                Generate(input);
+                input.Publish();
+            }
+        }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
     }
 
-    private void ApplyLegacy(ChunkGenContext ctx)
+    internal static void Generate(ILateGrowthContext input)
     {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        int surfaceBase = (int)ctx.WorldSurfaceBase;
-        int rockBase = (int)ctx.RockLayerBase;
-        RegionalTerrain? region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-        int start = region == null ? 0 : ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
-        int minY = region?.Snow.GemMinY ?? (surfaceBase + rockBase) / 2;
-        int maxY = region?.Snow.GemEndY ?? Math.Min(ctx.LavaLine, ctx.MaxTilesY - 1);
-        if (minY >= maxY)
+        RegionalTerrain region = input.Region;
+        RegionalTerrain.RegionalSnow snow = region.Snow;
+        Random random = input.Random;
+        double attemptLimit = region.Settings.Width * AttemptDensity;
+        for (int attempt = 0; attempt < attemptLimit; attempt++)
         {
-            return;
-        }
-
-        for (int x = 0; x < width; x++)
-        {
-            long globalX = ctx.ChunkStartX + x;
-            if (ctx.Hash(globalX, SaltRoll) % 4 != 0)
-            {
+            int y = random.Next(snow.GemMinY, snow.GemEndY);
+            (int left, int right) = snow.Row(y);
+            int x = random.Next(left, right);
+            if (input.Cell(x, y) is not { HasTile: true, TileType: TileID.SnowBlock or TileID.IceBlock or TileID.BreakableIce or TileID.Slush })
                 continue;
-            }
 
-            int globalY = ctx.HashRange(globalX, SaltY, minY, maxY);
-            bool inSnow = region == null ? ctx.BiomeStream.GetBiomeAt(globalX, 0) == BiomeType.Snow : region.Snow.Contains(start + x, globalY);
-            if (!inSnow)
+            int minX = x - random.Next(MinReach, ReachEnd);
+            int maxX = x + random.Next(MinReach, ReachEnd);
+            int minY = y - random.Next(MinReach, ReachEnd);
+            int maxY = y + random.Next(MinReach, ReachEnd);
+            int style = random.Next(StyleRollCount) switch { < 3 => 0, < 6 => 1, < 8 => 2, < 10 => 3, 10 => 4, _ => 5 };
+            for (int col = minX; col < maxX; col++)
+            for (int row = minY; row < maxY;)
             {
-                continue;
-            }
-
-            int localY = globalY - ctx.ChunkStartY;
-            if (localY < 0 || localY >= height)
-            {
-                continue;
-            }
-
-            TileSnapshot target = ctx.Chunk[x, localY];
-            if (!target.HasTile)
-            {
-                continue;
-            }
-
-            if (target.TileType != IceTile && target.TileType != SnowTile
-                && target.TileType != ThinIceTile && target.TileType != SnowMudTile)
-            {
-                continue;
-            }
-
-            int style = MapGemStyle(ctx.HashRange(globalX, SaltStyle, 0, 12));
-            int left = ctx.HashRange(globalX, SaltBox, 1, 4);
-            int right = ctx.HashRange(globalX, SaltBox + 1, 1, 4);
-            int up = ctx.HashRange(globalX, SaltBox + 2, 1, 4);
-            int down = ctx.HashRange(globalX, SaltBox + 3, 1, 4);
-
-            for (int dx = -left; dx < right; dx++)
-            {
-                for (int dy = -up; dy < down; dy++)
-                {
-                    int cx = x + dx;
-                    int cy = localY + dy;
-                    if (cx < 0 || cx >= width || cy < 0 || cy >= height)
-                    {
-                        continue;
-                    }
-
-                    TileSnapshot cell = ctx.Chunk[cx, cy];
-                    if (cell.HasTile)
-                    {
-                        continue;
-                    }
-
-                    cell.HasTile = true;
-                    cell.TileType = GemTile;
-                    cell.FrameX = 0;
-                    cell.FrameY = 0;
-                    ctx.Chunk[cx, cy] = cell;
-                }
+                // 列片段引用当前层图格，后续候选能读到前一次摆放和刷帧的结果。
+                ReadOnlySpan<TileSnapshot> column = input.ReadStoneColumn(col, row, maxY - row);
+                for (int offset = 0; offset < column.Length; offset++)
+                    if (!column[offset].HasTile) input.PlaceLateGrowth((col, row + offset), GemTile, style);
+                row += column.Length;
             }
         }
-    }
-
-    /// <summary>原版把 rand(12) 映射成宝石样式 0..5（11 及以上是 5）。</summary>
-    internal static int MapGemStyle(int roll)
-    {
-        if (roll < 3)
-        {
-            return 0;
-        }
-
-        if (roll < 6)
-        {
-            return 1;
-        }
-
-        if (roll < 8)
-        {
-            return 2;
-        }
-
-        if (roll < 10)
-        {
-            return 3;
-        }
-
-        return roll >= 11 ? 5 : 4;
     }
 }

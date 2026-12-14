@@ -17,7 +17,7 @@ internal sealed partial class RegionalTerrain
     internal void ApplyStructureBatch(ChunkGenContext ctx, int version)
     {
         ApplyBatch(ctx, version);
-        BatchField field = _batch[version - ChunkGenerator.RegionalMarbleVersion]!;
+        BatchField field = RequireBatch(version);
         int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
         ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
         foreach ((StructureType type, int x, int y, Rectangle bounds) in field.PlacedStructures)

@@ -165,7 +165,6 @@ public sealed class StructureAnchors
 			StructureSalt.GemCave => GenDensity.VanillaLargeMaxTilesX / 5,
 			// 原版大世界 ~5 个蜂巢 → 每 ~1680 列 1 个
 			StructureSalt.Hive => GenDensity.VanillaLargeMaxTilesX / 5,
-			// 默认间隔
 			_ => GenDensity.VanillaLargeMaxTilesX,
 		};
 	}

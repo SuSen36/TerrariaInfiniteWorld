@@ -1,60 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
-/// <summary>按逻辑区域采样连续地表，在所属区块写入双向泥土轨迹。旧存档沿用原有轨迹。</summary>
+/// <summary>沿地表采样双向隧道，湖泊选址与图格共用同一组中心。</summary>
 public sealed class TunnelsPass : ChunkGenPass
 {
-    /// <summary>隧道平均间距（格）。原版 8400 宽世界约 12 条。</summary>
-    private const int TunnelSpacing = 667;
-
     private const int SampleCount = 10;
-    private const int MinSampleStep = 5;
-    private const int MaxSampleStep = 11;
-    private const int MinSurfaceDrop = 11;
-    private const int MaxSurfaceDrop = 16;
-    private const int MinStrength = 5;
-    private const int MaxStrength = 8;
-    private const int MinSteps = 6;
-    private const int MaxSteps = 9;
-
-    /// <summary>单条隧道可能影响的最大水平半跨度，用于筛选需要处理的隧道。</summary>
-    private const int MaxTunnelHalfSpan = 160;
-
-    private const int SaltCenterJitter = 7401;
-    private const int SaltSampleStep = 7402;
-    private const int SaltDrop = 7403;
-    private const int SaltStrengthA = 7404;
-    private const int SaltStepsA = 7405;
-    private const int SaltStrengthB = 7406;
-    private const int SaltStepsB = 7407;
-    private const int SaltSeed = 7408;
+    private const double TunnelDensity = 0.0015;
 
     public TunnelsPass()
         : base("Tunnels", 0.6f,
             category: PassCategory.TerrainShape,
             readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: PassRandomMode.CoordinateSeeded)
+            randomMode: PassRandomMode.VanillaSequential)
     {
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-                    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyTunnels(ctx);
-        
+        int left = ctx.RegionStartX;
+        int surface = ctx.Region.WorldLayers.Surface;
+        TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
+        foreach ((int column, int row) in ctx.Region.Tunnels[ctx.RegionOwner])
+        {
+            int index = ctx.LocalY(row) * ctx.Geometry.Width + column - left;
+            ref TileSnapshot tile = ref tiles[index];
+            if (tile.TileType != TileID.Sand || row >= surface) tile.TileType = TileID.Dirt;
+            tile.HasTile = true;
+            tile.LiquidAmount = 0;
+            tile.LiquidType = (ushort)LiquidID.Water;
+        }
     }
 
-    /// <summary>
-    /// 取指定全局列的地表高度。采样点可能落在本 chunk 之外，此时用最近的边界列近似，
-    /// 不引入对邻 chunk 的依赖。
-    /// </summary>
-    private static int SurfaceAt(ChunkGenContext ctx, long globalX)
-    {
-        long local = globalX - ctx.ChunkStartX;
-        if (local >= 0 && local < ctx.Geometry.Width)
-        {
-            return ctx.SurfaceYInt[(int)local];
-        }
+    internal sealed record TunnelPlan(ILookup<ChunkCoord, (int X, int Y)> Tiles, IReadOnlyList<int> Centers);
 
-        return ctx.SurfaceYInt[local < 0 ? 0 : ctx.Geometry.Width - 1];
+    internal static TunnelPlan BuildPlan(RegionalTerrain region, int seed)
+    {
+        TerrainRegionSettings settings = region.Settings;
+        Random random = new(seed);
+        RegionalTerrain.RegionalTileRunner runner = new(settings, random);
+        ChunkGeometry geometry = new();
+        RegionalTerrain.SurfaceTileReader tiles = new(region, runner.Touched);
+        int count = (int)(settings.Width * TunnelDensity);
+        if (settings.Remix) count = (int)(count * 1.5);
+        List<int> centers = new();
+        (int X, int Y)[] samples = new (int, int)[SampleCount];
+        for (int tunnel = 0; tunnel < Math.Min(count, settings.TunnelCapacity); tunnel++)
+        {
+            int x = random.Next(450, settings.Width - 450);
+            if (!settings.Remix && settings.Anniversary) x = random.Next((int)(settings.Width * 0.2), (int)(settings.Width * 0.8));
+            else if (!settings.Remix)
+            {
+                while (x > settings.Width * 0.4 && x < settings.Width * 0.6) x = random.Next(450, settings.Width - 450);
+            }
+            // 母本保留整批十次采样间及重试时的游标高度。
+            int y = 0;
+            bool reject;
+            do
+            {
+                reject = false;
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    x %= settings.Width;
+                    (bool active, bool isSand) = tiles.Read(x, y);
+                    while (!active) (active, isSand) = tiles.Read(x, ++y);
+                    reject |= isSand;
+                    samples[i] = (x, y - random.Next(11, 16));
+                    x += random.Next(5, 11);
+                }
+            } while (reject);
+            centers.Add(samples[SampleCount / 2].X);
+            foreach ((int X, int Y) sample in samples)
+            {
+                runner.Run(sample, (random.Next(5, 8), random.Next(6, 9), -2.0, -0.3));
+                runner.Run(sample, (random.Next(5, 8), random.Next(6, 9), 2.0, -0.3));
+            }
+        }
+        return new TunnelPlan(runner.Touched.ToLookup(point => geometry.GetChunkCoord(point.X, point.Y)), centers);
     }
 }

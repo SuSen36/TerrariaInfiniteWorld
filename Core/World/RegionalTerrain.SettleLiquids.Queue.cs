@@ -13,7 +13,7 @@ internal sealed partial class RegionalTerrain
         private bool IgnoresSettleSolid(ushort type) => _settleCapacity != 0 &&
             (type is 10 or 190 or 191 or 192 || type == 137 && _version == ChunkGenerator.RegionalSettleLiquidsVersion || (_settleCrackedType != 0 && type == _settleCrackedType));
 
-        private bool BlocksInitialLiquid(TileSnapshot tile) => _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion
+        private bool BlocksInitialLiquid(in TileSnapshot tile) => _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion
             ? tile.HasTile && !tile.Inactive && tile.TileType is not (10 or 138 or 190 or 191 or 192 or 484 or 546) && _latePassSolid![tile.TileType] && !_settings.StructureRules.IsSolidTop(tile.TileType)
             : BlocksQuickWater(tile) && !IgnoresSettleSolid(tile.TileType);
 
@@ -40,20 +40,21 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void RebuildSettleQueue()
+        public void RebuildSettleQueue()
         {
             _settleActive!.Clear();
             _settleBuffer!.Clear();
             Water.Clear();
             LiquidCount = 0;
-            foreach ((int x, int y) in IndexedSettleColumns())
+            bool pruneDryCells = UsesSettleQueue;
+            foreach ((int x, int y) in new SettleColumnCells(_settleColumns))
             {
                 if (x < 1 || y < 1 || x >= _settings.Width - 1 || y >= _settings.Height - 1) continue;
                 ref TileSnapshot current = ref Cell(x, y);
                 if (current.CheckingLiquid) Cell(x, y, true).CheckingLiquid = false;
                 if (current.LiquidAmount == 0)
                 {
-                    if (UsesSettleQueue) _settleColumns[x][y >> 6] &= ~(1UL << (y & 63));
+                    if (pruneDryCells) _settleColumns[x][y >> 6] &= ~(1UL << (y & 63));
                     continue;
                 }
                 if (BlocksInitialLiquid(current))
@@ -69,24 +70,27 @@ internal sealed partial class RegionalTerrain
                     else BreakSettleObject(x, y);
                     AdoptSettleFrameEvents();
                 }
-                TileSnapshot below = Cell(x, y + 1);
-                if (!BlocksInitialLiquid(below) && below.LiquidAmount < byte.MaxValue)
+                ref readonly TileSnapshot below = ref Cell(x, y + 1);
+                if (below.LiquidAmount < byte.MaxValue && !BlocksInitialLiquid(below))
                 {
                     if (below.LiquidAmount > 250) Cell(x, y + 1, true).LiquidAmount = byte.MaxValue;
                     else EnqueueSettleCell(x, y);
                 }
-                TileSnapshot left = Cell(x - 1, y), right = Cell(x + 1, y);
-                bool uneven = !BlocksInitialLiquid(left) && left.LiquidAmount != current.LiquidAmount ||
-                    !BlocksInitialLiquid(right) && right.LiquidAmount != current.LiquidAmount;
-                if (uneven) EnqueueSettleCell(x, y);
-                if (current.LiquidType != LiquidID.Lava) continue;
-                foreach ((int dx, int dy) in LiquidNeighbors)
+                // 入队只更改队列标记，重复 AddWater 不会改变顺序。保留液量比较在补满下格之后。
+                if (current.CheckingLiquid) continue;
+                ref readonly TileSnapshot left = ref Cell(x - 1, y);
+                ref readonly TileSnapshot right = ref Cell(x + 1, y);
+                bool enqueue = left.LiquidAmount != current.LiquidAmount && !BlocksInitialLiquid(left) ||
+                    right.LiquidAmount != current.LiquidAmount && !BlocksInitialLiquid(right);
+                if (!enqueue && current.LiquidType == LiquidID.Lava)
                 {
-                    TileSnapshot neighbor = Cell(x + dx, y + dy);
-                    if (neighbor.LiquidAmount == 0 || neighbor.LiquidType == LiquidID.Lava) continue;
-                    EnqueueSettleCell(x, y);
-                    break;
+                    ref readonly TileSnapshot above = ref Cell(x, y - 1);
+                    enqueue = left.LiquidAmount != 0 && left.LiquidType != LiquidID.Lava ||
+                        right.LiquidAmount != 0 && right.LiquidType != LiquidID.Lava ||
+                        above.LiquidAmount != 0 && above.LiquidType != LiquidID.Lava ||
+                        below.LiquidAmount != 0 && below.LiquidType != LiquidID.Lava;
                 }
+                if (enqueue) EnqueueSettleCell(x, y);
             }
         }
 
@@ -313,9 +317,9 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        internal void EnqueueSettleCell(int x, int y)
+        public void EnqueueSettleCell(int x, int y)
         {
-            TileSnapshot tile = Cell(x, y);
+            ref readonly TileSnapshot tile = ref Cell(x, y);
             if (x >= 5 && x < _settings.Width - 5 && y >= 5 && y < _settings.Height - 5 && !tile.CheckingLiquid && tile.LiquidAmount > 0 && !BlocksInitialLiquid(tile))
             {
                 bool active = _settleActive!.Count < _settleCapacity - 1;
@@ -349,14 +353,15 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void UpdateSettleCell(int index)
+        public void UpdateSettleCell(int index)
         {
             (int x, int y, int kill) = _settleActive![index];
             ref TileSnapshot source = ref Cell(x, y);
             int initial = source.LiquidAmount;
-            if (!BlocksInitialLiquid(source) && y > _settings.Height - 200 && source.LiquidType == LiquidID.Water && initial > 0)
+            bool blocked = BlocksInitialLiquid(source);
+            if (!blocked && y > _settings.Height - 200 && source.LiquidType == LiquidID.Water && initial > 0)
                 Cell(x, y, true).LiquidAmount -= (byte)Math.Min(2, initial);
-            if (BlocksInitialLiquid(source) || source.LiquidAmount == 0) kill = 999;
+            if (blocked || source.LiquidAmount == 0) kill = 999;
             else
             {
                 // 入队只改液体队列标记；反应可能改类型，但反应后会退出此循环。
@@ -373,16 +378,24 @@ internal sealed partial class RegionalTerrain
                     for (int neighbor = 0; neighbor < LiquidNeighbors.Length; neighbor++)
                     {
                         (int dx, int dy) = LiquidNeighbors[neighbor];
-                        if (reaction == 0) neighborKinds[neighbor] = Cell(x + dx, y + dy).LiquidType;
+                        if (reaction == 0)
+                        {
+                            ref readonly TileSnapshot adjacent = ref Cell(x + dx, y + dy);
+                            ushort neighborKind = adjacent.LiquidType;
+                            // 本轮扫描只会设置入队标记，已入队的湿格和干格都不会产生新队列项。
+                            neighborKinds[neighbor] = neighborKind != LiquidID.Water && adjacent.LiquidAmount > 0 && !adjacent.CheckingLiquid
+                                ? neighborKind : (ushort)LiquidID.Water;
+                        }
                         if (neighborKinds[neighbor] == kind) EnqueueSettleCell(x + dx, y + dy);
                     }
                 }
                 // 反应耗尽源格后，母本仍以液体类型0继续向下检查，即使移动量为零也会唤醒下格。
                 ushort flowKind = source.LiquidType;
-                TileSnapshot below = Cell(x, y + 1);
-                if (!BlocksInitialLiquid(below) && (below.LiquidAmount == 0 || below.LiquidType == flowKind) && below.LiquidAmount < byte.MaxValue)
+                ref readonly TileSnapshot below = ref Cell(x, y + 1);
+                int belowAmount = below.LiquidAmount;
+                if (belowAmount < byte.MaxValue && (belowAmount == 0 || below.LiquidType == flowKind) && !BlocksInitialLiquid(below))
                 {
-                    int moved = Math.Min(byte.MaxValue - below.LiquidAmount, source.LiquidAmount);
+                    int moved = Math.Min(byte.MaxValue - belowAmount, source.LiquidAmount);
                     bool topUp = moved == 1 && source.LiquidAmount == byte.MaxValue;
                     if (!topUp) Cell(x, y, true).LiquidAmount -= (byte)moved;
                     ref TileSnapshot dest = ref Cell(x, y + 1, true);
@@ -396,7 +409,7 @@ internal sealed partial class RegionalTerrain
                     if (source.LiquidAmount > 250) Cell(x, y, true).LiquidAmount = byte.MaxValue;
                     else if (!topUp) { EnqueueSettleCell(x - 1, y); EnqueueSettleCell(x + 1, y); }
                 }
-                if (source.LiquidAmount > 0) LevelSettleRow(x, y);
+                if (source.LiquidAmount > 0) LevelSettleRow((x, y), source);
                 int amount = source.LiquidAmount;
                 if (amount == initial) kill++;
                 else if (amount == 254 && initial == byte.MaxValue) { Cell(x, y, true).LiquidAmount = byte.MaxValue; kill++; }
@@ -406,57 +419,64 @@ internal sealed partial class RegionalTerrain
             _settleActive[index] = (x, y, kill);
         }
 
-        private void LevelSettleRow(int x, int y)
+        private void LevelSettleRow((int X, int Y) position, in TileSnapshot source)
         {
-            TileSnapshot source = Cell(x, y);
-            Span<int> offsets = stackalloc int[6];
+            (int x, int y) = position;
+            int sourceAmount = source.LiquidAmount;
+            ushort kind = source.LiquidType;
+            Span<(int Column, byte Amount, bool SameKind)> neighbors = stackalloc (int, byte, bool)[6];
             int count = 0;
+            int total = sourceAmount < 3 ? sourceAmount - 1 : sourceAmount;
             for (int distance = 1; distance <= 3; distance++)
             {
-                int prior = count;
+                int priorCount = count, priorTotal = total;
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    int dx = sign * distance;
-                    TileSnapshot other = Cell(x + dx, y);
-                    if (BlocksInitialLiquid(other) || (other.LiquidAmount > 0 && other.LiquidType != source.LiquidType) ||
-                        (distance > 1 && other.LiquidAmount == 0)) continue;
-                    offsets[count++] = dx;
+                    int col = x + sign * distance;
+                    ref readonly TileSnapshot other = ref Cell(col, y);
+                    byte amount = other.LiquidAmount;
+                    bool sameKind = other.LiquidType == kind;
+                    if ((amount == 0 ? distance > 1 : !sameKind) || BlocksInitialLiquid(other)) continue;
+                    neighbors[count++] = (col, amount, sameKind);
+                    total += amount;
                 }
-                if (distance == 3 && count != 6) count = prior;
-                if (count - prior != 2 || source.LiquidAmount > 250) break;
+                if (distance == 3 && count != 6)
+                {
+                    count = priorCount;
+                    total = priorTotal;
+                }
+                if (count - priorCount != 2 || sourceAmount > 250) break;
             }
             if (count != 0)
             {
-                int total = source.LiquidAmount < 3 ? source.LiquidAmount - 1 : source.LiquidAmount;
-                for (int i = 0; i < count; i++) total += Cell(x + offsets[i], y).LiquidAmount;
                 byte target = (byte)Math.Round(total / (float)(count + 1));
                 if (count == 2 && target == 254 && _random.Next(30) == 0) target = byte.MaxValue;
                 bool changed = false;
+                bool sourceDifferent = sourceAmount != target;
+                // 相邻格互不重叠，找平写入与入队只会改各自的格子。
                 for (int i = 0; i < count; i++)
                 {
-                    int col = x + offsets[i];
-                    TileSnapshot tile = Cell(col, y);
-                    bool different = tile.LiquidAmount != target;
+                    (int col, byte amount, bool sameKind) = neighbors[i];
+                    bool different = amount != target;
                     changed |= different;
-                    ushort kind = source.LiquidType;
-                    if (tile.LiquidType != kind || different)
+                    if (!sameKind || different)
                     {
+                        ref TileSnapshot tile = ref Cell(col, y, true);
                         tile.LiquidType = kind;
                         tile.LiquidAmount = target;
-                        Cell(col, y, true) = tile;
                         if (target > 0) IndexSettleColumn(col, y);
                     }
-                    bool wake = count == 1 ? source.LiquidAmount != target : different || (count == 3 && source.LiquidAmount != target);
+                    bool wake = count == 1 ? sourceDifferent : different || (count == 3 && sourceDifferent);
                     if (wake) EnqueueSettleCell(col, y);
                 }
-                if (count >= 4 && source.LiquidAmount != target)
-                    for (int i = 0; i < count; i++) EnqueueSettleCell(x + offsets[i], y);
-                if ((count < 4 || changed || Cell(x, y - 1).LiquidAmount == 0) && source.LiquidAmount != target)
+                if (count >= 4 && sourceDifferent)
+                    for (int i = 0; i < count; i++) EnqueueSettleCell(neighbors[i].Column, y);
+                if ((count < 4 || changed || Cell(x, y - 1).LiquidAmount == 0) && sourceDifferent)
                     Cell(x, y, true).LiquidAmount = target;
             }
         }
 
-        private void DeleteSettleCell(int index, bool stuck)
+        public void DeleteSettleCell(int index, bool stuck)
         {
             (int x, int y, _) = _settleActive![index];
             TileSnapshot source = Cell(x, y), left = Cell(x - 1, y), right = Cell(x + 1, y), below = Cell(x, y + 1);

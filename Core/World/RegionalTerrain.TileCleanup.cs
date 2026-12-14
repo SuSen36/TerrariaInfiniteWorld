@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
@@ -21,9 +22,8 @@ internal sealed partial class RegionalTerrain
             LateDecorationCandidates candidates = _region._decorationCandidates ?? throw new InvalidOperationException("Missing cleanup owner index.");
             Dictionary<(int, int), int> styles = new();
             ICleanupChestReader reader = (ICleanupChestReader)_settings.StructureRules;
-            foreach (BatchField? prior in _region._batch)
+            foreach (BatchField prior in _region._batch.OfType<BatchField>())
             {
-                if (prior == null) break;
                 foreach (List<(int X, int Y, byte[][] Items)> owner in prior.StructureChests.Values)
                 foreach ((int x, int y, byte[][] items) in owner)
                 {

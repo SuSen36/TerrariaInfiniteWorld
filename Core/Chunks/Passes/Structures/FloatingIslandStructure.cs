@@ -404,7 +404,6 @@ public sealed class FloatingIslandStructure : IStructure
 				}
 			}
 
-			// --- 单格水池分支 ---
 			// 原版 Line 72631-72634: if Next(5)==0 && WillWater(...) → liquid=255（不设 active=false）
 			if (ctx.Hash(seed, salt++) % 5 == 0 && WillWaterStay(ctx, num42, num43))
 			{

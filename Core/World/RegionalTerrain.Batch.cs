@@ -5,7 +5,10 @@ using System.Linq;
 using System.Threading;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
-using TerrariaInfiniteWorld.Core.Persistence;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -14,15 +17,28 @@ internal sealed partial class RegionalTerrain
     internal (int Count, int Limit, int Rock, int Ice, int Sand, int Lava, int Shroom) CaveCounts { get; private set; }
     internal (int[] Colors, ushort Neon, ushort Tile, ushort Wall)? MossState { get; private set; }
     internal (bool Up, bool Down, bool Left, bool Right)? InitialMerge { get; private set; }
-    internal int InitialBastCount => _batch[ChunkGenerator.RegionalBuriedChestsVersion - ChunkGenerator.RegionalMarbleVersion]!.HouseBastStatues;
-    internal IReadOnlyList<Rectangle> InitialCaveRooms => _batch[ChunkGenerator.RegionalBuriedChestsVersion - ChunkGenerator.RegionalMarbleVersion]!.Structures;
-    internal int InitialJungleLootIndex => _batch[ChunkGenerator.RegionalMicroBiomesVersion - ChunkGenerator.RegionalMarbleVersion]?.JungleLootIndex ?? _batch[ChunkGenerator.RegionalJungleChestsPlacementVersion - ChunkGenerator.RegionalMarbleVersion]!.JungleLootIndex;
-    internal int InitialFurnishedIslandCount => _batch[ChunkGenerator.RegionalFloatingIslandHousesVersion - ChunkGenerator.RegionalMarbleVersion]!.SkyIslandHouseCount;
-    internal IReadOnlyList<int> InitialOrePatches => _batch[ChunkGenerator.RegionalSurfaceOreAndStoneVersion - ChunkGenerator.RegionalMarbleVersion]!.OrePatches;
-    internal (int X, int Y) InitialFallenLog => _batch[ChunkGenerator.RegionalFlowersVersion - ChunkGenerator.RegionalMarbleVersion]?.RemainingLog ?? _batch[ChunkGenerator.RegionalPlaceFallenLogVersion - ChunkGenerator.RegionalMarbleVersion]!.LateLog;
+    private BatchField RequireBatch(int version)
+    {
+        int index = version - ChunkGenerator.RegionalMarbleVersion;
+        if ((uint)index >= (uint)_publishedLayers)
+            throw new InvalidOperationException($"Terrain version {version} has not been published.");
+        if (_batch[index] is not BatchField field)
+            throw new InvalidOperationException($"Terrain version {version} has no structure state.");
+        return field;
+    }
+
+    internal (Point ShimmerCenter, int LastSurface, int LavaLine, double LastRock) WallVarietyInput =>
+        (RequireBatch(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter!.Value, _lastSurface, _holeLavaLine, Rock[^1]);
+    internal int InitialBastCount => RequireBatch(ChunkGenerator.RegionalBuriedChestsVersion).HouseBastStatues;
+    internal IReadOnlyList<Rectangle> InitialCaveRooms => RequireBatch(ChunkGenerator.RegionalBuriedChestsVersion).Structures;
+    internal int InitialJungleLootIndex => (_batch[ChunkGenerator.RegionalMicroBiomesVersion - ChunkGenerator.RegionalMarbleVersion] as BatchField)?.JungleLootIndex ?? RequireBatch(ChunkGenerator.RegionalJungleChestsPlacementVersion).JungleLootIndex;
+    internal int InitialFurnishedIslandCount => RequireBatch(ChunkGenerator.RegionalFloatingIslandHousesVersion).SkyIslandHouseCount;
+    internal IReadOnlyList<int> InitialOrePatches => RequireBatch(ChunkGenerator.RegionalSurfaceOreAndStoneVersion).OrePatches;
+    internal (int X, int Y) InitialFallenLog => (_batch[ChunkGenerator.RegionalFlowersVersion - ChunkGenerator.RegionalMarbleVersion] as BatchField)?.RemainingLog ?? RequireBatch(ChunkGenerator.RegionalPlaceFallenLogVersion).LateLog;
     private LateDecorationCandidates? _decorationCandidates;
     private readonly HashSet<ChunkCoord> _indexedDecorationOwners = new();
-    private readonly BatchField?[] _batch = new BatchField[ChunkGenerator.GeneratorVersion - ChunkGenerator.RegionalMarbleVersion + 1];
+    private int _publishedLayers;
+    private readonly PassLayer?[] _batch = new PassLayer[ChunkGenerator.GeneratorVersion - ChunkGenerator.RegionalMarbleVersion + 1];
 
     internal IEnumerable<Rectangle> StoneStructures
     {
@@ -37,39 +53,119 @@ internal sealed partial class RegionalTerrain
     internal IReadOnlyDictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> InitialGrassWallChanges =>
         _batch[ChunkGenerator.RegionalGrassWallVersion - ChunkGenerator.RegionalMarbleVersion]?.Changes ?? throw new InvalidOperationException("Missing grass wall layer.");
 
-    internal void ApplyBatch(ChunkGenContext ctx, int version, CancellationToken cancellationToken = default)
+    // 直接执行的 Pass 只取自己的前态。跳过前序 Pass 的独立请求才需要补齐缺层。
+    internal IRegionalPassContext FeatureInput(ChunkGenContext ctx, int version)
     {
-        int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
-        BatchField field;
-        (int Index, TileSnapshot Tile)[]? changes = null;
-        List<(int X, int Y, int Order)>? queue = null;
-        lock (_desertLock)
+        int index = version - ChunkGenerator.RegionalMarbleVersion;
+        PassLayer? layer = _batch[index];
+        if (layer == null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            PassLayer previous = AdvanceLayers(ctx, (version - 1, default));
+            bool beeMaterials = Settings.NotTheBees && version is ChunkGenerator.RegionalIceVersion or ChunkGenerator.RegionalLifeCrystalsVersion;
+            bool needsFraming = version is ChunkGenerator.RegionalWeedsVersion or ChunkGenerator.RegionalWallVarietyVersion
+                or ChunkGenerator.RegionalGrassWallVersion or ChunkGenerator.RegionalGemsInIceBiomeVersion
+                or ChunkGenerator.RegionalRandomGemsVersion or ChunkGenerator.RegionalMossGrassVersion;
+            bool settlement = version is ChunkGenerator.RegionalSettleLiquidsVersion or ChunkGenerator.RegionalSettleLiquidsAgainVersion;
+            layer = beeMaterials || needsFraming || settlement
+                ? new BatchField(this, ctx, previous, version)
+                : new PassLayer(this, ctx, previous, version);
+        }
+        return layer;
+    }
+
+    private PassLayer AdvanceLayers(ChunkGenContext ctx, (int Version, CancellationToken Cancellation) request)
+    {
+        (int version, CancellationToken cancellationToken) = request;
+        cancellationToken.ThrowIfCancellationRequested();
+        int target = version - ChunkGenerator.RegionalMarbleVersion;
+        if (_publishedLayers <= target)
+        {
             _desert ??= new DesertField(this, ctx);
             cancellationToken.ThrowIfCancellationRequested();
             _islands ??= new IslandField(this, ctx, _desert);
             cancellationToken.ThrowIfCancellationRequested();
             _mushrooms ??= new MushroomField(this, ctx, _islands);
-            RegionalTileField previous = _mushrooms;
-            int target = version - ChunkGenerator.RegionalMarbleVersion;
-            for (int index = 0; index <= target; index++)
+        }
+        while (_publishedLayers <= target)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int batchVersion = _publishedLayers + ChunkGenerator.RegionalMarbleVersion;
+            RegionalTileField previous = _publishedLayers == 0 ? _mushrooms! : _batch[_publishedLayers - 1]!;
+            // 独立请求若跳过了前序 Apply，只补齐它读取的前态。
+            PassLayer? feature = null;
+            switch (batchVersion)
             {
-                if (_batch[index] == null)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    int batchVersion = index + ChunkGenerator.RegionalMarbleVersion;
-                    _batch[index] = new BatchField(this, ctx, previous, batchVersion);
-                    if (batchVersion == ChunkGenerator.RegionalDungeonVersion && DungeonState is { } dungeon)
-                        ctx.TerrainProfile.DungeonEntrances?.Publish(dungeon.Entrance);
-                }
-                previous = _batch[index]!;
+                case ChunkGenerator.RegionalShiniesVersion:
+                case ChunkGenerator.RegionalSlushVersion:
+                    PassLayer deferred = new(this, ctx, previous, batchVersion);
+                    deferred.DeferOwners();
+                    break;
+                case ChunkGenerator.RegionalMountainCavesVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    MountainCavesPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalDirtToMudVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    DirtToMudPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalSiltVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    SiltPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalWebsVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    WebsPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalGemsVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    GemsPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalGravitatingSandVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    GravitatingSandPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalRemoveWaterFromSandVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    RemoveWaterFromSandPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalWetJungleVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    WetJunglePass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalDirtRockWallRunnerVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    DirtRockWallRunnerPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalWaterfallsVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    WaterfallsPass.Generate(feature);
+                    break;
+                case ChunkGenerator.RegionalJungleMudWallsVersion:
+                    feature = new(this, ctx, previous, batchVersion);
+                    MudWallsInJunglePass.Generate(feature);
+                    break;
+                default:
+                    BatchField field = new(this, ctx, previous, batchVersion);
+                    field.GenerateRemaining(ctx);
+                    break;
             }
-            field = _batch[target]!;
-            if (version == ChunkGenerator.RegionalCleanUpDirtVersion) field.ApplyDirtWallCleanup(ctx, key);
-            else changes = field.ReadChanges(key);
-            field.Water.TryGetValue(key, out queue);
+            feature?.Publish();
+            if (batchVersion == ChunkGenerator.RegionalDungeonVersion && DungeonState is { } dungeon)
+                ctx.TerrainProfile.DungeonEntrances?.Publish(dungeon.Entrance);
+        }
+        return _batch[target]!;
+    }
+
+    internal void ApplyBatch(ChunkGenContext ctx, int version, CancellationToken cancellationToken = default)
+    {
+        ChunkCoord key = ctx.RegionOwner;
+        (int Index, TileSnapshot Tile)[]? changes = null;
+        PassLayer layer;
+        lock (_desertLock)
+        {
+            layer = AdvanceLayers(ctx, (version, cancellationToken));
+            if (version == ChunkGenerator.RegionalCleanUpDirtVersion) ((BatchField)layer).ApplyDirtWallCleanup(ctx, key);
+            else changes = layer.Changes.GetValueOrDefault(key);
         }
         if (changes != null)
         {
@@ -84,99 +180,21 @@ internal sealed partial class RegionalTerrain
                 }
             }
         }
-        if (queue != null)
-        {
-            foreach ((int x, int y, int order) in queue)
-            {
-                long global = ctx.GlobalX(x - left);
-                if (order < ActiveLiquidLimit) ctx.Chunk.Liquids.Add(new StoredLiquid { GlobalX = global, Y = y, InitialWaveOrder = order });
-                else ctx.Chunk.LiquidBuffers.Add(new StoredLiquidBuffer { GlobalX = global, Y = y, InitialWaveOrder = order });
-            }
-        }
+        layer.ProjectWater(ctx);
     }
 
     // 仅在 _desertLock 内构建下一阶段时推进；各阶段的 Changes 在发布后保持不变。
-    private readonly Dictionary<ChunkCoord, BatchInputHistory> _batchInputs = new();
+    private readonly Dictionary<ChunkCoord, (int Version, JungleBlock Block)> _batchInputs = new();
     internal Action<int, ChunkCoord>? BatchInputRead { get; set; }
+    internal Action<int, ChunkCoord>? BatchInputRebuilt { get; set; }
 
-    private sealed class BatchInputHistory
+    private sealed partial class BatchField : PassLayer, ILateGrowthContext, ILiquidSettlementContext
     {
-        internal int NextVersion = ChunkGenerator.RegionalMarbleVersion;
-        internal readonly List<(int Version, (int Index, TileSnapshot Tile)[] Edits)> Layers = new();
-    }
-
-    private sealed partial class BatchField : RegionalTileField
-    {
-        internal readonly Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> Changes = new();
-
-        internal IEnumerable<KeyValuePair<ChunkCoord, (int Index, TileSnapshot Tile)[]>> OrderedChanges
-        {
-            get
-            {
-                if (_oreOwners == null) return Changes;
-                foreach (ChunkCoord owner in _oreOwners) ReadChanges(owner);
-                return _oreOwners.Where(Changes.ContainsKey).Select(owner => KeyValuePair.Create(owner, Changes[owner]));
-            }
-        }
-
-        internal (int Index, TileSnapshot Tile)[]? ReadChanges(ChunkCoord owner, JungleBlock? input = null)
-        {
-            bool borrowed = false;
-            if (_oreWrites != null && _oreWrites.Remove(owner, out List<(int X, int Y, ushort Material)>? writes))
-            {
-                if (input != null)
-                {
-                    // 调用方已重放到本 Pass 的入口；首读观察仍发生在矿石写入之前。
-                    _region.BatchInputRead?.Invoke(_version, new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
-                    ObserveOwnerInput(owner, input);
-                    _blocks[checked((int)(owner.X * _rows + owner.Y))] = input;
-                    borrowed = true;
-                }
-                foreach ((int x, int y, ushort ore) in writes) WriteOreOrWeb((x, y), ore);
-                if (FinishOwnerEdits(owner) is { } edits)
-                {
-                    Changes.Add(owner, edits);
-                    if (_region._decorationCandidates is { } candidates)
-                    {
-                        long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
-                        int top = _geometry.GetChunkStartY(owner);
-                        foreach ((int index, TileSnapshot tile) in edits)
-                            candidates.Observe(checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
-                    }
-                }
-                if (_oreWrites.Count == 0)
-                {
-                    _oreWrites = null;
-                    _blocks = Array.Empty<JungleBlock?>();
-                }
-            }
-            (int Index, TileSnapshot Tile)[]? result = Changes.GetValueOrDefault(owner);
-            if (borrowed && input != null)
-            {
-                // 发布已保存本 Pass 的稀疏改动，consumer 只继承图格，不继承写入归属。
-                input.Dirty.SetAll(false);
-                input.Modified.Clear();
-            }
-            else if (input != null && result != null)
-            {
-                foreach ((int index, TileSnapshot tile) in result) input.Tiles[index] = tile;
-            }
-            return result;
-        }
-
         internal readonly List<Rectangle> Structures = new();
-        private readonly int _version;
 
-        internal BatchField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField previous, int version, bool dungeonEntranceOnly = false) : base(region, ctx, previous,
-            version >= ChunkGenerator.RegionalVinesVersion && version == ctx.Chunk.GeneratorVersion ? new FinalGenerationRandom(region._regionSeed) :
+        internal BatchField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField previous, int version) : base(region, ctx, previous, version,
             version == ChunkGenerator.RegionalCleanUpDirtVersion && previous is BatchField shimmer ? shimmer._preparedDirtRandom : null)
         {
-            _previous = previous;
-            LiquidCount = previous.LiquidCount;
-            _version = version;
-            if (_random is FinalGenerationRandom exitRandom) region._exitRandom = exitRandom;
-            if (version <= ChunkGenerator.RegionalSpreadingGrassVersion)
-                _region._decorationCandidates ??= new LateDecorationCandidates(_settings, ChunkGeometry.FloorDiv(ctx.ChunkStartX, _settings.Width), _region._worldSurface, _region._holeSurfaceHigh);
             if (version >= ChunkGenerator.RegionalVinesVersion)
             {
                 _latePassSolid = (bool[])_settings.ResetSolidity.Clone();
@@ -196,14 +214,15 @@ internal sealed partial class RegionalTerrain
                 _region._finalPassIndex = new FinalPassIndex(_settings.Width, _settings.Height,
                     _settings.NoTraps || _settings.Anniversary || _settings.Drunk || _settings.NotTheBees || _settings.Good || _settings.Remix);
             }
+        }
+
+        internal void GenerateRemaining(ChunkGenContext ctx, bool dungeonEntranceOnly = false)
+        {
+            int version = _version;
             switch (version)
             {
                 case ChunkGenerator.RegionalMarbleVersion: GenerateStoneBiomes(true); break;
                 case ChunkGenerator.RegionalGraniteVersion: GenerateStoneBiomes(false); break;
-                case ChunkGenerator.RegionalDirtToMudVersion: GenerateDirtToMud(); break;
-                case ChunkGenerator.RegionalSiltVersion: GenerateSilt(); break;
-                case ChunkGenerator.RegionalShiniesVersion: GenerateShinies(); break;
-                case ChunkGenerator.RegionalWebsVersion: GenerateWebs(); break;
                 case ChunkGenerator.RegionalUnderworldVersion: GenerateUnderworld(); break;
                 case ChunkGenerator.RegionalCorruptionVersion: GenerateCorruption(); break;
                 case ChunkGenerator.RegionalLakesVersion: GenerateLakes(); break;
@@ -211,11 +230,7 @@ internal sealed partial class RegionalTerrain
                     GenerateDungeon(dungeonEntranceOnly);
                     if (dungeonEntranceOnly) return;
                     break;
-                case ChunkGenerator.RegionalSlushVersion: GenerateSlush(); break;
-                case ChunkGenerator.RegionalMountainCavesVersion: GenerateMountainCaves(); break;
                 case ChunkGenerator.RegionalBeachesVersion: GenerateBeaches(ctx); break;
-                case ChunkGenerator.RegionalGemsVersion: GenerateGems(); break;
-                case ChunkGenerator.RegionalGravitatingSandVersion: GenerateGravitatingSand(); break;
                 case ChunkGenerator.RegionalOceanCavesVersion: GenerateOceanCaves(); break;
                 case ChunkGenerator.RegionalShimmerVersion:
                     GenerateShimmer();
@@ -223,48 +238,44 @@ internal sealed partial class RegionalTerrain
                     break;
                 case ChunkGenerator.RegionalCleanUpDirtVersion: PublishDirtWallCleanup(); break;
                 case ChunkGenerator.RegionalPyramidsVersion: GeneratePyramids(); break;
-                case ChunkGenerator.RegionalDirtRockWallRunnerVersion: GenerateDirtRockWallRunner(); break;
                 case ChunkGenerator.RegionalLivingTreesVersion: GenerateLivingTrees(); break;
                 case ChunkGenerator.RegionalWoodTreeWallsVersion: GenerateWoodTreeWalls(); break;
                 case ChunkGenerator.RegionalAltarsVersion: GenerateAltars(); break;
-                case ChunkGenerator.RegionalWetJungleVersion: GenerateWetJungle(); break;
                 case ChunkGenerator.RegionalJungleTempleVersion: GenerateJungleTemple(_region.PyramidDungeonX ?? throw new InvalidOperationException("Jungle Temple requires the dungeon routing X.")); break;
                 case ChunkGenerator.RegionalHivesVersion: GenerateHives(); break;
                 case ChunkGenerator.RegionalJungleChestsVersion: GenerateJungleChests(_settings.JungleHut); break;
-                case ChunkGenerator.RegionalSettleLiquidsVersion: GenerateSettleLiquids(_settings.ReducedMaxLiquids, _settings.WorldGenActive && _settings.GeneratingWorld); break;
-                case ChunkGenerator.RegionalRemoveWaterFromSandVersion: GenerateRemoveWaterFromSand(); break;
+                case ChunkGenerator.RegionalSettleLiquidsVersion: SettleLiquidsPass.Generate(this, second: false); break;
                 case ChunkGenerator.RegionalOasisVersion: GenerateOasis(); break;
-                case ChunkGenerator.RegionalShellPilesVersion: GenerateShellPiles(_region._batch[ChunkGenerator.RegionalBeachesVersion - ChunkGenerator.RegionalMarbleVersion]!); break;
+                case ChunkGenerator.RegionalShellPilesVersion: GenerateShellPiles(_region.RequireBatch(ChunkGenerator.RegionalBeachesVersion)); break;
                 case ChunkGenerator.RegionalSmoothWorldVersion: GenerateSmoothWorld(CollectSmoothCandidates()); break;
-                case ChunkGenerator.RegionalWaterfallsVersion: GenerateWaterfalls(CurrentWetCells(), _region.DungeonState!.Value.CrackedType); break;
-                case ChunkGenerator.RegionalIceVersion: GenerateIce(CurrentWetCells()); break;
-                case ChunkGenerator.RegionalWallVarietyVersion: GenerateWallVariety(_region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion]!.ShimmerCenter!.Value, _region.DungeonState!.Value.CrackedType); break;
-                case ChunkGenerator.RegionalLifeCrystalsVersion: GenerateLifeCrystals(_region.DungeonState!.Value.CrackedType, _settings.StarGameMultiplier); break;
+                case ChunkGenerator.RegionalIceVersion: IcePass.Generate(this); break;
+                case ChunkGenerator.RegionalWallVarietyVersion: WallVarietyPass.Generate(this); break;
+                case ChunkGenerator.RegionalLifeCrystalsVersion: LifeCrystalsPass.Generate(this); break;
                 case ChunkGenerator.RegionalStatuesVersion:
                     GenerateStatues(Array.ConvertAll(_settings.StatueTiles, value => new Point(value & 0xffff, value >> 16)), _settings.TrappedStatues.ToHashSet(), _region.DungeonState!.Value.CrackedType, _settings.StarGameMultiplier);
                     break;
                 case ChunkGenerator.RegionalBuriedChestsVersion:
                     List<Rectangle> protectedAreas = new();
                     foreach (int source in new[] { ChunkGenerator.RegionalShimmerVersion, ChunkGenerator.RegionalHivesVersion, ChunkGenerator.RegionalJungleChestsVersion })
-                        protectedAreas.AddRange(_region._batch[source - ChunkGenerator.RegionalMarbleVersion]!.Structures);
+                        protectedAreas.AddRange(_region.RequireBatch(source).Structures);
                     ScatterBuriedChests(new CaveHouseInput(protectedAreas, _region.DesertState.Hive,
                         Array.ConvertAll(_settings.StatueTiles, value => new Point(value & 0xffff, value >> 16)),
                         _settings.TrappedStatues.ToHashSet(), _region.DungeonState!.Value.CrackedType, _settings.BastCount, _settings.BastLimit), _settings.StarGameMultiplier);
                     break;
                 case ChunkGenerator.RegionalSurfaceChestsVersion: GenerateSurfaceChests(); break;
                 case ChunkGenerator.RegionalJungleChestsPlacementVersion:
-                    GenerateJungleChestPlacement(_region._batch[ChunkGenerator.RegionalJungleChestsVersion - ChunkGenerator.RegionalMarbleVersion]!.JungleChestCenters, _settings.JungleItemCount);
+                    GenerateJungleChestPlacement(_region.RequireBatch(ChunkGenerator.RegionalJungleChestsVersion).JungleChestCenters, _settings.JungleItemCount);
                     break;
                 case ChunkGenerator.RegionalWaterChestsVersion:
-                    GenerateWaterChests(_region._batch[ChunkGenerator.RegionalOceanCavesVersion - ChunkGenerator.RegionalMarbleVersion]!.OceanCaveTreasure);
+                    GenerateWaterChests(_region.RequireBatch(ChunkGenerator.RegionalOceanCavesVersion).OceanCaveTreasure);
                     break;
                 case ChunkGenerator.RegionalSpiderCavesVersion: GenerateSpiderCaves(_region.DungeonState!.Value.CrackedType); break;
                 case ChunkGenerator.RegionalGemCavesVersion: GenerateGemCaves(_region.DungeonState!.Value.CrackedType, _settings.StarGameMultiplier); break;
                 case ChunkGenerator.RegionalMossVersion:
-                    GenerateMoss(_region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion]!.ShimmerCenter!.Value, PreviousMossCells(), _region.DungeonState!.Value.CrackedType);
+                    GenerateMoss(_region.RequireBatch(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter!.Value, PreviousMossCells(), _region.DungeonState!.Value.CrackedType);
                     break;
                 case ChunkGenerator.RegionalTempleVersion:
-                    BatchField temple = _region._batch[ChunkGenerator.RegionalJungleTempleVersion - ChunkGenerator.RegionalMarbleVersion]!;
+                    BatchField temple = _region.RequireBatch(ChunkGenerator.RegionalJungleTempleVersion);
                     FurnishTemple(temple.TempleBounds, temple.TempleRooms);
                     break;
                 case ChunkGenerator.RegionalCaveWallsVersion: GenerateCaveWalls(_region.DungeonState!.Value.CrackedType); break;
@@ -293,30 +304,29 @@ internal sealed partial class RegionalTerrain
                         HouseCount = 0, Low = _region._decorationSurfaceLow, High = _region._holeSurfaceHigh, Surface = _region.Surface[^1], RockLow = _region._decorationRockLow,
                         JungleMin = _settings.JungleMinX, JungleMax = _settings.JungleMaxX, Copper = _settings.Copper, Iron = _settings.Iron,
                         OreCapacity = _settings.OrePatchCapacity, LavaLine = _region._holeLavaLine, CrackedBrick = _region.DungeonState!.Value.CrackedType,
-                        Shimmer = _region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion]!.ShimmerCenter!.Value,
+                        Shimmer = _region.RequireBatch(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter!.Value,
                         StarMultiplier = _settings.StarGameMultiplier
                     });
                     break;
                 case ChunkGenerator.RegionalSpawnPointVersion: FindSpawnPoint(_settings.BeachBordersWidth); break;
-                case ChunkGenerator.RegionalGrassWallVersion: GenerateGrassWall(_region.CaveCounts.Count); break;
+                case ChunkGenerator.RegionalGrassWallVersion: GrassWallPass.Generate(this); break;
                 case ChunkGenerator.RegionalGuideVersion: break; // NPC 仅在初始活动窗口投影完成后创建。
                 case ChunkGenerator.RegionalSunflowersVersion: GenerateSunflowers(); break;
                 case ChunkGenerator.RegionalPlantingTreesVersion: GeneratePlantingTrees(); break;
                 case ChunkGenerator.RegionalHerbsVersion: GenerateHerbs(); break;
                 case ChunkGenerator.RegionalDyePlantsVersion: GenerateDyePlants(); break;
                 case ChunkGenerator.RegionalWebsAndHoneyVersion: GenerateWebsAndHoney(); break;
-                case ChunkGenerator.RegionalWeedsVersion: GenerateWeeds(_settings.Halloween); break;
+                case ChunkGenerator.RegionalWeedsVersion: WeedsPass.Generate(this); break;
                 case ChunkGenerator.RegionalGlowingMushroomsVersion: GenerateMushroomsAndJunglePlants(); break;
                 case ChunkGenerator.RegionalJunglePlantsVersion: GenerateJunglePlants(); break;
                 case ChunkGenerator.RegionalVinesVersion: GenerateVines(); break;
                 case ChunkGenerator.RegionalFlowersVersion: GenerateFlowers(); break;
                 case ChunkGenerator.RegionalMushroomsVersion: GenerateMushrooms(); break;
-                case ChunkGenerator.RegionalGemsInIceBiomeVersion: GenerateIceGems(); break;
-                case ChunkGenerator.RegionalRandomGemsVersion: GenerateRandomGems(); break;
-                case ChunkGenerator.RegionalMossGrassVersion: GenerateMossGrass(); break;
-                case ChunkGenerator.RegionalJungleMudWallsVersion: GenerateJungleMudWalls(); break;
+                case ChunkGenerator.RegionalGemsInIceBiomeVersion: GemsInIceBiomePass.Generate(this); break;
+                case ChunkGenerator.RegionalRandomGemsVersion: RandomGemsPass.Generate(this); break;
+                case ChunkGenerator.RegionalMossGrassVersion: MossGrassPass.Generate(this); break;
                 case ChunkGenerator.RegionalLarvaVersion: PlaceHiveLarvae(); break;
-                case ChunkGenerator.RegionalSettleLiquidsAgainVersion: GenerateSettleLiquids(_settings.ReducedMaxLiquids, _settings.WorldGenActive && _settings.GeneratingWorld); break;
+                case ChunkGenerator.RegionalSettleLiquidsAgainVersion: SettleLiquidsPass.Generate(this, second: true); break;
                 case ChunkGenerator.RegionalCactusPalmCoralVersion: GenerateCoastalPlants(); break;
                 case ChunkGenerator.RegionalTileCleanupVersion: GenerateTileCleanup(); break;
                 case ChunkGenerator.RegionalLihzahrdAltarsVersion: GenerateLihzahrdAltars(); break;
@@ -331,82 +341,7 @@ internal sealed partial class RegionalTerrain
                 _region.CaveCounts = (_caveCount, _caveLimit, _caveRock, _caveIce, _caveSand, _caveLava, _caveShroom);
             if (version == ChunkGenerator.RegionalMossVersion && (!_settings.NotTheBees || _settings.Remix))
                 _region.MossState = (_mossPalette, _neonMoss, _mossTile, _mossWall);
-            if ((version is >= ChunkGenerator.RegionalBuriedChestsVersion and <= ChunkGenerator.RegionalPilesVersion || version >= ChunkGenerator.RegionalVinesVersion) && LastMaterialMerge is Edge merged)
-                _region.InitialMerge = ((merged & Edge.Up) != 0, (merged & Edge.Down) != 0, (merged & Edge.Left) != 0, (merged & Edge.Right) != 0);
-            if (_oreWrites == null) FinishEdits(Changes.Add);
-            if (_region._latePassIndex is { } latePass)
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
-                {
-                    long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
-                    int top = _geometry.GetChunkStartY(owner);
-                    foreach ((int index, TileSnapshot tile) in edits) ObserveLatePass(latePass, checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
-                }
-            if (_region._decorationCandidates is { } candidatesAfter && version < ChunkGenerator.RegionalSpreadingGrassVersion)
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
-                {
-                    long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + owner.X), owner.Y));
-                    int top = _geometry.GetChunkStartY(owner);
-                    foreach ((int index, TileSnapshot tile) in edits) candidatesAfter.Observe(checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
-                }
-        }
-
-        protected override JungleBlock LoadInput(ChunkCoord key)
-        {
-            JungleBlock block = ReadOwnerInputBefore(key, _version);
-            ObserveOwnerInput(key, block);
-            return block;
-        }
-
-        private void ObserveOwnerInput(ChunkCoord key, JungleBlock block)
-        {
-            if (_region._decorationCandidates is { } candidates && _version <= ChunkGenerator.RegionalSpreadingGrassVersion && _region._indexedDecorationOwners.Add(key))
-            {
-                long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + key.X), key.Y));
-                int top = _geometry.GetChunkStartY(key);
-                for (int index = 0; index < block.Tiles.Length; index++)
-                    candidates.Observe(checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
-            }
-            // Weeds 已按母本读取每列，各 owner 首次物化时建立后续候选，无需再读一次前缀。
-            if (_region._latePassIndex is { } latePass && latePass.Owners.Add(key))
-            {
-                long left = _geometry.GetChunkStartX(new ChunkCoord(checked(_firstChunk + key.X), key.Y));
-                int top = _geometry.GetChunkStartY(key);
-                for (int index = 0; index < block.Tiles.Length; index++)
-                    ObserveLatePass(latePass, checked(left + index / _geometry.Height), top + index % _geometry.Height, block.Tiles[index]);
-            }
-        }
-
-        // 在 _desertLock 内读取目标版本的入口。历史游标只前进，回读不登记装饰候选。
-        internal JungleBlock ReadOwnerInputBefore(ChunkCoord key, int version)
-        {
-            if (version < ChunkGenerator.RegionalMarbleVersion || version > _version)
-                throw new ArgumentOutOfRangeException(nameof(version));
-            _region.BatchInputRead?.Invoke(version, new ChunkCoord(checked(_firstChunk + key.X), key.Y));
-            if (!_region._batchInputs.TryGetValue(key, out BatchInputHistory? history))
-            {
-                history = new BatchInputHistory();
-                _region._batchInputs.Add(key, history);
-            }
-            JungleBlock block = base.LoadInput(key);
-            // 先补齐已发布的完整前缀，再把同一块借给尚未物化的 owner。
-            foreach ((int layerVersion, (int Index, TileSnapshot Tile)[] edits) in history.Layers)
-            {
-                if (layerVersion >= version) break;
-                foreach ((int index, TileSnapshot tile) in edits) block.Tiles[index] = tile;
-            }
-            while (history.NextVersion < version)
-            {
-                BatchField prior = _region._batch[history.NextVersion - ChunkGenerator.RegionalMarbleVersion]!;
-                if (prior.ReadChanges(key, block) is { } changes)
-                    history.Layers.Add((history.NextVersion, changes));
-                if (history.NextVersion == ChunkGenerator.RegionalCorruptionVersion && _region._evilSurface.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? surface))
-                {
-                    history.Layers.Add((history.NextVersion, surface));
-                    foreach ((int index, TileSnapshot tile) in surface) block.Tiles[index] = tile;
-                }
-                history.NextVersion++;
-            }
-            return block;
+            Publish();
         }
     }
 }

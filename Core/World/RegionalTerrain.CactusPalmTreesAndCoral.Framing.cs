@@ -18,7 +18,7 @@ internal sealed partial class RegionalTerrain
 
         private void PrepareCoastalFraming()
         {
-            BatchField piles = _region._batch[ChunkGenerator.RegionalPilesVersion - ChunkGenerator.RegionalMarbleVersion]!;
+            BatchField piles = _region.RequireBatch(ChunkGenerator.RegionalPilesVersion);
             _lateInput = piles._lateInput;
             _lateSolid = (bool[])piles._lateSolid.Clone();
             for (int prior = ChunkGenerator.RegionalPilesVersion + 1; prior < _version; prior++)

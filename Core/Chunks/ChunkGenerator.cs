@@ -297,7 +297,6 @@ public sealed class ChunkGenerator : IChunkGenerator
 		// 执行从当前阶段到目标阶段之间的所有 Pass
 		_pipeline.ExecuteUpToCategory(ctx, chunk.GenerationStage, targetStage);
 
-		// 更新阶段标记
 		chunk.GenerationStage = targetStage;
 		chunk.GeneratorVersion = ActiveVersion;
 
@@ -350,14 +349,14 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new GranitePass(true));
 
 		// === 阶段5: 材质替换 ===
-		pipeline.AddPass(new DirtToMudPass(true));
-		pipeline.AddPass(new SiltPass(true));
+		pipeline.AddPass(new DirtToMudPass());
+		pipeline.AddPass(new SiltPass());
 
 		// === 阶段6: 矿石 ===
-		pipeline.AddPass(new ShiniesPass(true));
+		pipeline.AddPass(new ShiniesPass());
 
 		// === 阶段7: 蛛网/地狱 ===
-		pipeline.AddPass(new WebsPass(true));
+		pipeline.AddPass(new WebsPass());
 		pipeline.AddPass(new UnderworldPass(RegionalUnderworldVersion));
 
 		// === 阶段8: 邪恶群系 ===
@@ -368,38 +367,38 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new DungeonPass(true));
 
 		// === 阶段10: 后续群系修饰 ===
-		pipeline.AddPass(new SlushPass(true));
-		pipeline.AddPass(new MountainCavesPass(true));
+		pipeline.AddPass(new SlushPass());
+		pipeline.AddPass(new MountainCavesPass());
 		pipeline.AddPass(new BeachesPass(true));
-		pipeline.AddPass(new GemsPass(true));
-		pipeline.AddPass(new GravitatingSandPass(true));
+		pipeline.AddPass(new GemsPass());
+		pipeline.AddPass(new GravitatingSandPass());
 		pipeline.AddPass(new OceanCavesPass(true));
 		pipeline.AddPass(new ShimmerPass(RegionalShimmerVersion));
 		pipeline.AddPass(new CleanUpDirtPass(RegionalCleanUpDirtVersion));
 
 		// === 阶段11: 特殊结构 ===
 		pipeline.AddPass(new PyramidsPass(RegionalPyramidsVersion));
-		pipeline.AddPass(new DirtRockWallRunnerPass(RegionalDirtRockWallRunnerVersion));
+		pipeline.AddPass(new DirtRockWallRunnerPass());
 		pipeline.AddPass(new LivingTreesPass(RegionalLivingTreesVersion));
 		pipeline.AddPass(new LivingTreesPass(RegionalWoodTreeWallsVersion, woodTreeWalls: true));
 		pipeline.AddPass(new AltarsPass(RegionalAltarsVersion));
-		pipeline.AddPass(new WetJunglePass(RegionalWetJungleVersion));
+		pipeline.AddPass(new WetJunglePass());
 		pipeline.AddPass(new JungleTemplePass(RegionalJungleTempleVersion));
 		pipeline.AddPass(new HivesPass(RegionalHivesVersion));
 		pipeline.AddPass(new JungleChestsPass(RegionalJungleChestsVersion));
 
 		// === 阶段12: 液体结算 ===
-		pipeline.AddPass(new SettleLiquidsPass(RegionalSettleLiquidsVersion));
-		pipeline.AddPass(new RemoveWaterFromSandPass(RegionalRemoveWaterFromSandVersion));
+		pipeline.AddPass(new SettleLiquidsPass());
+		pipeline.AddPass(new RemoveWaterFromSandPass());
 		pipeline.AddPass(new OasisPass(RegionalOasisVersion));
 		pipeline.AddPass(new ShellPilesPass(RegionalShellPilesVersion));
 		pipeline.AddPass(new SmoothWorldPass(RegionalSmoothWorldVersion));
-		pipeline.AddPass(new WaterfallsPass(RegionalWaterfallsVersion));
+		pipeline.AddPass(new WaterfallsPass());
 
 		// === 阶段13: 冰/墙/水晶 ===
-		pipeline.AddPass(new IcePass(RegionalIceVersion));
-		pipeline.AddPass(new WallVarietyPass(RegionalWallVarietyVersion));
-		pipeline.AddPass(new LifeCrystalsPass(RegionalLifeCrystalsVersion));
+		pipeline.AddPass(new IcePass());
+		pipeline.AddPass(new WallVarietyPass());
+		pipeline.AddPass(new LifeCrystalsPass());
 		pipeline.AddPass(new StatuesPass(RegionalStatuesVersion));
 
 		// === 阶段14: 宝箱 ===
@@ -433,7 +432,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 		// === 阶段19: 出生点/墙/向导 ===
 		pipeline.AddPass(new SpawnPointPass());
-		pipeline.AddPass(new GrassWallPass(RegionalGrassWallVersion));
+		pipeline.AddPass(new GrassWallPass());
 		pipeline.AddPass(new SunflowersPass(RegionalSunflowersVersion));
 
 		// === 阶段20: 植被 ===
@@ -441,20 +440,20 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new HerbsPass(RegionalHerbsVersion));
 		pipeline.AddPass(new DyePlantsPass(RegionalDyePlantsVersion));
 		pipeline.AddPass(new WebsAndHoneyPass(RegionalWebsAndHoneyVersion));
-		pipeline.AddPass(new WeedsPass(RegionalWeedsVersion));
+		pipeline.AddPass(new WeedsPass());
 		pipeline.AddPass(new GlowingMushroomsPass(RegionalGlowingMushroomsVersion));
 		pipeline.AddPass(new JunglePlantsPass(RegionalJunglePlantsVersion));
 		pipeline.AddPass(new VinesPass(RegionalVinesVersion));
 		pipeline.AddPass(new FlowersPass(RegionalFlowersVersion));
 		pipeline.AddPass(new MushroomsPass(RegionalMushroomsVersion));
-		pipeline.AddPass(new GemsInIceBiomePass(RegionalGemsInIceBiomeVersion));
-		pipeline.AddPass(new RandomGemsPass(RegionalRandomGemsVersion));
-		pipeline.AddPass(new MossGrassPass(RegionalMossGrassVersion));
-		pipeline.AddPass(new MudWallsInJunglePass(RegionalJungleMudWallsVersion));
+		pipeline.AddPass(new GemsInIceBiomePass());
+		pipeline.AddPass(new RandomGemsPass());
+		pipeline.AddPass(new MossGrassPass());
+		pipeline.AddPass(new MudWallsInJunglePass());
 		pipeline.AddPass(new HivesPass(HivesPass.Observation.Larva, RegionalLarvaVersion));
 
 		// === 阶段21: 最终修饰 ===
-		pipeline.AddPass(new SettleLiquidsAgainPass(RegionalSettleLiquidsAgainVersion));
+		pipeline.AddPass(new SettleLiquidsAgainPass());
 		pipeline.AddPass(new CactusPalmCoralPass(RegionalCactusPalmCoralVersion));
 		pipeline.AddPass(new TileCleanupPass(RegionalTileCleanupVersion));
 		pipeline.AddPass(new JungleTemplePass(JungleTemplePass.Observation.Altars, RegionalLihzahrdAltarsVersion));

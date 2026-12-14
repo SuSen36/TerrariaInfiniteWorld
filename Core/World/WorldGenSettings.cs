@@ -19,19 +19,14 @@ public sealed class WorldGenSettings
 	/// <summary>岩层基准 Y。</summary>
 	public double RockLayer { get; }
 
-	/// <summary>世界最大 Y。</summary>
 	public int MaxTilesY { get; }
 
-	/// <summary>水域线 Y。</summary>
 	public int WaterLine { get; }
 
-	/// <summary>岩浆线 Y。</summary>
 	public int LavaLine { get; }
 
-	/// <summary>是否血腥世界。</summary>
 	public bool Crimson { get; }
 
-	/// <summary>生成器版本号。</summary>
 	public int GeneratorVersion { get; }
 	public TerrainRegionSettings? Regions { get; init; }
 	public DungeonEntranceIndex? DungeonEntrances { get; init; }

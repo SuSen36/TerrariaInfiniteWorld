@@ -18,12 +18,12 @@ internal sealed partial class RegionalTerrain
             _desert ??= new DesertField(this, ctx);
             field = _islands ??= new IslandField(this, ctx, _desert);
         }
-        int start = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord key = ctx.Geometry.GetChunkCoord(start, ctx.ChunkStartY);
-        if (!houses && field.Edits.TryGetValue(key, out JungleBlock? block))
+        int start = ctx.RegionStartX;
+        ChunkCoord key = ctx.RegionOwner;
+        if (!houses && field.Changes.TryGetValue(key, out (int Index, TileSnapshot Tile)[]? changes))
         {
-            foreach (int index in block.Modified)
-                ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, block.Tiles[index]);
+            foreach ((int index, TileSnapshot tile) in changes)
+                ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
         }
         if (!houses && field.Water.TryGetValue(key, out List<(int X, int Y, int Order)>? queue))
         {

@@ -33,7 +33,6 @@ public class BiomeData
 	/// <summary>地形类型权重：峡谷的相对概率。</summary>
 	public int ValleyWeight { get; set; } = 20;
 
-	// --- 图格替换表 ---
 	// 从上到下分层：ON_FLOOR → 泥土层 → 岩层顶部（sub-surface）→ 岩层深处
 	// 每层有 tile 和 wall 两种替换
 
@@ -70,30 +69,22 @@ public class BiomeData
 	/// </summary>
 	public Dictionary<ushort, ushort> DeepLayerTileReplacements { get; } = new();
 
-	// --- 墙壁替换表 ---
 	public Dictionary<ushort, ushort> DirtLayerWallReplacements { get; } = new();
 	public Dictionary<ushort, ushort> SubSurfaceWallReplacements { get; } = new();
 	public Dictionary<ushort, ushort> RockLayerWallReplacements { get; } = new();
 
-	// --- 地形参数 ---
 	public List<BiomeTerrainInfo> Terrains { get; } = new();
 
-	// --- 树木信息 ---
 	public BiomeTreeInfo TreeInfo { get; set; } = new();
 
-	// --- 蘑菇信息 ---
 	public BiomeMushroomInfo MushroomInfo { get; set; } = new();
 
-	// --- 建筑信息 ---
 	public List<BiomeBuildingInfo> Buildings { get; } = new();
 
-	// --- 矿物组名 ---
 	public string OreGroupName { get; set; } = "default";
 
-	// --- 子群系 ---
 	public List<BiomeSubBiomeInfo> SubBiomes { get; } = new();
 
-	// --- 液体信息 ---
 	public BiomeLiquidInfo LiquidInfo { get; set; } = new();
 
 	// --- 装饰密度（兼容旧字段）---
@@ -101,7 +92,6 @@ public class BiomeData
 	public double FlowerDensity { get; set; }
 	public double VineDensity { get; set; }
 
-	// --- 草地覆盖 ---
 	public bool HasGrassCover { get; set; } = true;
 
 	public BiomeData(BiomeType type, string name)
@@ -111,7 +101,6 @@ public class BiomeData
 	}
 }
 
-/// <summary>群系分类。</summary>
 public enum BiomeCategory
 {
 	Surface,
@@ -163,10 +152,8 @@ public class BiomeBuildingInfo
 	/// <summary>建筑类型标识（对应 StructureType 枚举）。</summary>
 	public StructureType StructureType { get; set; }
 
-	/// <summary>生成密度。</summary>
 	public double Density { get; set; }
 
-	/// <summary>是否修正到地表线。</summary>
 	public bool FixSurfaceLine { get; set; } = true;
 
 	/// <summary>建筑在 chunk 内的 X 起始范围（局部坐标）。</summary>
@@ -182,13 +169,10 @@ public class BiomeBuildingInfo
 /// </summary>
 public class BiomeSubBiomeInfo
 {
-	/// <summary>子群系类型。</summary>
 	public BiomeType BiomeType { get; set; }
 
-	/// <summary>最小宽度。</summary>
 	public int MinSize { get; set; } = 100;
 
-	/// <summary>最大宽度。</summary>
 	public int MaxSize { get; set; } = 300;
 
 	/// <summary>子群系 X 起始范围（局部坐标）。</summary>
@@ -209,7 +193,6 @@ public class BiomeLiquidInfo
 	/// <summary>液体类型：0=无, 1=水, 2=岩浆, 3=蜂蜜。</summary>
 	public int LiquidType { get; set; }
 
-	/// <summary>液体池最大深度。</summary>
 	public int MaxDepth { get; set; } = 500;
 }
 
@@ -218,7 +201,6 @@ public class BiomeLiquidInfo
 /// </summary>
 public enum StructureType
 {
-	// --- 地表结构 ---
 	MiniHouse,
 	Pyramid,
 	LivingTree,
@@ -227,7 +209,6 @@ public enum StructureType
 	AuroraPalace,
 	MonumentOcean,
 
-	// --- 地下结构 ---
 	Dungeon,
 	JungleTemple,
 	Hives,
@@ -244,11 +225,9 @@ public enum StructureType
 	CabinTainted,
 	CabinDesert,
 
-	// --- 地狱结构 ---
 	NetherFortress,
 	Hellforge,
 
-	// --- 微型结构 ---
 	TrapDart,
 	TrapBoulder,
 	Statue,

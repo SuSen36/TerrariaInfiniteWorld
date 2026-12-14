@@ -1,213 +1,174 @@
 using System;
+using System.Collections.Generic;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
-/// <summary>
-/// 地表草墙。对应原版 "Grass Wall"（AddGenPasses 第 74 项，WorldGen.cs:15152）。
-///
-/// 原版分两轮：
-///   1. 逐格 1/4 概率：若该格是草(2) 且墙是泥土墙(2) 或草墙(63)，并且邻域存在
-///      「无墙且非实心」的格，就把邻域里「墙 2 或 15 且非实心」的格蔓成草墙(63)；
-///   2. 逐格：草墙(63) 有 1/10 概率变成另一档草墙(65)；泥土(0) 的邻域只要有墙 63/65
-///      就执行一次普通草蔓延。
-///
-/// 无限世界：两轮都只遍历本 chunk；「邻域」在 chunk 边界处按已生成的部分处理，
-/// 不跨 chunk 读取，因此不会因为邻 chunk 未生成而把草墙切断在一条直线上。
-/// </summary>
 public sealed class GrassWallPass : ChunkGenPass
 {
-    private const ushort DirtWall = 2;
-    private const ushort DirtWallAlt = 15;
-    private const ushort GrassWall = 63;
-    private const ushort GrassWallAlt = 65;
-
-    private const int SaltRoll = 8801;
-
-    private readonly int _regionalVersion;
-
-    public GrassWallPass() : this(0)
+    internal const int DirtCountLimit = 3500;
+    private const int WallSpreadLimit = 5000;
+    private const int CountMargin = 50;
+    private const int DecorationMargin = 5;
+    private const int SurfaceInset = 10;
+    private const int CardinalLinkCount = 4;
+    private static readonly (int X, int Y)[] DirtLinks =
     {
-    }
+        (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1), (-2, 0), (2, 0)
+    };
 
-    internal GrassWallPass(int regionalVersion)
+    public GrassWallPass()
         : base("Grass Wall", 0.5f,
             category: PassCategory.SurfaceDecoration,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-    }
-
-    private void ApplyLegacy(ChunkGenContext ctx)
-    {
-        SpreadGrassWall(ctx);
-        FinishGrassWall(ctx);
-    }
-
-    /// <summary>
-    /// 原版第一轮：草块 + 泥/草墙，邻域有空气时把泥墙蔓成草墙。
-    /// </summary>
-    private static void SpreadGrassWall(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        int surfaceY = (int)ctx.WorldSurfaceBase;
-
-        for (int x = 0; x < width; x++)
+        RegionalTerrain region = ctx.Region;
+        ILateGrowthContext input;
+        lock (region.GenerationLock)
         {
-            int startY = Math.Max(0, surfaceY - ctx.ChunkStartY);
-            for (int y = startY; y < height; y++)
+            input = (ILateGrowthContext)region.FeatureInput(ctx, ChunkGenerator.RegionalGrassWallVersion);
+            if (!input.Published)
             {
-                long globalX = ctx.ChunkStartX + x;
-                int globalY = ctx.ChunkStartY + y;
-                if (ctx.Hash(globalX * 31L + globalY, SaltRoll) % 4 != 0)
-                {
-                    continue;
-                }
+                Generate(input);
+                input.Publish();
+            }
+        }
 
-                TileSnapshot tile = ctx.Chunk[x, y];
-                if (!tile.HasTile || tile.TileType != TileID.Grass)
-                {
-                    continue;
-                }
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
+    }
 
-                if (tile.WallType != DirtWall && tile.WallType != GrassWall)
-                {
-                    continue;
-                }
+    internal static void Generate(ILateGrowthContext input)
+    {
+        RegionalTerrain region = input.Region;
+        TerrainRegionSettings settings = region.Settings;
+        Random random = input.Random;
+        int surface = region.WorldLayers.Surface;
+        int countRight = settings.Width - CountMargin, countBottom = surface - SurfaceInset;
+        int decorationRight = settings.Width - DecorationMargin, decorationBottom = surface - 1;
+        int floodRight = settings.Width - 1, floodBottom = settings.Height - 1;
+        Stack<(int X, int Y)> frontier = new();
+        Queue<(int X, int Y)> pending = new();
+        HashSet<(int X, int Y)> visited = new();
+        int count = region.CaveCounts.Count;
 
-                if (!HasOpenNeighbour(ctx, x, y))
-                {
-                    continue;
-                }
+        for (int x = CountMargin; x < countRight; x++)
+        for (int y = 0; y < countBottom; y++)
+        {
+            // 首轮对所有位置取随机数，候选筛选必须在抽样之后。
+            if (random.Next(4) != 0) continue;
+            ref readonly TileSnapshot tile = ref input.Cell(x, y);
+            if (!tile.HasTile || tile.TileType != TileID.Grass || tile.WallType is not (2 or 63)) continue;
 
-                for (int dx = -1; dx <= 1; dx++)
+            bool exposed = false;
+            (int X, int Y) start = (-1, -1);
+            for (int col = x - 1; col <= x + 1; col++)
+            for (int row = y - 1; row <= y + 1; row++)
+            {
+                ushort wall = input.Cell(col, row).WallType;
+                if (wall is not (0 or 2 or 15) || input.DecorationSolid(col, row)) continue;
+                if (wall == 0) exposed = true;
+                else start = (col, row);
+            }
+            if (!exposed || start.X < 0) continue;
+
+            count = CountDirt(start);
+            if (count < DirtCountLimit)
+            {
+                ushort wall = (ushort)(settings.DontStarve && random.Next(3) != 0 ? 62 : 63);
+                SpreadWall(start, wall);
+            }
+        }
+
+        for (int x = DecorationMargin; x < decorationRight; x++)
+        for (int y = SurfaceInset; y < decorationBottom; y++)
+        {
+            ref readonly TileSnapshot tile = ref input.Cell(x, y);
+            if (tile.WallType == 63 && random.Next(10) == 0) input.Cell(x, y, true).WallType = 65;
+            if (!tile.HasTile || tile.TileType != TileID.Dirt) continue;
+
+            bool grassy = false;
+            for (int col = x - 1; col <= x + 1 && !grassy; col++)
+            for (int row = y - 1; row <= y + 1; row++)
+            {
+                if (input.Cell(col, row).WallType is not (63 or 65)) continue;
+                grassy = true;
+                break;
+            }
+            if (grassy) input.SpreadGrass(x, y, TileID.Dirt, TileID.Grass);
+        }
+        region.GrassWallCount = (count, DirtCountLimit);
+
+        int CountDirt((int X, int Y) start)
+        {
+            frontier.Clear();
+            visited.Clear();
+            frontier.Push(start);
+            int dirtCount = 0;
+            while (dirtCount < DirtCountLimit && frontier.TryPop(out (int X, int Y) next))
+            {
+                (int x, int y) = next;
+                if (x <= 1 || x >= floodRight || y <= 1 || y >= floodBottom)
                 {
-                    for (int dy = -1; dy <= 1; dy++)
+                    dirtCount = DirtCountLimit;
+                    break;
+                }
+                // 深度优先在出栈时登记，保留先遇到禁区还是计数上限的原顺序。
+                if (!visited.Add(next)) continue;
+                ref readonly TileSnapshot tile = ref input.Cell(x, y);
+                if (tile.HasTile && tile.TileType is 147 or 161 || tile.WallType is 244 or 83 or 3 or 187 or 216)
+                {
+                    dirtCount = DirtCountLimit;
+                    break;
+                }
+                if (tile.WallType is not (2 or 59) || input.DecorationSolid(x, y)) continue;
+
+                dirtCount++;
+                for (int i = DirtLinks.Length - 1; i >= 0; i--)
+                    frontier.Push((x + DirtLinks[i].X, y + DirtLinks[i].Y));
+            }
+            return dirtCount;
+        }
+
+        void SpreadWall((int X, int Y) start, ushort wall)
+        {
+            bool stopsAtAir = settings.DecorationRules.WallSpreadStopsAtAir[wall];
+            int linkCount = stopsAtAir ? DirtLinks.Length : CardinalLinkCount;
+            pending.Clear();
+            visited.Clear();
+            if (start.X >= 1 && start.X < floodRight && start.Y >= 1 && start.Y < floodBottom)
+            {
+                visited.Add(start);
+                pending.Enqueue(start);
+            }
+            int spreadCount = 0;
+            while (pending.TryDequeue(out (int X, int Y) next))
+            {
+                (int x, int y) = next;
+                ushort currentWall = input.Cell(x, y).WallType;
+                if (currentWall == wall || settings.DecorationRules.ProtectedWalls[currentWall]) continue;
+                if (!input.DecorationSolid(x, y))
+                {
+                    if (stopsAtAir && currentWall == 0 || ++spreadCount >= WallSpreadLimit) continue;
+                    // 广度优先只保留每格首次入队的位置，限额内的写入顺序不变。
+                    for (int i = 0; i < linkCount; i++)
                     {
-                        int nx = x + dx;
-                        int ny = y + dy;
-                        if (nx < 0 || nx >= width || ny < 0 || ny >= height)
-                        {
-                            continue;
-                        }
-
-                        TileSnapshot neighbour = ctx.Chunk[nx, ny];
-                        if (neighbour.HasTile)
-                        {
-                            continue;
-                        }
-
-                        if (neighbour.WallType != DirtWall && neighbour.WallType != DirtWallAlt)
-                        {
-                            continue;
-                        }
-
-                        neighbour.WallType = GrassWall;
-                        ctx.Chunk[nx, ny] = neighbour;
+                        (int col, int row) = (x + DirtLinks[i].X, y + DirtLinks[i].Y);
+                        if (col < 1 || col >= floodRight || row < 1 || row >= floodBottom || !visited.Add((col, row))) continue;
+                        pending.Enqueue((col, row));
                     }
                 }
+                input.Cell(x, y, true).WallType = wall;
             }
         }
-    }
-
-    /// <summary>
-    /// 原版第二轮：草墙有 1/10 换成另一档，泥土邻域有草墙时长草。
-    /// </summary>
-    private static void FinishGrassWall(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        int surfaceY = (int)ctx.WorldSurfaceBase;
-
-        for (int x = 0; x < width; x++)
-        {
-            int startY = Math.Max(0, surfaceY - ctx.ChunkStartY);
-            for (int y = startY + 10; y < height; y++)
-            {
-                long globalX = ctx.ChunkStartX + x;
-                int globalY = ctx.ChunkStartY + y;
-                TileSnapshot tile = ctx.Chunk[x, y];
-
-                if (tile.WallType == GrassWall && ctx.Hash(globalX * 31L + globalY, SaltRoll + 1) % 10 == 0)
-                {
-                    tile.WallType = GrassWallAlt;
-                    ctx.Chunk[x, y] = tile;
-                    continue;
-                }
-
-                if (!tile.HasTile || tile.TileType != TileID.Dirt)
-                {
-                    continue;
-                }
-
-                if (HasGrassWallNeighbour(ctx, x, y))
-                {
-                    GrassSpreadChunkProxy(ctx, x, y);
-                }
-            }
-        }
-    }
-
-    private static void GrassSpreadChunkProxy(ChunkGenContext ctx, int localX, int localY)
-    {
-        TileSnapshot tile = ctx.Chunk[localX, localY];
-        tile.TileType = TileID.Grass;
-        ctx.Chunk[localX, localY] = tile;
-    }
-
-    private static bool HasOpenNeighbour(ChunkGenContext ctx, int localX, int localY)
-    {
-        for (int dx = -1; dx <= 1; dx++)
-        {
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                int x = localX + dx;
-                int y = localY + dy;
-                if (x < 0 || x >= ctx.Geometry.Width || y < 0 || y >= ctx.Geometry.Height)
-                {
-                    continue;
-                }
-
-                TileSnapshot tile = ctx.Chunk[x, y];
-                if (!tile.HasTile && tile.WallType == 0)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasGrassWallNeighbour(ChunkGenContext ctx, int localX, int localY)
-    {
-        for (int dx = -1; dx <= 1; dx++)
-        {
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                int x = localX + dx;
-                int y = localY + dy;
-                if (x < 0 || x >= ctx.Geometry.Width || y < 0 || y >= ctx.Geometry.Height)
-                {
-                    continue;
-                }
-
-                ushort wall = ctx.Chunk[x, y].WallType;
-                if (wall == GrassWall || wall == GrassWallAlt)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

@@ -2,7 +2,6 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.Chunks;
 
-/// <summary>结构跨区块放置器。</summary>
 public static class StructurePlacer
 {
 	/// <summary>

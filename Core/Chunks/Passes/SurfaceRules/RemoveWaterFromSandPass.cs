@@ -1,139 +1,67 @@
 using System;
+using System.Collections.Generic;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
-/// <summary>
-/// 旧生成路径只检查当前区块内的列片段。第52项母本以区域边缘内缩400格和从第100行起的首个活动格为准。区域规则 DrainSurfaceSandColumn 需要完整前序输入及候选列。
-/// </summary>
 public sealed class RemoveWaterFromSandPass : ChunkGenPass
 {
-    /// <summary>原版 `for (int j = 100; ...)`：扫描与回清的行号下界。</summary>
-    private const int ScanTopY = 100;
-
-    private readonly int _regionalVersion;
-
-    public RemoveWaterFromSandPass() : this(0)
-    {
-    }
-
-    public RemoveWaterFromSandPass(int regionalVersion)
+    public RemoveWaterFromSandPass()
         : base("Remove Water From Sand", 0.4f,
             category: PassCategory.LiquidAndPhysics,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.CoordinateSeeded)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-    }
-
-    private static void ApplyLegacy(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        int worldSurface = (int)ctx.WorldSurfaceBase;
-        if (width <= 0 || height <= 0 || worldSurface <= ScanTopY)
+        RegionalTerrain region = ctx.Region;
+        lock (region.GenerationLock)
         {
-            return;
-        }
-
-        int chunkTopY = ctx.ChunkStartY;
-        int chunkBottomY = chunkTopY + height - 1;
-
-        // 原版 j 的区间与本 chunk 的可见范围取交集。
-        int fromY = Math.Max(ScanTopY, chunkTopY);
-        int toY = Math.Min(worldSurface - 1, chunkBottomY);
-        if (toY < fromY)
-        {
-            return;
-        }
-
-        for (int x = 0; x < width; x++)
-        {
-            int firstSolidY = FindFirstSolidY(ctx, x, fromY, toY);
-            if (firstSolidY < 0)
+            IRegionalPassContext input = region.FeatureInput(ctx, ChunkGenerator.RegionalRemoveWaterFromSandVersion);
+            if (!input.Published)
             {
-                continue;
+                Generate(input);
+                input.Publish();
             }
-
-            TileSnapshot anchor = ctx.Chunk[x, firstSolidY - chunkTopY];
-            if (!IsPermeableSand(anchor.TileType))
-            {
-                continue;
-            }
-
-            DrainAboveSand(ctx, x, firstSolidY);
+            foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+                ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
         }
     }
 
-    /// <summary>
-    /// 原版内层循环只做到第一块实心图格就 break：该列上方全是空的或全是沙，第一块决定归不归本 Pass。
-    /// 交集区间内一块实心都没有时，说明该列的空腔不在本 chunk 的可见行里，跳过。
-    /// </summary>
-    private static int FindFirstSolidY(ChunkGenContext ctx, int localX, int fromY, int toY)
+    internal static void Generate(IRegionalPassContext input)
     {
-        int chunkTopY = ctx.ChunkStartY;
-        for (int globalY = fromY; globalY <= toY; globalY++)
+        int top = RegionalTerrain.SandDrainTop;
+        int bottom = input.Region.WorldLayers.Surface - 1;
+        List<int> wetRows = new();
+        foreach (int x in input.Region.SandDrainColumns)
         {
-            if (ctx.Chunk[localX, globalY - chunkTopY].HasTile)
+            wetRows.Clear();
+            bool drains = false;
+            int y = top;
+            while (y < bottom)
             {
-                return globalY;
-            }
-        }
+                ReadOnlySpan<TileSnapshot> column = input.ReadStoneColumn(x, y, bottom - y);
+                int offset = 0;
+                for (; offset < column.Length && !column[offset].HasTile; offset++)
+                {
+                    if (column[offset].LiquidAmount != 0) wetRows.Add(y + offset);
+                }
+                y += offset;
+                if (offset == column.Length) continue;
 
-        return -1;
-    }
-
-    /// <summary>
-    /// 原版 `int num = j; while (num > 100) { num--; if (active) break; liquid = 0; }`：
-    /// 先减再判定，所以实际被清的是 j-1 … 100（含 100）。
-    /// </summary>
-    private static void DrainAboveSand(ChunkGenContext ctx, int localX, int firstSolidY)
-    {
-        int chunkTopY = ctx.ChunkStartY;
-        int globalY = firstSolidY;
-
-        while (globalY > ScanTopY)
-        {
-            globalY--;
-
-            int localY = globalY - chunkTopY;
-            if (localY < 0)
-            {
-                // 越过 chunk 上界：上方那段由相邻 chunk 处理，本 Pass 不回读也不跨 chunk 写。
+                drains = column[offset].TileType is TileID.Sand or TileID.SandstoneBrick or TileID.Sandstone
+                    or TileID.HardenedSand or TileID.DesertFossil or TileID.FossilOre;
                 break;
             }
 
-            TileSnapshot tile = ctx.Chunk[localX, localY];
-            if (tile.HasTile)
-            {
-                break;
-            }
-
-            if (tile.LiquidAmount == 0)
-            {
-                continue;
-            }
-
-            tile.LiquidAmount = 0;
-            tile.LiquidType = (ushort)LiquidID.Water;
-            ctx.Chunk[localX, localY] = tile;
+            if (!drains) continue;
+            // 保留原来的降序写入，避免回扫上方的干格。
+            for (int i = wetRows.Count - 1; i >= 0; i--)
+                input.Cell(x, wetRows[i], true).LiquidAmount = 0;
         }
-    }
-
-    /// <summary>原版列出的六种透水材质：沙、沙岩砖、沙岩、硬化沙、沙漠化石、化石矿。</summary>
-    private static bool IsPermeableSand(ushort tileType)
-    {
-        return tileType == TileID.Sand
-            || tileType == TileID.SandstoneBrick
-            || tileType == TileID.Sandstone
-            || tileType == TileID.HardenedSand
-            || tileType == TileID.DesertFossil
-            || tileType == TileID.FossilOre;
     }
 }

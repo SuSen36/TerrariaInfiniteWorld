@@ -38,7 +38,11 @@ internal sealed partial class RegionalTerrain
             (>= 629 and <= 632) or 634 or 637 or 639 or 640 or (>= 642 and <= 654) or (>= 656 and <= 658) or 660 or
             (>= 663 and <= 665);
 
-        private void FrameJungleNeighbors(int x, int y)
+    }
+
+    private partial class PassLayer
+    {
+        public void FrameJungleNeighbors(int x, int y)
         {
             for (int col = x - 1; col <= x + 1; col++)
                 for (int row = y - 1; row <= y + 1; row++)

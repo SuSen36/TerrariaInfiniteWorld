@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed class RegionalTileRunner(TerrainRegionSettings settings, Random random, Action<int, int, bool>? carve = null, SandPatchPlan? sand = null, bool continuousEdge = false)
+    internal sealed class RegionalTileRunner(TerrainRegionSettings settings, Random random, Action<int, int, bool>? carve = null, SandPatchesPass.SandPatchPlan? sand = null, bool continuousEdge = false)
     {
-        internal readonly HashSet<(int X, int Y)> Touched = new();
+        private HashSet<(int X, int Y)>? _touched;
+        internal HashSet<(int X, int Y)> Touched => _touched ??= new();
 
         internal void Run((int X, int Y) origin, (double Strength, int Steps, double SpeedX, double SpeedY) path, bool noYChange = false, bool mud = false, bool ash = false)
         {
@@ -54,10 +56,11 @@ internal sealed partial class RegionalTerrain
                     for (int col = left; col < right; col++)
                     {
                         if (lava && !continuousEdge && (col < BeachDistance + 50 || col >= settings.Width - BeachDistance - 50)) lava = false;
+                        double distanceX = Math.Abs(col - cx);
                         for (int row = top; row < bottom; row++)
                         {
                             double limit = strength * 0.5 * (1.0 + random.Next(-10, 11) * 0.015);
-                            if (Math.Abs(col - cx) + Math.Abs(row - cy) >= limit) continue;
+                            if (distanceX + Math.Abs(row - cy) >= limit) continue;
                             if (carve == null) Touched.Add((col, row));
                             else carve(col, row, lava);
                         }

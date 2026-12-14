@@ -12,7 +12,7 @@ internal sealed partial class RegionalTerrain
     {
         private void CleanFinalShimmer()
         {
-            Point center = _region._batch[ChunkGenerator.RegionalShimmerVersion - ChunkGenerator.RegionalMarbleVersion]!.ShimmerCenter!.Value;
+            Point center = _region.RequireBatch(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter!.Value;
             int left = Math.Max(0, center.X - 150), right = Math.Min(_settings.Width - 1, center.X + 150);
             if (_settings.GeneratingWorld)
             {

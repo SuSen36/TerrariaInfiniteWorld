@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -19,11 +21,11 @@ internal sealed partial class RegionalTerrain
         }
         Stamp(_ocean.Value[key], WaveLayer.SandPatch);
         Stamp(_sandPatches.Value[key], WaveLayer.SandPatch);
-        Stamp(_tunnels.Value[key], WaveLayer.Tunnel);
-        Stamp(_mountains.Value[key], WaveLayer.Mountain);
-        Stamp(_rocksInDirt.Value[key], WaveLayer.Stone);
-        Stamp(_dirtInRocks.Value.Footprint[key], WaveLayer.Dirt);
-        Stamp(_clay.Value.Footprint[key], WaveLayer.Clay);
+        Stamp(Tunnels[key], WaveLayer.Tunnel);
+        Stamp(Mountains[key], WaveLayer.Mountain);
+        Stamp(RocksInDirt.Value[key], WaveLayer.Stone);
+        Stamp(DirtInRocks.Value.Footprint[key], WaveLayer.Dirt);
+        Stamp(Clay.Value.Footprint[key], WaveLayer.Clay);
         foreach (((int col, int row), SurfaceCut cut) in _surfaceCaves.Value[key])
             cells[SurfaceCellIndex(col, row)].Layers |= cut == SurfaceCut.Runner ? WaveLayer.SurfaceRunner : cut == SurfaceCut.WetTunnel ? WaveLayer.WetTunnel : WaveLayer.SurfaceTunnel;
         void Stamp(IEnumerable<(int X, int Y)> points, WaveLayer layer)
@@ -57,11 +59,11 @@ internal sealed partial class RegionalTerrain
             if ((layers & WaveLayer.Mountain) != 0 && !t.HasTile) { t.TileType = 0; t.HasTile = true; }
             if ((layers & WaveLayer.Stone) != 0 && (t.TileType == 0 || t.TileType == Sand && y >= _worldSurface)) t.TileType = 1;
             if ((layers & WaveLayer.Dirt) != 0 && (t.TileType == 1 || t.TileType == Sand && y >= _worldSurface)) t.TileType = 0;
-            if (Settings.Remix && t.HasTile && y >= _dirtInRocks.Value.RemixStart[x] && t.TileType <= 1) t.TileType = (ushort)(1 - t.TileType);
+            if (Settings.Remix && t.HasTile && y >= DirtInRocks.Value.RemixStart[x] && t.TileType <= 1) t.TileType = (ushort)(1 - t.TileType);
             if ((layers & WaveLayer.Clay) != 0 && t.TileType <= 1)
             {
-                int top = _clay.Value.FirstActive[x];
-                t.TileType = y >= top && y < top + ClaySurfaceDepth ? (ushort)0 : (ushort)40;
+                int top = Clay.Value.FirstActive[x];
+                t.TileType = y >= top && y < top + ClayPass.SurfaceDepth ? (ushort)0 : (ushort)40;
             }
             if (t.HasTile && t.TileType != Sand)
             {

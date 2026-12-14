@@ -143,14 +143,6 @@ internal sealed partial class RegionalTerrain
         }
 
         // owner 内同一列的格子连续。只加载当前段，选址提前失败时不触碰下一 owner。
-        private ReadOnlySpan<TileSnapshot> ReadStoneColumn(int x, int y, int count)
-        {
-            (int colSlot, int colCell) = _columnIndex[x];
-            (int rowSlot, int rowCell) = _rowIndex[y];
-            JungleBlock block = _blocks[colSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, y));
-            return block.Tiles.AsSpan(colCell + rowCell, Math.Min(count, _geometry.Height - rowCell));
-        }
-
         private static bool StoneSolidOrSloped(in TileSnapshot tile) =>
             tile.HasTile && !tile.Inactive && tile.TileType is not (165 or 187 or 484 or 485);
 

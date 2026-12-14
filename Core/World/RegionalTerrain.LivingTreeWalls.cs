@@ -11,9 +11,11 @@ internal sealed partial class RegionalTerrain
         {
             // 地牢入口树和生命树都可能留下191，包括已变为空气的格。按母本列优先顺序观察前一个墙写入。
             SortedSet<(int X, int Y)> candidates = new();
-            for (RegionalTileField prior = _previous; prior is BatchField field; prior = field._previous)
+            for (int i = _region._publishedLayers - 1; i >= 0; i--)
             {
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in field.OrderedChanges)
+                PassLayer field = _region._batch[i]!;
+                if (field._version == ChunkGenerator.RegionalShiniesVersion) continue;
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] changes) in field.Changes)
                 {
                     int left = checked((int)_geometry.GetChunkStartX(owner)), top = _geometry.GetChunkStartY(owner);
                     foreach ((int index, TileSnapshot tile) in changes)

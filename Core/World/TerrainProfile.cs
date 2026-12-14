@@ -226,7 +226,6 @@ public sealed class TerrainProfile
 		else
 			streamX = -(globalX + 1);
 
-		// 群系参数混合
 		BiomeStream.ParamsBlend blend = _biomes.GetTerrainParamsBlend(globalX, ParamBlendWidth);
 		BiomeData left = BiomeRegistry.Get(blend.Left);
 		BiomeData right = BiomeRegistry.Get(blend.Right);

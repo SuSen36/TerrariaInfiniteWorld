@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TerrariaInfiniteWorld.Core.Chunks;
-using TerrariaInfiniteWorld.Core.Persistence;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -20,9 +19,12 @@ internal sealed partial class RegionalTerrain
         internal TileSnapshot Tile;
         internal bool Initialized, Changed, Killed;
     }
-    private readonly record struct WaveEdit(int X, int Y, short FrameX, short FrameY, bool Killed);
-    private sealed record WaveEffects(ILookup<ChunkCoord, WaveEdit> Tiles, ILookup<ChunkCoord, (int X, int Y, bool Buffered, int Order)> Water);
+    internal readonly record struct WaveEdit(int X, int Y, short FrameX, short FrameY, bool Killed);
+    internal sealed record WaveEffects(ILookup<ChunkCoord, WaveEdit> Tiles, ILookup<ChunkCoord, (int X, int Y, bool Buffered, int Order)> Water);
     private readonly Lazy<WaveEffects> _waveEffects;
+    internal WaveEffects WavyCaveEffects => _waveEffects.Value;
+    internal readonly record struct WaveSlice(int X, int Top, int End);
+    private readonly Lazy<IReadOnlyList<WaveSlice>> _waveSlices;
 
     private WaveEffects BuildWaveEffects()
     {
@@ -130,37 +132,6 @@ internal sealed partial class RegionalTerrain
                 }
                 return kind;
             }
-        }
-    }
-
-    internal void ApplyWaveEffects(ChunkGenContext ctx)
-    {
-        int start = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord owner = ctx.Geometry.GetChunkCoord(start, ctx.ChunkStartY);
-        WaveEffects effects = _waveEffects.Value;
-        foreach (WaveEdit edit in effects.Tiles[owner])
-        {
-            int x = edit.X - start, y = ctx.LocalY(edit.Y);
-            TileSnapshot tile = ctx.Chunk[x, y];
-            if (edit.Killed)
-            {
-                tile.HasTile = false;
-                tile.TileType = 0;
-                tile.Slope = tile.TileColor = 0;
-                tile.HalfBlock = tile.Inactive = tile.InvisibleBlock = tile.FullbrightBlock = false;
-            }
-            tile.FrameX = edit.FrameX;
-            tile.FrameY = edit.FrameY;
-            ctx.Chunk[x, y] = tile;
-        }
-        foreach ((int column, int row, bool buffered, int order) in effects.Water[owner])
-        {
-            int x = column - start, y = ctx.LocalY(row);
-            TileSnapshot tile = ctx.Chunk[x, y];
-            tile.CheckingLiquid = true;
-            ctx.Chunk[x, y] = tile;
-            if (buffered) ctx.Chunk.LiquidBuffers.Add(new StoredLiquidBuffer { GlobalX = ctx.GlobalX(x), Y = row, InitialWaveOrder = order });
-            else ctx.Chunk.Liquids.Add(new StoredLiquid { GlobalX = ctx.GlobalX(x), Y = row, InitialWaveOrder = order });
         }
     }
 }

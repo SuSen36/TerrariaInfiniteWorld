@@ -271,8 +271,6 @@ public sealed class ChunkData
     /// <summary>该 chunk 范围内的液体缓冲区条目。</summary>
     public List<StoredLiquidBuffer> LiquidBuffers { get; } = new();
 
-    // ----- 结构系统 -----
-
     /// <summary>
     /// 以本 Chunk 为起源的结构列表。
     /// 结构的事实（类型、位置、参数）由起源 Chunk 唯一决定。

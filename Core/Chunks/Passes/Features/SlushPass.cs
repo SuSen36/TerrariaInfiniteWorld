@@ -1,6 +1,5 @@
-﻿using System;
+using System;
 using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
@@ -8,162 +7,107 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// <summary>按雪区逐行范围与相邻植被转换泥、淤泥与石块。</summary>
 public sealed class SlushPass : ChunkGenPass
 {
-    /// <summary>原版 7x7 邻域的半径（num = 3）。</summary>
     private const int GrowthRadius = 3;
 
-    /// <summary>snowBottom 相对 lavaLine 的上移量，取自原版 Generate Ice Biome 的循环上界。</summary>
-    private const int SnowDepthSlack = 140;
-
-    /// <summary>岩层基准带半宽，用于 lavaLine 基准缺失时估计雪原下界。</summary>
-    private const int RockBand = 20;
-
-    private readonly bool _regional;
-
-    public SlushPass() : this(false)
-    {
-    }
-
-    public SlushPass(bool regional)
+    public SlushPass()
         : base("Slush", 0.5f,
-            category: regional ? PassCategory.TerrainShape : PassCategory.BiomeMaterial,
+            category: PassCategory.TerrainShape,
             readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regional ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.CoordinateSeeded)
     {
-        _regional = regional;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalSlushVersion);
-    }
-
-    private void ApplyLegacy(ChunkGenContext ctx)
-    {
-        // 原版 snowTop 就是 worldSurface，雪原从地表那一行开始。
-        RegionalTerrain? region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-        int start = region == null ? 0 : ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
-        int topY = region?.Snow.Top ?? (int)ctx.WorldSurfaceBase;
-        if (topY <= 0 || topY >= ctx.MaxTilesY)
+        RegionalTerrain.RegionalSnow snow = ctx.Region.Snow;
+        int left = ctx.RegionStartX;
+        int top = ctx.ChunkStartY;
+        int width = ctx.Geometry.Width, height = ctx.Geometry.Height;
+        TileSnapshot[] tiles = ctx.Chunk.GenerationTiles;
+        for (int y = Math.Max(top, snow.Top); y < Math.Min(top + height, snow.Bottom); y++)
         {
-            return;
+            (int first, int end) = snow.Row(y);
+            for (int x = Math.Max(first, left); x < Math.Min(end, left + width); x++)
+            {
+                int index = (y - top) * width + x - left;
+                ushort type = tiles[index].TileType;
+                // 母本也转换未激活格的底层类型。雪泥和冰不会改变植被判定。
+                if (type == TileID.Stone) tiles[index].TileType = TileID.IceBlock;
+                else if (type == TileID.Silt || type == TileID.Mud && !HasGrowth(x, y)) tiles[index].TileType = TileID.Slush;
+            }
         }
 
-        int bottomY = region?.Snow.Bottom ?? SnowBottomY(ctx);
-        if (bottomY <= topY)
+        bool HasGrowth(int x, int y)
         {
-            return;
-        }
-
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-
-        for (int x = 0; x < width; x++)
-        {
-            long globalX = ctx.GlobalX(x);
-            if (region == null && ctx.BiomeStream.GetBiomeAt(globalX, 0) != BiomeType.Snow)
+            bool found = false;
+            TerrainRegionSettings settings = ctx.Region.Settings;
+            for (int col = Math.Max(0, x - GrowthRadius); !found && col <= Math.Min(settings.Width - 1, x + GrowthRadius); col++)
             {
-                continue;
+                for (int row = Math.Max(0, y - GrowthRadius); row <= Math.Min(settings.Height - 1, y + GrowthRadius); row++)
+                {
+                    int dx = col - left, dy = row - top;
+                    ushort type = (uint)dx < width && (uint)dy < height
+                        ? tiles[dy * width + dx].TileType
+                        : ctx.Region.ReadSlushBorder(ctx, (col, row));
+                    found = type is TileID.JungleGrass or TileID.MushroomGrass or TileID.MushroomPlants or TileID.MushroomTrees;
+                    if (found) break;
+                }
             }
-
-            for (int y = 0; y < height; y++)
-            {
-                int globalY = ctx.GlobalY(y);
-                if (globalY < topY || globalY >= bottomY || region?.Snow.Contains(start + x, globalY) == false)
-                {
-                    continue;
-                }
-
-                TileSnapshot tile = ctx.Chunk[x, y];
-                // 原版 switch 只看 type，空气格的 type 是 0 不会命中；这里显式跳过空气，
-                // 免得把残留 type 的空格写成雪泥。
-                if (!tile.HasTile)
-                {
-                    continue;
-                }
-
-                ushort newType = tile.TileType;
-                if (newType == TileID.Silt)
-                {
-                    newType = TileID.Slush;
-                }
-                else if (newType == TileID.Mud)
-                {
-                    if (!HasGrowthNearby(ctx, x, y))
-                    {
-                        newType = TileID.Slush;
-                    }
-                }
-                else if (newType == TileID.Stone)
-                {
-                    newType = TileID.IceBlock;
-                }
-
-                if (newType == tile.TileType)
-                {
-                    continue;
-                }
-
-                tile.TileType = newType;
-                ctx.Chunk.SetTileWithoutDirty(x, y, tile);
-            }
+            return found;
         }
     }
 
-    /// <summary>
-    /// snowBottom：原版取 Generate Ice Biome 循环的上界 lavaLine - 140，再按世界高度截断。
-    /// lavaLine 不可用时用岩层基准带兜底，避免整段雪原替换静默失效。
-    /// </summary>
-    private static int SnowBottomY(ChunkGenContext ctx)
+    internal static ushort[] CaptureBorder(TileSnapshot[] tiles, ChunkGeometry geometry)
     {
-        int bottom = ctx.LavaLine > 0
-            ? ctx.LavaLine - SnowDepthSlack
-            : (int)ctx.RockLayerBase + RockBand;
-        return Math.Min(ctx.MaxTilesY, bottom);
+        ushort[] border = new ushort[tiles.Length];
+        for (int x = 0; x < geometry.Width; x++)
+        {
+            int start = x * geometry.Height;
+            bool outside = x < GrowthRadius || x >= geometry.Width - GrowthRadius;
+            int end = outside ? geometry.Height : GrowthRadius;
+            for (int y = 0; y < end; y++) border[start + y] = tiles[start + y].TileType;
+            if (outside) continue;
+            for (int y = geometry.Height - GrowthRadius; y < geometry.Height; y++) border[start + y] = tiles[start + y].TileType;
+        }
+        return border;
     }
 
-    /// <summary>
-    /// 原版的 7x7 邻域检查，命中丛林/蘑菇植被就放弃把泥土改成雪泥。
-    /// 横向越界的列改查群系；纵向越界看不到就按「无植被」处理，两侧 chunk 结论一致。
-    /// </summary>
-    private static bool HasGrowthNearby(ChunkGenContext ctx, int localX, int localY)
+    // 只在后续生成读取尚未交接的雪区块时补该块。植被读取可以跨边，转换不跨边。
+    internal static void ApplyOwner(IRegionalPassContext input, ChunkCoord owner)
     {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        long globalX = ctx.GlobalX(localX);
-
-        for (int dx = -GrowthRadius; dx <= GrowthRadius; dx++)
+        TerrainRegionSettings settings = input.Region.Settings;
+        RegionalTerrain.RegionalSnow snow = input.Region.Snow;
+        int start = checked((int)input.Geometry.GetChunkStartX(owner));
+        int top = input.Geometry.GetChunkStartY(owner);
+        for (int y = Math.Max(top, snow.Top); y < Math.Min(top + input.Geometry.Height, snow.Bottom); y++)
         {
-            int nx = localX + dx;
-            if (nx < 0 || nx >= width)
+            (int left, int right) = snow.Row(y);
+            for (int x = Math.Max(start, left); x < Math.Min(right, start + input.Geometry.Width); x++)
             {
-                BiomeType neighborBiome = ctx.BiomeStream.GetBiomeAt(globalX + dx, 0);
-                if (neighborBiome == BiomeType.Jungle || neighborBiome == BiomeType.Mushroom)
-                {
-                    return true;
-                }
-                continue;
-            }
-
-            for (int dy = -GrowthRadius; dy <= GrowthRadius; dy++)
-            {
-                int ny = localY + dy;
-                if (ny < 0 || ny >= height)
-                {
-                    continue;
-                }
-
-                ushort neighborType = ctx.Chunk[nx, ny].TileType;
-                if (neighborType == TileID.JungleGrass
-                    || neighborType == TileID.MushroomGrass
-                    || neighborType == TileID.MushroomPlants
-                    || neighborType == TileID.MushroomTrees)
-                {
-                    return true;
-                }
+                ushort type = input.Cell(x, y).TileType;
+                if (type == TileID.Stone) input.Cell(x, y, true).TileType = TileID.IceBlock;
+                else if (type == TileID.Silt || type == TileID.Mud && !HasSlushGrowth(x, y)) input.Cell(x, y, true).TileType = TileID.Slush;
             }
         }
 
-        return false;
+        bool HasSlushGrowth(int x, int y)
+        {
+            int colStart = Math.Max(0, x - GrowthRadius);
+            int colEnd = Math.Min(settings.Width - 1, x + GrowthRadius);
+            int rowStart = Math.Max(0, y - GrowthRadius);
+            int rowEnd = Math.Min(settings.Height - 1, y + GrowthRadius);
+            bool found = false;
+            for (int col = colStart; !found && col <= colEnd; col++)
+            {
+                for (int row = rowStart; row <= rowEnd; row++)
+                {
+                    ushort type = input.Cell(col, row).TileType;
+                    found = type is TileID.JungleGrass or TileID.MushroomGrass or TileID.MushroomPlants or TileID.MushroomTrees;
+                    if (found) break;
+                }
+            }
+            return found;
+        }
     }
 }

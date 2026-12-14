@@ -19,7 +19,6 @@ public sealed class ChunkGenContext
 	public long ChunkStartX { get; }
 	public int ChunkStartY { get; }
 
-	// --- 群系系统 ---
 	public BiomeStream BiomeStream { get; }
 
 	/// <summary>
@@ -34,7 +33,6 @@ public sealed class ChunkGenContext
 	/// </summary>
 	public BiomeType[,] BiomeMap => Chunk.BiomeMap;
 
-	// --- 地表/岩层高度 ---
 	/// <summary>精确地表边界数组（全局 Y 坐标，double）。索引: [x]，x∈[0,Width)。</summary>
 	public double[] SurfaceY { get; }
 
@@ -57,7 +55,6 @@ public sealed class ChunkGenContext
 	/// </summary>
 	public int[] TopSolidY => Chunk.HeightTopSolid;
 
-	// --- 世界全局参数 ---
 	/// <summary>世界总高度（Tile 数），用于比例计算。</summary>
 	public int MaxTilesY { get; }
 
@@ -73,11 +70,14 @@ public sealed class ChunkGenContext
 	/// <summary>岩浆线 Y（对应原版 WorldGen.lavaLine）。</summary>
 	public int LavaLine { get; }
 
-	// --- 世界级服务 ---
-	/// <summary>地形轮廓服务。</summary>
 	public TerrainProfile TerrainProfile { get; }
 
-	/// <summary>群系混合器。</summary>
+	// 区域宽度按整块对齐，同一上下文的所有候选都属于同一区域。
+	private RegionalTerrain? _region;
+	internal RegionalTerrain Region => _region ??= TerrainProfile.RegionAt(ChunkStartX);
+	internal int RegionStartX => ChunkGeometry.FloorMod(ChunkStartX, Region.Settings.Width);
+	internal ChunkCoord RegionOwner => Geometry.GetChunkCoord(RegionStartX, ChunkStartY);
+
 	public BiomeBlender BiomeBlender { get; }
 
 	/// <summary>每区块确定性随机状态。</summary>
@@ -125,8 +125,6 @@ public sealed class ChunkGenContext
 		OriginRegistry = originRegistry;
 	}
 
-	// --- 坐标转换 ---
-
 	/// <summary>将 chunk 内局部 X 转换为全局 X。</summary>
 	public long GlobalX(int localX) => ChunkStartX + localX;
 
@@ -162,8 +160,6 @@ public sealed class ChunkGenContext
 		}
 	}
 
-	// --- 确定性哈希工具 ---
-
 	/// <summary>
 	/// 确定性哈希，返回 [0, int.MaxValue) 范围内的值。
 	/// 用于替代原版 genRand 的顺序随机，实现 chunk-local 确定性生成。
@@ -197,8 +193,6 @@ public sealed class ChunkGenContext
 	{
 		return (Hash(value, salt) / (double)int.MaxValue) * 2.0 - 1.0;
 	}
-
-	// --- 写边界守卫 ---
 
 	/// <summary>
 	/// 在目标 chunk 的局部坐标写入 tile，带边界检查。
@@ -261,8 +255,6 @@ public sealed class ChunkGenContext
 		Chunk[localX, localY] = tile;
 		return true;
 	}
-
-	// --- 列高度图重建 ---
 
 	/// <summary>
 	/// 从 Chunk 的 Tile 数据扫描重建高度图（TopNonAirY / TopSolidY）。

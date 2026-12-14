@@ -14,7 +14,6 @@ internal sealed partial class RegionalTerrain
 
         private void GenerateLivingTrees()
         {
-            _ = _region._mountains.Value;
             double scale = _settings.Width / 4200.0;
             int count = _random.Next(0, (int)(2.0 * scale) + 1);
             if (count == 0 && _random.Next(2) == 0) count++;
@@ -37,7 +36,7 @@ internal sealed partial class RegionalTerrain
                     while (!Cell(x, y).HasTile && y < _region._worldSurface) y++;
                     if (Cell(x, y).TileType != 0 || --y <= 150 || !TreeSiteClear(x, y)) continue;
                     bool nearCave = false;
-                    foreach ((int caveX, int _) in _region._webMountCaves) nearCave |= Math.Abs(caveX - x) < 50;
+                    foreach ((int caveX, int _) in _region.WebAnchors) nearCave |= Math.Abs(caveX - x) < 50;
                     if (nearCave) continue;
                     finished = GrowLivingTree(x, y);
                     if (!finished) continue;

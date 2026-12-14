@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -17,9 +18,9 @@ internal sealed partial class RegionalTerrain
         {
             Rectangle search = Rectangle.Inflate(area, padding, padding);
             bool allowed = search.Left >= 0 && search.Top >= 0 && search.Right < _settings.Width && search.Bottom < _settings.Height;
-            foreach (BatchField? prior in _region._batch)
+            foreach (BatchField prior in _region._batch.OfType<BatchField>())
             {
-                if (!allowed || prior == null) break;
+                if (!allowed) break;
                 if (!prior.ShimmerCenter.HasValue && prior.HiveOrigins.Count == 0 && prior.JungleChestCenters.Count == 0) continue;
                 foreach (Rectangle occupied in prior.Structures)
                     if (search.IntersectsWith(occupied)) { allowed = false; break; }

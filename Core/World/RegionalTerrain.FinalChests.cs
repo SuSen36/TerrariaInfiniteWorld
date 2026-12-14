@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using TerrariaInfiniteWorld.Core.Chunks;
+using System.Linq;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -18,9 +18,9 @@ internal sealed partial class RegionalTerrain
         {
             List<Point> order = new();
             Dictionary<Point, byte[][]> contents = new();
-            foreach (BatchField? stage in _region._batch)
+            foreach (BatchField stage in _region._batch.OfType<BatchField>())
             {
-                if (stage == null || stage == this) break;
+                if (stage == this) break;
                 foreach ((int x, int y, byte[][] items) in stage.StructureChestOrder)
                 {
                     Point p = new(x, y);

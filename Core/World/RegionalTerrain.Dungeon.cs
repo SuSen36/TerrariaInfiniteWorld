@@ -17,8 +17,9 @@ internal sealed partial class RegionalTerrain
         // 回放只在独立区域上执行，复用 Dungeon 的真实地形前态和入口计算。
         ApplyBatch(ctx, ChunkGenerator.RegionalLakesVersion, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        BatchField lakes = _batch[ChunkGenerator.RegionalLakesVersion - ChunkGenerator.RegionalMarbleVersion]!;
-        _ = new BatchField(this, ctx, lakes, ChunkGenerator.RegionalDungeonVersion, dungeonEntranceOnly: true);
+        BatchField lakes = RequireBatch(ChunkGenerator.RegionalLakesVersion);
+        BatchField dungeon = new(this, ctx, lakes, ChunkGenerator.RegionalDungeonVersion);
+        dungeon.GenerateRemaining(ctx, dungeonEntranceOnly: true);
         return DungeonState?.Entrance ?? throw new InvalidOperationException("Dungeon replay did not produce an entrance.");
     }
 

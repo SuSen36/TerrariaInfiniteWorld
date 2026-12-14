@@ -20,10 +20,10 @@ internal sealed partial class RegionalTerrain
         {
             HashSet<(int X, int Y)> locations = new();
             IReadOnlyList<bool> moss = _settings.DecorationRules.Moss;
-            foreach (BatchField? field in _region._batch)
+            foreach (PassLayer? field in _region._batch)
             {
                 if (field == null) break;
-                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.OrderedChanges)
+                foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in field.Changes)
                     foreach ((int index, TileSnapshot tile) in edits)
                     {
                         if (!tile.HasTile || !moss[tile.TileType]) continue;

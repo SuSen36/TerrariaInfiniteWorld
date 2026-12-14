@@ -1,18 +1,90 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private const int BeeBottomMargin = 180;
-    private const byte BeeSkip = 1, BeeSand = 2, BeeDeep = 4, BeeHive = 8, BeeWall = 16;
-    private const ushort GrassMaterial = 2, ClayMaterial = 40, MushroomGrass = 70;
-    private const ushort HiveMaterial = 225, HoneyBlock = 229, CrispyHoney = 230, HiveWall = 86;
+    private const int ClumpLimit = MudCavesToGrassPass.ClumpLimit;
+    internal const int BeeBottomMargin = 180, BeeHoneyCoast = BeachDistance + 200;
+    internal const byte BeeSkip = 1, BeeSand = 2, BeeDeep = 4, BeeHive = 8, BeeWall = 16;
+    private const ushort GrassMaterial = 2, ClayMaterial = 40, MudMaterial = 59, JungleGrassMaterial = 60;
+    internal const ushort MushroomGrass = 70, HiveMaterial = 225, HoneyBlock = 229, CrispyHoney = 230, HiveWall = 86;
+
+    internal byte[]? CopyMudGrassInput(
+        (ChunkGeometry Geometry, ChunkCoord Owner, int Left, int Top, int Right, int Bottom, byte[] Cells, int Stride) input,
+        ReadOnlySpan<int> honeyEnds)
+    {
+        JungleField jungle = _jungle.Value;
+        byte[]? ownerChoices = null;
+        int beeEnd = Settings.Height - BeeBottomMargin;
+        int height = input.Geometry.Height;
+        for (int col = input.Left; col < input.Right;)
+        {
+            int localX = input.Geometry.GetLocalX(col);
+            int nextCol = Math.Min(input.Right, col + input.Geometry.Width - localX);
+            for (int y = input.Top; y < input.Bottom;)
+            {
+                ChunkCoord key = input.Geometry.GetChunkCoord(col, y);
+                int localY = input.Geometry.GetLocalY(y);
+                int count = Math.Min(input.Bottom - y, height - localY);
+                byte[] clump = jungle.ClumpInput(key);
+                byte[]? choices = !honeyEnds.IsEmpty && y < beeEnd ? jungle.BeeChoices(key) : null;
+                if (key == input.Owner) ownerChoices = choices;
+
+                int source = localX * height + localY;
+                int target = (col - input.Left + 1) * input.Stride + y - input.Top + 1;
+                for (int x = col; x < nextCol; x++, source += height, target += input.Stride)
+                {
+                    Array.Copy(clump, source, input.Cells, target, count);
+                    if (choices == null) continue;
+
+                    int honeyCount = Math.Min(count, honeyEnds[x - input.Left] - y);
+                    for (int offset = 0; offset < honeyCount; offset++)
+                    {
+                        ref byte flags = ref input.Cells[target + offset];
+                        if ((flags & MudCavesToGrassPass.LavaCell) != 0 && (choices[source + offset] & BeeSkip) == 0)
+                            flags &= MudCavesToGrassPass.SolidCell;
+                    }
+                }
+                y += count;
+            }
+            col = nextCol;
+        }
+        return ownerChoices;
+    }
 
     private sealed partial class JungleField
     {
+        private readonly Dictionary<ChunkCoord, byte[]> _clumpInputs = new();
+
+        internal byte[] ClumpInput(ChunkCoord key, JungleBlock? source = null)
+        {
+            lock (_clumpInputs)
+            {
+                if (!_clumpInputs.TryGetValue(key, out byte[]? cells))
+                {
+                    int x = checked((int)_geometry.GetChunkStartX(key)), y = _geometry.GetChunkStartY(key);
+                    int slot = (int)key.X * _rows + key.Y;
+                    // 邻带先读到的完整块留给首次写入它的阶段。后续邻带只读下方的掩码。
+                    source ??= _blocks[slot] ??= Load(x, y);
+                    cells = new byte[source.Tiles.Length];
+                    // 本前缀能产生的活动材料均为可清除实心块；熔岩与活动位彼此独立。
+                    for (int i = 0; i < cells.Length; i++)
+                    {
+                        ref TileSnapshot tile = ref source.Tiles[i];
+                        cells[i] = (byte)((tile.HasTile ? MudCavesToGrassPass.SolidCell : 0) |
+                            (tile.LiquidAmount > 0 && tile.LiquidType == LiquidID.Lava ? MudCavesToGrassPass.LavaCell : 0));
+                    }
+                    _clumpInputs.Add(key, cells);
+                }
+                return cells;
+            }
+        }
+
         private readonly Dictionary<ChunkCoord, byte[]> _beeChoices = new();
         private Random? _beeRandom;
         private int _beeColumn;
@@ -39,16 +111,21 @@ internal sealed partial class RegionalTerrain
                         if (row * _geometry.Height < endY)
                             sources[row] = _blocks[_beeColumn * _rows + row] ?? Load(left, row * _geometry.Height);
                     }
-                    for (int x = left; x < left + _geometry.Width; x++)
+                    for (int x = left, column = 0; x < left + _geometry.Width; x++, column += _geometry.Height)
                     {
                         ulong[] candidates = BeeMaterialColumns[x] = new ulong[(endY + 63) / 64];
-                        for (int y = 0; y < endY; y++)
+                        for (int row = 0, y = 0; y < endY; row++)
                         {
-                            int row = y / _geometry.Height, index = SurfaceCellIndex(x, y);
-                            ref TileSnapshot tile = ref sources[row].Tiles[index];
-                            choices[row][index] = Choose(tile, x, y);
-                            if (tile.HasTile || tile.WallType != 0 || tile.LiquidAmount != 0 || tile.TileType == 52)
-                                candidates[y / 64] |= 1UL << (y & 63);
+                            TileSnapshot[] tiles = sources[row].Tiles;
+                            byte[] rowChoices = choices[row];
+                            int end = Math.Min(endY, y + _geometry.Height);
+                            for (int index = column; y < end; index++, y++)
+                            {
+                                ref readonly TileSnapshot tile = ref tiles[index];
+                                rowChoices[index] = Choose(tile, x, y);
+                                if (tile.HasTile || tile.WallType != 0 || tile.LiquidAmount != 0 || tile.TileType == 52)
+                                    candidates[y / 64] |= 1UL << (y & 63);
+                            }
                         }
                     }
                     _beeColumn++;
@@ -57,7 +134,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private byte Choose(TileSnapshot tile, int x, int y)
+        private byte Choose(in TileSnapshot tile, int x, int y)
         {
             Random random = _beeRandom!;
             int width = _settings.Width, edge = width / 7;

@@ -12,6 +12,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     private readonly object _desertLock = new();
+    internal object GenerationLock => _desertLock;
     private DesertField? _desert;
 
     internal (Rectangle Underground, Rectangle Hive, Rectangle Bounds, Rectangle Structure, bool Skip) DesertState
@@ -28,20 +29,20 @@ internal sealed partial class RegionalTerrain
     {
         DesertField field;
         lock (_desertLock) field = _desert ??= new DesertField(this, ctx);
-        ChunkCoord owner = ctx.Geometry.GetChunkCoord(ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width), ctx.ChunkStartY);
-        if (field.Edits.TryGetValue(owner, out JungleBlock? block))
+        ChunkCoord owner = ctx.RegionOwner;
+        if (field.Changes.TryGetValue(owner, out (int Index, TileSnapshot Tile)[]? changes))
         {
-            foreach (int index in block.Modified)
+            foreach ((int index, TileSnapshot tile) in changes)
             {
                 int x = index / ctx.Geometry.Height, y = index % ctx.Geometry.Height;
-                ctx.Chunk.SetTileWithoutDirty(x, y, block.Tiles[index]);
-                if (field.Combined.Contains(checked((int)ctx.Geometry.GetChunkStartX(owner)) + x, ctx.GlobalY(y)))
+                ctx.Chunk.SetTileWithoutDirty(x, y, tile);
+                if (field.Combined.Contains(ctx.RegionStartX + x, ctx.GlobalY(y)))
                     ctx.BiomeMap[x, y] = BiomeType.Desert;
             }
         }
         if (field.Water.TryGetValue(owner,out List<(int X,int Y,int Order)>? queue))
         {
-            int start = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
+            int start = ctx.RegionStartX;
             foreach ((int x,int y,int order) in queue)
             {
                 long global = ctx.GlobalX(x-start);
@@ -55,14 +56,22 @@ internal sealed partial class RegionalTerrain
     {
         internal int LiquidCount => _previousWater + _water.Count;
 
-        internal ReadOnlySpan<TileSnapshot> DesertInput(ChunkCoord key)
+        internal JungleBlock TakeDesertInput(ChunkCoord key)
         {
             lock (_clumpInputs)
             {
-                int x = checked((int)_geometry.GetChunkStartX(key)), y = _geometry.GetChunkStartY(key);
-                JungleBlock source = _blocks[(int)key.X * _rows + key.Y] ?? Load(x, y);
-                ClumpInput(key, source);
-                return source.Tiles;
+                int slot = checked((int)key.X * _rows + key.Y);
+                JungleBlock block = _blocks[slot] ?? Load(checked((int)_geometry.GetChunkStartX(key)), _geometry.GetChunkStartY(key));
+                ClumpInput(key, block);
+                // 已发布的丛林修改及蜂蜜选择仍需原始格。其余块可原地继续，不再复制三万格。
+                if (block.Modified.Count != 0 || _settings.NotTheBees)
+                {
+                    JungleBlock copy = new();
+                    block.Tiles.CopyTo(copy.Tiles, 0);
+                    block = copy;
+                }
+                else _blocks[slot] = null;
+                return block;
             }
         }
 
@@ -111,12 +120,19 @@ internal sealed partial class RegionalTerrain
                 if (!_surfaceByColumn.TryGetValue(x,out int surface))
                 {
                     surface = limit;
-                    for (int y = 50; y < limit; y++)
+                    // 浮岛尚未生成。按块取一段连续列，遇到第一个实块就停止。
+                    (int colSlot, int colCell) = _columnIndex[x];
+                    for (int y = 50; y < limit && surface == limit;)
                     {
-                        // 浮空岛在沙漠之后生成，此处两次采样之间只堆放沙丘，列内尚无云块。
-                        if (!Cell(x, y).HasTile) continue;
-                        surface = y;
-                        break;
+                        (int rowSlot, int rowCell) = _rowIndex[y];
+                        JungleBlock block = _blocks[colSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, y));
+                        int end = Math.Min(limit, y + _geometry.Height - rowCell);
+                        for (int index = colCell + rowCell; y < end; y++, index++)
+                        {
+                            if (!block.Tiles[index].HasTile) continue;
+                            surface = y;
+                            break;
+                        }
                     }
                     _surfaceByColumn.Add(x,surface);
                 }

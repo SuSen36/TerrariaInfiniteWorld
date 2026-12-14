@@ -1,33 +1,39 @@
+using TerrariaInfiniteWorld.Core.World;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
-/// <summary>
-/// 第99项从第98项出口的液体索引重建活动和缓冲队列，按区域时序结算后由各块发布。
-/// </summary>
 public sealed class SettleLiquidsAgainPass : ChunkGenPass
 {
-    private readonly int _regionalVersion;
-
-    public SettleLiquidsAgainPass() : this(0)
-    {
-    }
-
-    internal SettleLiquidsAgainPass(int regionalVersion)
+    public SettleLiquidsAgainPass()
         : base("Settle Liquids Again", 0.3f,
             category: PassCategory.CleanupAndFraming,
             readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.CoordinateSeeded)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplySettleLiquids(ctx, _regionalVersion);
+        int oldActive = ctx.Chunk.Liquids.Count;
+        int oldBuffer = ctx.Chunk.LiquidBuffers.Count;
+        RegionalTerrain region = ctx.Region;
+        ILiquidSettlementContext input;
+        lock (region.GenerationLock)
+        {
+            input = (ILiquidSettlementContext)region.FeatureInput(ctx, ChunkGenerator.RegionalSettleLiquidsAgainVersion);
+            if (!input.Published)
+            {
+                SettleLiquidsPass.Generate(input, second: true);
+                input.Publish();
+            }
+        }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
+        ctx.Chunk.Liquids.RemoveRange(0, oldActive);
+        ctx.Chunk.LiquidBuffers.RemoveRange(0, oldBuffer);
     }
 
-    private void ApplyLegacy(ChunkGenContext ctx)
-    {
-        // 早期生成版本沿用运行时液体更新。
-    }
 }

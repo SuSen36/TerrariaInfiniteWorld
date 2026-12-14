@@ -1,4 +1,4 @@
-﻿using Terraria;
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
@@ -20,88 +20,45 @@ public sealed class IceBiomePass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-					RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-			RegionalTerrain.RegionalSnow snow = region.Snow;
-			int start = ChunkGeometry.FloorMod(ctx.ChunkStartX, region.Settings.Width);
-			for (int y = 0; y < ctx.Geometry.Height; y++)
-			{
-				int row = ctx.GlobalY(y);
-				for (int x = 0; x < ctx.Geometry.Width; x++)
-				{
-					int column = start + x;
-					if (snow.Contains(column, row)) ctx.BiomeMap[x, y] = BiomeType.Snow;
-					if (!snow.WritesMaterial(column, row)) continue;
-					TileSnapshot tile = ctx.Chunk[x, y];
-					tile.TileType = tile.TileType switch
-					{
-						TileID.Dirt or TileID.Grass or TileID.CorruptGrass or TileID.ClayBlock or TileID.Sand => TileID.SnowBlock,
-						TileID.Stone => TileID.IceBlock,
-						_ => tile.TileType
-					};
-					if (tile.WallType == WallID.DirtUnsafe) tile.WallType = WallID.SnowWallUnsafe;
-					ctx.Chunk.SetTileWithoutDirty(x, y, tile);
-				}
-			}
-	}
-
-	private static void ApplyLegacy(ChunkGenContext ctx)
-	{
-		BiomeData biome = BiomeRegistry.Get(BiomeType.Snow);
-		int w = ctx.Geometry.Width;
-		int h = ctx.Geometry.Height;
-		int maxSnowY = WorldGen.remixWorldGen ? ctx.MaxTilesY - 250 : ctx.LavaLine;
-		int maxApplyY = maxSnowY - 140;
-
-		for (int x = 0; x < w; x++)
+		RegionalTerrain.RegionalSnow snow = ctx.Region.Snow;
+		ReadOnlySpan<(int Left, int Right)> tailRowBounds = snow.TailRowBounds;
+		int fringe = snow.Fringe;
+		int startColumn = ctx.RegionStartX;
+		int endColumn = startColumn + ctx.Geometry.Width;
+		int firstRow = Math.Max(0, ctx.ChunkStartY);
+		int endRow = Math.Min(ctx.GlobalY(ctx.Geometry.Height), fringe + tailRowBounds.Length);
+		for (int row = firstRow; row < endRow; row++)
 		{
-			long globalX = ctx.GlobalX(x);
-			if (ctx.BiomeStream.GetBiome(globalX) != biome.Type)
-				continue;
-
-			int rockLayerY = ctx.RockLayerY[x];
-			for (int y = 0; y < h; y++)
+			(int left, int right) = snow.Row(row);
+			if (left >= right) (left, right) = (endColumn, startColumn);
+			int firstColumn = left;
+			int rowEndColumn = right;
+			bool isTailRow = row >= fringe;
+			if (isTailRow)
 			{
-				int globalY = ctx.GlobalY(y);
-				if (globalY > maxApplyY)
-				{
-					continue;
-				}
+				// 尾巴可以越过当前行的雪带和 Snow.Bottom，biome 仍按雪带边界标记。
+				(int tailLeft, int tailRight) = tailRowBounds[row - fringe];
+				firstColumn = Math.Min(firstColumn, tailLeft);
+				rowEndColumn = Math.Max(rowEndColumn, tailRight);
+			}
 
-				ctx.BiomeMap[x, y] = BiomeType.Snow;
-
+			firstColumn = Math.Max(startColumn, firstColumn);
+			rowEndColumn = Math.Min(endColumn, rowEndColumn);
+			int y = ctx.LocalY(row);
+			for (int column = firstColumn; column < rowEndColumn; column++)
+			{
+				int x = column - startColumn;
+				if (column >= left && column < right) ctx.BiomeMap[x, y] = BiomeType.Snow;
+				if (isTailRow && !snow.WritesMaterial(column, row)) continue;
 				TileSnapshot tile = ctx.Chunk[x, y];
-				bool modified = false;
-				if (globalY < rockLayerY)
+				tile.TileType = tile.TileType switch
 				{
-					if (tile.HasTile && biome.DirtLayerTileReplacements.TryGetValue(tile.TileType, out ushort dirtTile))
-					{
-						tile.TileType = dirtTile;
-						modified = true;
-					}
-					if (biome.DirtLayerWallReplacements.TryGetValue(tile.WallType, out ushort dirtWall))
-					{
-						tile.WallType = dirtWall;
-						modified = true;
-					}
-				}
-				else
-				{
-					if (tile.HasTile && biome.RockLayerTileReplacements.TryGetValue(tile.TileType, out ushort rockTile))
-					{
-						tile.TileType = rockTile;
-						modified = true;
-					}
-					if (biome.RockLayerWallReplacements.TryGetValue(tile.WallType, out ushort rockWall))
-					{
-						tile.WallType = rockWall;
-						modified = true;
-					}
-				}
-
-				if (modified)
-				{
-					ctx.Chunk.SetTileWithoutDirty(x, y, tile);
-				}
+					TileID.Dirt or TileID.Grass or TileID.CorruptGrass or TileID.ClayBlock or TileID.Sand => TileID.SnowBlock,
+					TileID.Stone => TileID.IceBlock,
+					_ => tile.TileType
+				};
+				if (tile.WallType == WallID.DirtUnsafe) tile.WallType = WallID.SnowWallUnsafe;
+				ctx.Chunk.SetTileWithoutDirty(x, y, tile);
 			}
 		}
 	}

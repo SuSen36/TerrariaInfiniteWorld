@@ -5,6 +5,7 @@ using System.Linq;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.Persistence;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -89,20 +90,21 @@ internal sealed partial class RegionalTerrain
             Func<int, int, bool> active = (col, row) => _mountains.Read(col, row).Active;
             for (int col = left; col < left + _geometry.Width; col++)
             {
-                int limit = _region._worldSurface + Math.Min(MaxDirtWallDepth, _region._dirtWallDepths.Value[col] + 1);
+                int limit = _region._worldSurface + Math.Min(DirtWallBackgroundsPass.MaxDirtWallDepth, _region.DirtWallDepths.Value[col] + 1);
                 if (_wallStart[col] < 0 && top < limit && col > 0 && col < _settings.Width - 1)
                 {
                     _wallStart[col] = limit;
                     for (int row = 1; row < limit; row++)
                     {
-                        if (!_region.HasDirtWallRoof((col, row), active)) continue;
+                        if (!DirtWallBackgroundsPass.HasDirtWallRoof((col, row), active)) continue;
                         _wallStart[col] = row;
                         break;
                     }
                 }
-                for (int row = top; row < Math.Min(top + _geometry.Height, _settings.Height); row++)
+                int index = (col - left) * _geometry.Height;
+                int end = Math.Min(top + _geometry.Height, _settings.Height);
+                for (int row = top; row < end; row++, index++)
                 {
-                    int index = SurfaceCellIndex(col, row);
                     ref WaveCell cell = ref cells[index];
                     _region.DecodeSurfaceCaveTile(ref cell, (col, row));
                     ref TileSnapshot tile = ref block.Tiles[index];
@@ -408,13 +410,15 @@ internal sealed partial class RegionalTerrain
                 int bottom = Math.Min(_settings.Height - 1, (int)(cy + size * 0.5));
                 for (int col = left; col < right; col++)
                 {
+                    double distanceX = Math.Abs(col - cx);
                     if (lava && (col < BeachDistance + 50 || col >= _settings.Width - BeachDistance - 50)) lava = false;
                     for (int row = top; row < bottom; row++)
                     {
                         double limit = strength * 0.5 * (1.0 + _random.Next(-10, 11) * 0.015);
-                        if (Math.Abs(col - cx) + Math.Abs(row - cy) >= limit) continue;
+                        double distance = distanceX + Math.Abs(row - cy);
+                        if (distance >= limit) continue;
                         if (_mudWall && row > _region._worldSurface && Cell(col, row - 1).WallType != 2 && row < _settings.Height - 210 - _random.Next(3) &&
-                            Math.Abs(col - cx) + Math.Abs(row - cy) < strength * 0.45 * (1.0 + _random.Next(-10, 11) * 0.01))
+                            distance < strength * 0.45 * (1.0 + _random.Next(-10, 11) * 0.01))
                         {
                             bool deep = row > _region._holeLavaLine - _random.Next(0, 4) - 50;
                             ushort other = deep ? (ushort)64 : (ushort)15;

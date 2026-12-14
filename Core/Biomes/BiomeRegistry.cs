@@ -33,7 +33,6 @@ public static class BiomeRegistry
 	/// </summary>
 	public static void RegisterVanillaBiomes()
 	{
-		// --- 地表群系 ---
 		Register(CreateForestBiome());
 		Register(CreateSnowBiome());
 		Register(CreateJungleBiome());
@@ -44,16 +43,13 @@ public static class BiomeRegistry
 		Register(CreateCrimsonBiome());
 		Register(CreateMushroomBiome());
 
-		// --- 地下群系 ---
 		Register(CreateGraniteBiome());
 		Register(CreateMarbleBiome());
 
-		// --- 地狱群系 ---
 		Register(CreateUnderworldBiome());
 	}
 
 	// ============================================================
-	// 地表群系
 	// ============================================================
 
 	private static BiomeData CreateForestBiome()
@@ -130,10 +126,8 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.SnowBlock;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.SnowBlock;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.SnowBlock;
 		biome.DirtLayerTileReplacements[TileID.ClayBlock] = TileID.SnowBlock;
@@ -141,7 +135,6 @@ public static class BiomeRegistry
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.SnowWallUnsafe;
 		biome.DirtLayerWallReplacements[WallID.CaveUnsafe] = WallID.SnowWallUnsafe;
 
-		// 岩石层替换
 		biome.RockLayerTileReplacements[TileID.Stone] = TileID.IceBlock;
 		biome.RockLayerWallReplacements[WallID.DirtUnsafe] = WallID.SnowWallUnsafe;
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.IceUnsafe;
@@ -197,16 +190,13 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.JungleGrass;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.Mud;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.JungleGrass;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.JungleUnsafe;
 		biome.DirtLayerWallReplacements[WallID.CaveUnsafe] = WallID.JungleUnsafe;
 
-		// 岩石层替换
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.JungleUnsafe;
 
 		return biome;
@@ -249,17 +239,14 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.Sand;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.Stone] = TileID.Sandstone;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.Sandstone;
 		biome.DirtLayerWallReplacements[WallID.CaveUnsafe] = WallID.HardenedSand;
 
-		// 岩石层替换
 		biome.RockLayerTileReplacements[TileID.Stone] = TileID.HardenedSand;
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.HardenedSand;
 		biome.RockLayerWallReplacements[WallID.DirtUnsafe] = WallID.Sandstone;
@@ -300,17 +287,14 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.Sand;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.ClayBlock] = TileID.Sand;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.Sandstone;
 		biome.DirtLayerWallReplacements[WallID.CaveUnsafe] = WallID.HardenedSand;
 
-		// 岩石层替换
 		biome.RockLayerTileReplacements[TileID.Stone] = TileID.HardenedSand;
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.HardenedSand;
 
@@ -354,7 +338,6 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 海洋地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.Sand;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.Sand;
@@ -403,16 +386,13 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.CorruptGrass;
 		biome.SurfaceTileReplacements[TileID.JungleGrass] = TileID.CorruptJungleGrass;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.CorruptGrass;
 		biome.DirtLayerTileReplacements[TileID.JungleGrass] = TileID.CorruptJungleGrass;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.CorruptGrassUnsafe;
 
-		// 岩石层替换
 		biome.RockLayerTileReplacements[TileID.Stone] = TileID.Ebonstone;
 		biome.RockLayerTileReplacements[TileID.Sand] = TileID.Ebonsand;
 		biome.RockLayerTileReplacements[TileID.IceBlock] = TileID.CorruptIce;
@@ -465,16 +445,13 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.CrimsonGrass;
 		biome.SurfaceTileReplacements[TileID.JungleGrass] = TileID.CrimsonJungleGrass;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.CrimsonGrass;
 		biome.DirtLayerTileReplacements[TileID.JungleGrass] = TileID.CrimsonJungleGrass;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.CrimsonGrassUnsafe;
 
-		// 岩石层替换
 		biome.RockLayerTileReplacements[TileID.Stone] = TileID.Crimstone;
 		biome.RockLayerTileReplacements[TileID.Sand] = TileID.Crimsand;
 		biome.RockLayerTileReplacements[TileID.IceBlock] = TileID.FleshIce;
@@ -526,23 +503,19 @@ public static class BiomeRegistry
 			}
 		};
 
-		// 地表替换
 		biome.SurfaceTileReplacements[TileID.Grass] = TileID.MushroomGrass;
 
-		// 泥土层替换
 		biome.DirtLayerTileReplacements[TileID.Dirt] = TileID.Mud;
 		biome.DirtLayerTileReplacements[TileID.Grass] = TileID.MushroomGrass;
 		biome.DirtLayerWallReplacements[WallID.DirtUnsafe] = WallID.MushroomUnsafe;
 		biome.DirtLayerWallReplacements[WallID.CaveUnsafe] = WallID.MushroomUnsafe;
 
-		// 岩石层替换
 		biome.RockLayerWallReplacements[WallID.CaveUnsafe] = WallID.MushroomUnsafe;
 
 		return biome;
 	}
 
 	// ============================================================
-	// 地下群系
 	// ============================================================
 
 	private static BiomeData CreateGraniteBiome()
@@ -608,7 +581,6 @@ public static class BiomeRegistry
 	}
 
 	// ============================================================
-	// 地狱群系
 	// ============================================================
 
 	private static BiomeData CreateUnderworldBiome()

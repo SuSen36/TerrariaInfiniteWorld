@@ -14,7 +14,6 @@ public sealed class StoredChest
 	/// <summary>箱子在世界中的 Y 坐标。</summary>
 	public int Y { get; set; }
 
-	/// <summary>箱子的自定义名称。</summary>
 	public string Name { get; set; } = string.Empty;
 
 	/// <summary>下标对应原版槽位，中间空槽为 null，末尾空槽省略。</summary>

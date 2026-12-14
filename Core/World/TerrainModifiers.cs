@@ -3,34 +3,16 @@ using System.Collections.Generic;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
-/// <summary>
-/// 地形修正器静态工厂，提供所有组合算子。
-///
-/// 使用方式（组合式声明）：
-///   ITerrainModifier surface = TerrainModifiers.Add(
-///       TerrainModifiers.Constant(worldSurfaceBase),
-///       TerrainModifiers.Noise(seed, amplitude, scale)
-///   );
-///   double h = surface.Compute(new TerrainContext(globalX: 500, y: 0));
-///
-/// </summary>
+/// <summary>地形修正器组合算子的静态工厂。</summary>
 public static class TerrainModifiers
 {
-	// --- 一元映射类型 ---
 	public enum MappedType { Abs, Square, Cube, HalfNegative, Invert, Squeeze }
 
-	// --- 二元运算类型 ---
 	private enum TwoArgType { Add, Mul, Min, Max }
 
-	// --- 常量 ---
-
-	/// <summary>常量修正器。</summary>
 	public static ITerrainModifier Constant(double value) => new ConstantModifier(value);
 
-	/// <summary>零常量。</summary>
 	public static readonly ITerrainModifier Zero = new ConstantModifier(0.0);
-
-	// --- 噪声 ---
 
 	/// <summary>
 	/// 确定性哈希噪声。以 (globalX, y, salt) 为种子，返回 [-amplitude, +amplitude] 范围内的值。
@@ -38,61 +20,36 @@ public static class TerrainModifiers
 	public static ITerrainModifier Noise(int seed, double amplitude, double xScale, double yScale, int salt = 0)
 		=> new NoiseModifier(seed, amplitude, xScale, yScale, salt);
 
-	// --- 二元组合 ---
-
-	/// <summary>加法。</summary>
 	public static ITerrainModifier Add(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Add, a, b);
 
-	/// <summary>乘法。</summary>
 	public static ITerrainModifier Mul(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Mul, a, b);
 
-	/// <summary>取最小值。</summary>
 	public static ITerrainModifier Min(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Min, a, b);
 
-	/// <summary>取最大值。</summary>
 	public static ITerrainModifier Max(ITerrainModifier a, ITerrainModifier b) => TwoArg(TwoArgType.Max, a, b);
 
-	// --- 一元变换 ---
-
-	/// <summary>夹紧。</summary>
 	public static ITerrainModifier Clamp(ITerrainModifier input, double min, double max) => new ClampModifier(input, min, max);
 
-	/// <summary>一元映射。</summary>
 	public static ITerrainModifier Map(ITerrainModifier input, MappedType type) => new MappedModifier(input, type);
 
-	// --- 条件分支 ---
-
 	/// <summary>
-	/// 范围选择。input 在 [minInclusive, maxExclusive) 内时返回 whenInRange，否则返回 whenOutOfRange。
+	/// input 位于 [minInclusive, maxExclusive) 时取 whenInRange，否则取 whenOutOfRange。
 	/// </summary>
 	public static ITerrainModifier RangeChoice(
 		ITerrainModifier input, double minInclusive, double maxExclusive,
 		ITerrainModifier whenInRange, ITerrainModifier whenOutOfRange)
 		=> new RangeChoiceModifier(input, minInclusive, maxExclusive, whenInRange, whenOutOfRange);
 
-	// --- 插值 ---
-
-	/// <summary>线性插值。t 应为 [0, 1] 范围。</summary>
+	/// <summary>线性插值。t 应位于 [0, 1]。</summary>
 	public static ITerrainModifier Lerp(ITerrainModifier a, ITerrainModifier t, ITerrainModifier b)
 		=> Add(Mul(a, Add(Constant(1.0), Mul(t, Constant(-1.0)))), Mul(b, t));
 
-	// --- Y 轴梯度 ---
-
-	/// <summary>
-	/// Y 轴梯度。在 [fromY, toY] 范围内从 fromValue 线性过渡到 toValue。
-	/// </summary>
+	/// <summary>在 [fromY, toY] 内从 fromValue 线性过渡到 toValue。</summary>
 	public static ITerrainModifier YGradient(int fromY, int toY, double fromValue, double toValue)
 		=> new YGradientModifier(fromY, toY, fromValue, toValue);
 
-	// --- 缓存 ---
-
-	/// <summary>
-	/// 2D 缓存装饰器。以 columnWidth 为粒度缓存 Compute 结果。
-	/// </summary>
 	public static ITerrainModifier Cache2D(ITerrainModifier inner, int columnWidth = 200)
 		=> new Cache2DModifier(inner, columnWidth);
-
-	// --- 内部实现 ---
 
 	private static ITerrainModifier TwoArg(TwoArgType type, ITerrainModifier a, ITerrainModifier b)
 	{
@@ -130,8 +87,6 @@ public static class TerrainModifiers
 		double v1 = minA * minB, v2 = minA * maxB, v3 = maxA * minB, v4 = maxA * maxB;
 		return Math.Max(Math.Max(v1, v2), Math.Max(v3, v4));
 	}
-
-	// --- 内部类型 ---
 
 	private sealed class ConstantModifier : ITerrainModifier
 	{
@@ -171,7 +126,7 @@ public static class TerrainModifiers
 
 		public double Compute(TerrainContext ctx)
 		{
-			// 将 X/Y 缩放后作为哈希输入，模拟连续噪声
+			// 量化为整数坐标后哈希，以整数噪声近似连续噪声
 			long sx = (long)(ctx.GlobalX * _xScale);
 			long sy = (long)(ctx.Y * _yScale);
 			double n = HashNoise2D(sx, sy);
@@ -180,7 +135,6 @@ public static class TerrainModifiers
 
 		public void FillColumn(Span<double> column, ColumnContextProvider provider)
 		{
-			// 批量填充：Y 递增，X 不变，利用 sy 的连续性
 			for (int i = 0; i < column.Length; i++)
 			{
 				column[i] = Compute(provider.ForIndex(i));
@@ -430,9 +384,6 @@ public static class TerrainModifiers
 
 		public double Compute(TerrainContext ctx)
 		{
-			// 以 columnWidth 为粒度缓存：同一列内所有 Y 共享同一个缓存键
-			// 但列内不同 Y 值不同，所以需要 (globalX, y) 作为键
-			// 真实 2D 缓存：以 (globalX / columnWidth, y) 为缓存单元
 			long key = ((ctx.GlobalX / _columnWidth) << 32) | (uint)ctx.Y;
 			if (_cache.TryGetValue(key, out double cached))
 				return cached;

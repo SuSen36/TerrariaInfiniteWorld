@@ -1,5 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrainLandType = TerrariaInfiniteWorld.Core.Chunks.Passes.Shared.GenerationPassShared.TerrainLandType;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -46,6 +51,18 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
 // 每个区域只保留列剖面和局部特征。世界坐标始终由调用方按相同的整除规则寻址。
 internal sealed partial class RegionalTerrain
 {
+    internal const int BeachDistance = 380;
+    private readonly Lazy<byte[][]> _smallHoles, _dirtLayerCaves, _rockLayerCaves;
+    private readonly int _holeWaterLine, _holeLavaLine;
+    private readonly double _holeSurfaceHigh;
+    internal byte[][] SmallHoleColumns => _smallHoles.Value;
+    internal byte[][] DirtLayerCaveColumns => _dirtLayerCaves.Value;
+    internal byte[][] RockLayerCaveColumns => _rockLayerCaves.Value;
+
+    internal enum SurfaceCut : byte { Runner, Tunnel, WetTunnel }
+    private readonly Lazy<ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>>> _surfaceCaves;
+    internal ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> SurfaceCaves => _surfaceCaves.Value;
+
     internal readonly TerrainRegionSettings Settings;
     internal readonly long RegionIndex;
     internal OceanEdges? BeachEdges { get; private set; }
@@ -53,6 +70,20 @@ internal sealed partial class RegionalTerrain
     internal readonly double[] Rock;
     private readonly double _decorationSurfaceLow, _decorationRockLow;
     private readonly int _regionSeed;
+    private readonly int _surfaceLow, _surfaceHigh, _rockHigh;
+    internal int WetJungleTop => _surfaceLow;
+    internal readonly Lazy<byte[]> DirtWallDepths;
+    internal readonly Lazy<MaterialFootprint> RocksInDirt;
+    internal readonly Lazy<(MaterialFootprint Footprint, int[] RemixStart)> DirtInRocks;
+    internal readonly Lazy<(MaterialFootprint Footprint, int[] FirstActive)> Clay;
+    internal readonly Lazy<ShiniesPass.OrePlan> Ores;
+    private readonly Lazy<SandPatchesPass.SandPatchPlan> _sandPatches;
+    private readonly Lazy<TunnelsPass.TunnelPlan> _tunnels;
+    internal ILookup<ChunkCoord, (int X, int Y)> Tunnels => _tunnels.Value.Tiles;
+    private readonly Lazy<MountCavesPass.MountainPlan> _mountains;
+    internal SandPatchesPass.SandPatchPlan SandPatches => _sandPatches.Value;
+    internal ILookup<ChunkCoord, (int X, int Y)> Mountains => _mountains.Value.Tiles;
+    internal IReadOnlyList<(int X, int Y)> WebAnchors => _mountains.Value.Anchors;
     private readonly TerrainProfile _profile;
     private readonly int _worldSurface;
     private readonly int _rockLayer;
@@ -76,24 +107,24 @@ internal sealed partial class RegionalTerrain
         hash = unchecked((hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9UL);
         hash = unchecked((hash ^ (hash >> 27)) * 0x94d049bb133111ebUL);
         _regionSeed = settings.Seed ^ unchecked((int)(hash ^ (hash >> 31)));
-        _dunes = new(BuildDunes);
-        _ocean = new(BuildOceanSand);
-        _sandPatches = new(BuildSandPatches);
-        _tunnels = new(BuildTunnels);
-        _mountains = new(BuildMountains);
-        _dirtWallDepths = new(BuildDirtWallDepths);
-        _rocksInDirt = new(BuildRocksInDirt);
-        _dirtInRocks = new(BuildDirtInRocks);
-        _clay = new(BuildClay);
-        _smallHoles = new(() => BuildHoleMask(RegionalCave.SmallHoles));
-        _dirtLayerCaves = new(() => BuildHoleMask(RegionalCave.DirtLayer));
-        _rockLayerCaves = new(() => BuildHoleMask(RegionalCave.RockLayer));
-        _surfaceCaves = new(BuildSurfaceCaves);
+        _dunes = new(() => DunesPass.BuildPlan(this, _regionSeed));
+        _ocean = new(() => OceanSandPass.BuildPlan(this, _regionSeed));
+        Ores = new(() => ShiniesPass.BuildPlan(this, _regionSeed));
+        _sandPatches = new(() => SandPatchesPass.BuildPlan(this, _regionSeed));
+        _tunnels = new(() => TunnelsPass.BuildPlan(this, _regionSeed));
+        _mountains = new(() => MountCavesPass.BuildPlan(this, _regionSeed));
+        DirtWallDepths = new(() => DirtWallBackgroundsPass.BuildDepths(settings.Width, _regionSeed));
+        RocksInDirt = new(() => RocksInDirtPass.BuildPlan(this, _regionSeed));
+        DirtInRocks = new(() => DirtInRocksPass.BuildPlan(this, _regionSeed));
+        Clay = new(() => ClayPass.BuildPlan(this, _regionSeed));
+        _smallHoles = new(() => new HoleReplay(this, RegionalCave.SmallHoles).Build(_regionSeed));
+        _dirtLayerCaves = new(() => new HoleReplay(this, RegionalCave.DirtLayer).Build(_regionSeed));
+        _rockLayerCaves = new(() => new HoleReplay(this, RegionalCave.RockLayer).Build(_regionSeed));
+        _surfaceCaves = new(() => SurfaceCavesPass.BuildPlan(this, _regionSeed));
         _snow = new(BuildSnow);
-        _grass = new(BuildGrass);
+        _grass = new(() => GrassPass.BuildPlan(this, _regionSeed));
         _jungle = new(() => new JungleField(this));
-        _waveSlices = new(BuildWavyCaves);
-        _wavyCaves = new(() => _waveSlices.Value.ToLookup(s => new ChunkCoord(s.X / ChunkGeometry.DefaultWidth, s.Top / ChunkGeometry.DefaultHeight)));
+        _waveSlices = new(() => WavyCavesPass.BuildPlan(this, _regionSeed));
         _waveEffects = new(BuildWaveEffects);
         _terrainRandom = new Random(_regionSeed);
         Surface = new double[settings.Width];
@@ -244,8 +275,6 @@ internal sealed partial class RegionalTerrain
         _surfaceHigh = (int)highestSurface;
         _holeSurfaceHigh = highestSurface;
         _rockHigh = (int)highestRock;
-        _rockHighInBounds = highestRock <= Settings.Height;
-        _rockLow = (int)lowestRock;
     }
 
     private void RetargetSurfaceHistory(int last, double limit)
