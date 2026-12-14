@@ -1,5 +1,7 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -16,7 +18,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// （见 RegionalTerrain.WaterPlants），按水深与相邻节计数逐节生长。
 /// 原版的「已有植物就不重复放」通过落格前的空格检查近似。
 /// </summary>
-public sealed class WaterPlantsPass : ChunkGenPass
+public sealed partial class WaterPlantsPass : ChunkGenPass
 {
     private const ushort LilyPadTile = 518;
     private const ushort CattailTile = 201;
@@ -45,7 +47,19 @@ public sealed class WaterPlantsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateWaterPlants(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

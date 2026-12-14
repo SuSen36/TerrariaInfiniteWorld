@@ -1,155 +1,108 @@
-﻿using System;
-using Terraria.ID;
-using TerrariaInfiniteWorld.Core.Biomes;
+using System;
 using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>
-/// 地表花与草。对应原版 "Flowers"（AddGenPasses 第 78 项，WorldGen.cs:15875）。
-///
-/// 原版非 remix 分支：数量 = maxTilesX * 0.004；每次随机取 x 与半宽/半高（各 15..30），
-/// 从 y = 半高 向下扫到 worldSurface - 半高 - 1，遇到第一个实心格后：
-///   取一个花样式基数 num7 ∈ {21,24,27,30,33,36,39,42}；
-///   扫 [x ± 半宽] × [l ± 半高]：
-///     已有草/花(3) → frameX = (num7 + rand(3)) * 18，1/3 概率改 type 73；
-///     下方是草(2)（或黏土/石/矿先改成草）且本格可放 → 清格、放 (3)、同规则设 frameX。
-///
-/// 无限世界：按每 chunk 期望次数（0.004 * 30000 = 120）撒候选，中心由 Hash 派生，
-/// 只处理落在本 chunk 内的格；「改 frameX」等价于原版的花朵样式随机。
-/// </summary>
 public sealed class FlowersPass : ChunkGenPass
 {
-    private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
-
-    /// <summary>原版花朵样式的 frameX 基数表。</summary>
-    private static readonly int[] FlowerStyles = { 21, 24, 27, 30, 33, 36, 39, 42 };
-
-    private const int SaltX = 8901;
-    private const int SaltHalfWidth = 8902;
-    private const int SaltHalfHeight = 8903;
-    private const int SaltStyle = 8904;
-    private const int SaltFrame = 8905;
-    private const int SaltType = 8906;
-
-    private readonly int _regionalVersion;
-
-    public FlowersPass() : this(0)
-    {
-    }
-
-    internal FlowersPass(int regionalVersion)
+    public FlowersPass()
         : base("Flowers", 0.7f,
             category: PassCategory.SurfaceDecoration,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        ILateGrowthContext input;
+        lock (region.GenerationLock)
+        {
+            input = (ILateGrowthContext)region.FeatureInput(ctx, ChunkGenerator.RegionalFlowersVersion);
+            if (!input.Published)
+            {
+                Generate(input);
+                input.Publish();
+            }
+        }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
     }
 
-    private void ApplyLegacy(ChunkGenContext ctx)
+    internal static void Generate(ILateGrowthContext input)
     {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        if (width < 40 || height < 40)
+        TerrainRegionSettings settings = input.Region.Settings;
+        Random random = input.Random;
+        (int surface, int rock) = input.Region.WorldLayers;
+        ReadOnlySpan<bool> solid = input.GrowthSolidity;
+        (int X, int Y) log = input.Region.InitialFallenLog;
+        int count = (int)(settings.Width * 0.004) * (settings.Remix ? 6 : 1);
+        for (int attempt = 0; attempt < count; attempt++)
         {
-            return;
-        }
-
-        int attempts = Math.Max(1, (int)(0.004 * ChunkTiles));
-        for (int i = 0; i < attempts; i++)
-        {
-            long key = ctx.ChunkStartX * 131L + i;
-            int centerX = ctx.HashRange(key, SaltX, 0, width);
-            int halfWidth = ctx.HashRange(key, SaltHalfWidth, 15, 31);
-            int halfHeight = ctx.HashRange(key, SaltHalfHeight, 15, 31);
-            int styleIndex = ctx.HashRange(key, SaltStyle, 0, FlowerStyles.Length);
-            int style = FlowerStyles[styleIndex];
-
-            long globalCenterX = ctx.ChunkStartX + centerX;
-            BiomeType biome = ctx.BiomeStream.GetBiomeAt(globalCenterX, 0);
-            if (biome != BiomeType.Forest && biome != BiomeType.Jungle && biome != BiomeType.Corruption && biome != BiomeType.Crimson)
+            int x = random.Next(100, settings.Width - 100);
+            int width = random.Next(15, 30), height = random.Next(15, 30);
+            int y = height;
+            if (settings.Remix)
             {
-                continue;
+                width = random.Next(15, 45);
+                height = random.Next(15, 45);
+                y = random.Next(rock, settings.Height - 350);
             }
-
-            int surfaceY = ctx.SurfaceYInt[centerX];
-            int localSurface = surfaceY - ctx.ChunkStartY;
-            if (localSurface <= halfHeight || localSurface >= height)
+            else
             {
-                continue;
+                int end = surface - height - 1;
+                while (y < end && !input.Cell(x, y).HasTile) y++;
+                if (y >= end) continue;
             }
-
-            int startY = Math.Max(0, localSurface - halfHeight);
-            int endY = Math.Min(height - 1, localSurface + halfHeight);
-            int startX = Math.Max(0, centerX - halfWidth);
-            int endX = Math.Min(width - 1, centerX + halfWidth);
-
-            for (int x = startX; x <= endX; x++)
+            if (log.X >= 0)
             {
-                for (int y = startY; y <= endY; y++)
+                x = log.X;
+                y = log.Y;
+                log.X = -1;
+            }
+            int style = 21 + 3 * random.Next(8);
+            for (int col = x - width; col < x + width; col++)
+            for (int row = y - height; row < y + height; row++)
+            {
+                ref readonly TileSnapshot tile = ref input.Cell(col, row);
+                if (tile.TileType == 488 || solid[tile.TileType]) continue;
+                if (tile.TileType == 3)
                 {
-                    TileSnapshot tile = ctx.Chunk[x, y];
-                    long globalX = ctx.ChunkStartX + x;
-                    int globalY = ctx.ChunkStartY + y;
-                    int frameBase = ctx.HashRange(globalX * 31L + globalY, SaltFrame, 0, 3);
-
-                    if (tile.HasTile && tile.TileType == TileID.Plants)
-                    {
-                        tile.FrameX = (short)((style + frameBase) * 18);
-                        if (ctx.Hash(globalX * 31L + globalY, SaltType) % 3 != 0)
-                        {
-                            tile.TileType = 73;
-                        }
-
-                        ctx.Chunk[x, y] = tile;
-                        continue;
-                    }
-
-                    if (tile.HasTile || y + 1 >= height)
-                    {
-                        continue;
-                    }
-
-                    TileSnapshot below = ctx.Chunk[x, y + 1];
-                    if (!below.HasTile || below.WallType != 0)
-                    {
-                        continue;
-                    }
-
-                    bool groundIsGrass = below.TileType == TileID.Grass;
-                    if (!groundIsGrass)
-                    {
-                        bool convertible = below.TileType == TileID.ClayBlock
-                            || below.TileType == TileID.Stone
-                            || TileID.Sets.Ore[below.TileType];
-                        if (!convertible)
-                        {
-                            continue;
-                        }
-
-                        below.TileType = TileID.Grass;
-                        ctx.Chunk[x, y + 1] = below;
-                    }
-
-                    tile.HasTile = true;
-                    tile.TileType = TileID.Plants;
-                    tile.FrameX = (short)((style + frameBase) * 18);
-                    tile.FrameY = 0;
-                    if (ctx.Hash(globalX * 31L + globalY, SaltType) % 3 != 0)
-                    {
-                        tile.TileType = 73;
-                    }
-
-                    ctx.Chunk[x, y] = tile;
+                    ref TileSnapshot flower = ref input.Cell(col, row, true);
+                    flower.FrameX = (short)((style + random.Next(3)) * 18);
+                    if (random.Next(3) != 0) flower.TileType = 73;
+                    continue;
                 }
+                ref readonly TileSnapshot ground = ref input.Cell(col, row + 1);
+                bool replaceable = !tile.HasTile || tile.TileType is 185 or 186 or 187 || tile.TileType == 5 && col < settings.Width * 0.48 || col > settings.Width * 0.52;
+                if (!replaceable || ground.WallType != 0 || ground.TileType != 2 && (tile.HasTile || !OreOrStone(ground.TileType))) continue;
+                if (OreOrStone(ground.TileType))
+                {
+                    input.Cell(col, row + 1, true).TileType = 2;
+                    if (OreOrStone(input.Cell(col, row + 2).TileType)) input.Cell(col, row + 2, true).TileType = 2;
+                }
+                input.KillDecorationTile(col, row);
+                if (random.Next(2) == 0)
+                {
+                    ref TileSnapshot floor = ref input.Cell(col, row + 1, true);
+                    floor.Slope = 0;
+                    floor.HalfBlock = false;
+                }
+                input.PlaceGroundPlant((col, row), 3);
+                if (input.Cell(col, row) is { HasTile: true, TileType: 3 })
+                {
+                    ref TileSnapshot flower = ref input.Cell(col, row, true);
+                    flower.FrameX = (short)((style + random.Next(3)) * 18);
+                    if (random.Next(3) != 0) flower.TileType = 73;
+                }
+                if (OreOrStone(input.Cell(col, row + 2).TileType)) input.Cell(col, row + 2, true).TileType = 0;
             }
         }
+        input.Region.RemainingLog = log;
+        bool OreOrStone(ushort type) => type is 1 or 40 || settings.StructureRules.IsOre(type);
     }
 }

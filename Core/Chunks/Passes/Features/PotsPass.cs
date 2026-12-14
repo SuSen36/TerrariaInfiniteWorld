@@ -2,6 +2,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -33,7 +34,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     与"陶罐"职责不同，且依赖世界级开关。
 ///   - 罐子不是箱子，不写 ctx.Chunk.Chests；罐内战利品由原版破坏逻辑（PotDropItem）决定。
 /// </summary>
-public sealed class PotsPass : ChunkGenPass
+public sealed partial class PotsPass : ChunkGenPass
 {
     /// <summary>原版 13856 的面积密度：每格期望罐子数 0.0008。</summary>
     private const double VanillaDensityPerTile = 0.0008;
@@ -91,7 +92,20 @@ public sealed class PotsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

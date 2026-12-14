@@ -1,5 +1,7 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
@@ -19,7 +21,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 /// 横向清墙在本 chunk 内按偏移逐个放弃（不跨 chunk 读写），
 /// 50% 判定改用坐标哈希，保证同一格无论由哪个 chunk 生成，结果都一致。
 /// </summary>
-public sealed class CleanUpDirtPass : ChunkGenPass
+public sealed partial class CleanUpDirtPass : ChunkGenPass
 {
     /// <summary>原版横向清墙的最大偏移（i±3）。</summary>
     private const int NeighborReach = 3;
@@ -54,7 +56,19 @@ public sealed class CleanUpDirtPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                PublishDirtWallCleanup(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

@@ -2,6 +2,7 @@ using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -20,7 +21,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 用 PatchScatterChunk 分带撒点；「向下找草层」用本列 SurfaceYInt 近似，
 /// 矿种按 1/3 概率在铜/铁之间选择，与原版一致。
 /// </summary>
-public sealed class SurfaceOreAndStonePass : ChunkGenPass
+public sealed partial class SurfaceOreAndStonePass : ChunkGenPass
 {
     private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
 
@@ -50,7 +51,19 @@ public sealed class SurfaceOreAndStonePass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

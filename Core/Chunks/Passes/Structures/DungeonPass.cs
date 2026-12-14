@@ -1,5 +1,6 @@
-﻿using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -8,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 结构本身由 DungeonStructure 构建。
 /// 对应原版: WorldGen.AddGenerationPass("Dungeon") Line 10662
 /// </summary>
-public sealed class DungeonPass : StructurePass
+public sealed partial class DungeonPass : StructurePass
 {
 	private static readonly DungeonStructure _structure = new();
 
@@ -28,8 +29,21 @@ public sealed class DungeonPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-					RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-			region.ApplyStructureBatch(ctx, ChunkGenerator.RegionalDungeonVersion);
+		RegionalTerrain region = ctx.Region;
+		const int version = ChunkGenerator.RegionalDungeonVersion;
+		BatchField layer;
+		lock (region.GenerationLock)
+		{
+			layer = region.GenerationInput(ctx, version);
+			if (!layer.Published)
+			{
+				Generate(layer);
+				layer.Publish();
+				if (region.DungeonState is { } dungeon) ctx.TerrainProfile.DungeonEntrances?.Publish(dungeon.Entrance);
+			}
+		}
+		layer.Project(ctx);
+		region.ProjectStructures(ctx, version);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

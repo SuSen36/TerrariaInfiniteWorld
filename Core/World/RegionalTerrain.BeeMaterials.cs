@@ -6,9 +6,9 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private void ApplyBeeMaterials()
+        internal void ApplyBeeMaterials()
         {
             JungleField jungle = _region._jungle.Value;
             int width = _settings.Width, end = _settings.Height - BeeBottomMargin;
@@ -120,7 +120,14 @@ internal sealed partial class RegionalTerrain
                 if (_version == ChunkGenerator.RegionalQuickCleanupVersion)
                     _region._decorationCandidates!.Observe(x, y, target);
             }
-            if (tile.LiquidAmount > 0) ApplyBeeSourceLiquid((x, y), true);
+            // 仅已有液体参与，地牢判定必须使用上面转换后的墙。
+            if (tile.LiquidAmount > 0 && _settings.NotTheBees && y < _settings.Height - 180 && y <= _region._holeLavaLine + 2)
+            {
+                bool deepCoast = y > _region._rockLayer && (x < BeachDistance + 200 || x > _settings.Width - BeachDistance - 200);
+                bool dungeonWall = wall is >= 7 and <= 9 or >= 94 and <= 99;
+                ushort kind = deepCoast || dungeonWall ? (tile.LiquidType == LiquidID.Honey ? (ushort)LiquidID.Water : tile.LiquidType) : (ushort)LiquidID.Honey;
+                if (kind != tile.LiquidType) Cell(x, y, true).LiquidType = kind;
+            }
         }
     }
 }

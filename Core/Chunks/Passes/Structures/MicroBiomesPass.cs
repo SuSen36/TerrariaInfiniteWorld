@@ -1,3 +1,6 @@
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>
@@ -11,7 +14,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 按配额放置死亡宝箱、薄冰斑块、剑冢等微型群系，并避开已由 Hives/Shimmer/宝箱批次占用的结构。
 /// 苔藓、蜘蛛洞、花岗岩/大理石团仍由各自独立 Pass 承担；低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
-public sealed class MicroBiomesPass : StructurePass
+public sealed partial class MicroBiomesPass : StructurePass
 {
     private readonly int _regionalVersion;
 
@@ -31,7 +34,20 @@ public sealed class MicroBiomesPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

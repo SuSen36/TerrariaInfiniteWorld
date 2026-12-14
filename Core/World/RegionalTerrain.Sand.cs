@@ -15,8 +15,8 @@ internal sealed partial class RegionalTerrain
     private readonly CoordinateNoise _oceanBedNoise;
     private const int OceanJoinBed = 17;
     private const double OceanJoinDepthFraction = 0.40;
-    private readonly Lazy<DunesPass.DuneLayout> _dunes;
-    private readonly Lazy<OceanSandPass.OceanLayout> _ocean;
+    internal readonly Lazy<DunesPass.DuneLayout> _dunes;
+    internal readonly Lazy<OceanSandPass.OceanLayout> _ocean;
     internal DunesPass.DuneLayout Dunes => _dunes.Value;
     internal OceanSandPass.OceanLayout Ocean => _ocean.Value;
     internal IReadOnlyList<Rectangle> DuneStructures => Dunes.Structures;

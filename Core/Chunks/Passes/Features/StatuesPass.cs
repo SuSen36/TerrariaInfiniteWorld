@@ -4,6 +4,7 @@ using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -33,7 +34,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///
 /// 元数据是"资源与物件"而不是"结构"：雕像没有可注册的整体结构，分带重放已经保证跨 chunk 一致。
 /// </summary>
-public sealed class StatuesPass : ChunkGenPass
+public sealed partial class StatuesPass : ChunkGenPass
 {
     /// <summary>雕像物件宽度（TileID.Statues 是 2x3 的多格物件）。</summary>
     private const int StatueWidth = 2;
@@ -90,7 +91,19 @@ public sealed class StatuesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

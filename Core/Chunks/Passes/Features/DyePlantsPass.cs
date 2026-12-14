@@ -1,5 +1,7 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -15,7 +17,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 无限世界：次数按每列 1 次折算（200 次/chunk），底块到样式的映射保持原版语义，
 /// 植物 tile 固定 227；成熟化交给运行时的草药生长逻辑，不在生成期处理。
 /// </summary>
-public sealed class DyePlantsPass : ChunkGenPass
+public sealed partial class DyePlantsPass : ChunkGenPass
 {
     private const ushort DyePlantTile = 227;
 
@@ -44,7 +46,19 @@ public sealed class DyePlantsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateDyePlants(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

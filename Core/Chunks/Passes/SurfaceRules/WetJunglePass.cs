@@ -37,7 +37,7 @@ public sealed class WetJunglePass : ChunkGenPass
     internal static void Generate(IRegionalPassContext input)
     {
         int width = input.Region.Settings.Width;
-        int top = input.Region.WetJungleTop;
+        int top = input.Region.SurfaceLow;
         int bottom = input.Region.WorldLayers.Surface - 1;
         for (int x = 0; x < width && top < bottom; x++)
         {

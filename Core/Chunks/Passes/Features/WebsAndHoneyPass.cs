@@ -1,158 +1,84 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>
-/// 蜘蛛洞的蛛网与蜂巢的蜂蜜。对应原版 "Webs And Honey"（AddGenPasses 第 79 项，WorldGen.cs:15466）。
-///
-/// 原版逐列扫 [worldSurface, maxTilesY - 100)：
-///   墙 86（蜘蛛洞墙）→ 该格有液体就改成蜂蜜；1/3 概率再撒一团蛛网；
-///   墙 62（蜂巢墙）  → 清空该格液体；
-///   墙 62 且该格为空 → 1/10 概率跳过，否则看 5x5 邻域是否有实心块，有就放蛛网(51)。
-///
-/// 无限世界：直接遍历本 chunk 的列（不再限定 [100, maxTilesX - 100] 的边界保护，
-/// 因为 chunk 本身已经裁剪了范围），墙/液体判定与原版一致。
-/// </summary>
 public sealed class WebsAndHoneyPass : ChunkGenPass
 {
-    private const int SpiderWall = 86;
-    private const int HiveWall = 62;
+    private const int Margin = 100;
 
-    /// <summary>原版 PlaceTight 的蛛网团半径。</summary>
-    private const int WebClusterRadius = 3;
-
-    private const int SaltWeb = 8701;
-
-    private readonly int _regionalVersion;
-
-    public WebsAndHoneyPass() : this(0)
-    {
-    }
-
-    internal WebsAndHoneyPass(int regionalVersion)
+    public WebsAndHoneyPass()
         : base("Webs And Honey", 0.6f,
             category: PassCategory.SurfaceDecoration,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-    }
-
-    private void ApplyLegacy(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        int surfaceY = (int)ctx.WorldSurfaceBase;
-
-        for (int x = 0; x < width; x++)
+        RegionalTerrain region = ctx.Region;
+        ILateGrowthContext input;
+        lock (region.GenerationLock)
         {
-            int startY = Math.Max(0, surfaceY - ctx.ChunkStartY);
-            for (int y = startY; y < height; y++)
+            input = (ILateGrowthContext)region.FeatureInput(ctx, ChunkGenerator.RegionalWebsAndHoneyVersion);
+            if (!input.Published)
             {
-                TileSnapshot tile = ctx.Chunk[x, y];
-                long globalX = ctx.ChunkStartX + x;
-                int globalY = ctx.ChunkStartY + y;
-
-                if (tile.WallType == SpiderWall)
-                {
-                    if (tile.LiquidAmount > 0)
-                    {
-                        tile.LiquidType = (ushort)LiquidID.Honey;
-                        ctx.Chunk[x, y] = tile;
-                    }
-
-                    if (ctx.Hash(globalX * 31L + globalY, SaltWeb) % 3 == 0)
-                    {
-                        PlaceWebCluster(ctx, x, y, globalX, globalY);
-                    }
-                }
-                else if (tile.WallType == HiveWall)
-                {
-                    if (tile.LiquidAmount > 0)
-                    {
-                        tile.LiquidAmount = 0;
-                        ctx.Chunk[x, y] = tile;
-                    }
-
-                    if (!tile.HasTile && ctx.Hash(globalX * 31L + globalY, SaltWeb + 1) % 10 != 0)
-                    {
-                        if (HasSolidNeighbour(ctx, x, y))
-                        {
-                            tile.HasTile = true;
-                            tile.TileType = TileID.Cobweb;
-                            tile.FrameX = 0;
-                            tile.FrameY = 0;
-                            ctx.Chunk[x, y] = tile;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// 原版 PlaceTight：在以 (x, y) 为中心的方形范围内撒蛛网，只填非实心格。
-    /// </summary>
-    private static void PlaceWebCluster(ChunkGenContext ctx, int localX, int localY, long globalX, int globalY)
-    {
-        for (int dx = -WebClusterRadius; dx <= WebClusterRadius; dx++)
-        {
-            for (int dy = -WebClusterRadius; dy <= WebClusterRadius; dy++)
-            {
-                int x = localX + dx;
-                int y = localY + dy;
-                if (x < 0 || x >= ctx.Geometry.Width || y < 0 || y >= ctx.Geometry.Height)
-                {
-                    continue;
-                }
-
-                if (ctx.Hash((globalX + dx) * 31L + (globalY + dy), SaltWeb + 2) % 4 != 0)
-                {
-                    continue;
-                }
-
-                TileSnapshot tile = ctx.Chunk[x, y];
-                if (tile.HasTile)
-                {
-                    continue;
-                }
-
-                tile.HasTile = true;
-                tile.TileType = TileID.Cobweb;
-                tile.FrameX = 0;
-                tile.FrameY = 0;
-                ctx.Chunk[x, y] = tile;
-            }
-        }
-    }
-
-    private static bool HasSolidNeighbour(ChunkGenContext ctx, int localX, int localY)
-    {
-        for (int dx = -2; dx <= 2; dx++)
-        {
-            for (int dy = -2; dy <= 2; dy++)
-            {
-                int x = localX + dx;
-                int y = localY + dy;
-                if (x < 0 || x >= ctx.Geometry.Width || y < 0 || y >= ctx.Geometry.Height)
-                {
-                    continue;
-                }
-
-                if (ctx.Chunk[x, y].HasTile)
-                {
-                    return true;
-                }
+                Generate(input);
+                input.Publish();
             }
         }
 
-        return false;
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
+    }
+
+    internal static void Generate(ILateGrowthContext input)
+    {
+        TerrainRegionSettings settings = input.Region.Settings;
+        Random random = input.Random;
+        int top = settings.DontStarve ? 50 : input.Region.WorldLayers.Surface;
+        int end = settings.Height - Margin;
+        for (int x = Margin; x < settings.Width - Margin; x++)
+        for (int start = top; start < end;)
+        {
+            ReadOnlySpan<TileSnapshot> column = input.ReadStoneColumn(x, start, end - start);
+            for (int offset = 0; offset < column.Length; offset++)
+            {
+                ref readonly TileSnapshot tile = ref column[offset];
+                int y = start + offset;
+                if (tile.WallType == WallID.HiveUnsafe)
+                {
+                    if (tile.LiquidAmount > 0) input.Cell(x, y, true).LiquidType = (ushort)LiquidID.Honey;
+                    if (random.Next(3) == 0) input.PlaceTight(x, y);
+                }
+                if (tile.WallType != WallID.SpiderUnsafe) continue;
+                ref TileSnapshot web = ref input.Cell(x, y, true);
+                web.LiquidAmount = 0;
+                web.LiquidType = (ushort)LiquidID.Water;
+                if (web.HasTile || random.Next(10) == 0) continue;
+                int radius = random.Next(2, 5);
+                bool supported = false;
+                for (int col = x - radius; col <= x + radius && !supported; col++)
+                for (int row = y - radius; row <= y + radius; row++)
+                {
+                    if (!input.DecorationSolid(col, row)) continue;
+                    supported = true;
+                    break;
+                }
+                if (!supported) continue;
+                if (input.PreparePlantPlacement((x, y), TileID.Cobweb))
+                {
+                    web.HasTile = true;
+                    web.TileType = TileID.Cobweb;
+                    input.FrameDecorationSquare(x, y);
+                }
+                input.FrameDecorationTile(x, y);
+            }
+            start += column.Length;
+        }
     }
 }

@@ -1,3 +1,6 @@
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
 /// <summary>
@@ -10,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 /// 区块版只保留「局部合法性」：放置 Pass 自己保证底块与斜坡，
 /// 图格 frame 由运行时 SectionTileFrame 计算。因此这里不实现全局整理。
 /// </summary>
-public sealed class TileCleanupPass : ChunkGenPass
+public sealed partial class TileCleanupPass : ChunkGenPass
 {
     private readonly int _regionalVersion;
 
@@ -30,7 +33,19 @@ public sealed class TileCleanupPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateTileCleanup(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

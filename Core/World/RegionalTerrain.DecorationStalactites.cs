@@ -5,12 +5,12 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         private bool _checkingDecoration;
 
 
-        private void PlaceTight(int x, int y, bool spiders = false)
+        public void PlaceTight(int x, int y, bool spiders = false)
         {
             if (Cell(x, y).LiquidType != LiquidID.Shimmer)
             {

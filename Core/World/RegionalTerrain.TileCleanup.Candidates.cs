@@ -40,8 +40,8 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
-        protected HashSet<(int X, int Y)>? _cleanupTouched;
+        protected internal HashSet<(int X, int Y)>? _cleanupTouched;
     }
 }

@@ -1,131 +1,132 @@
 using System;
+using System.Numerics;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using FinalMask = TerrariaInfiniteWorld.Core.World.RegionalTerrain.FinalMask;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>
-/// 宝石树（原版 pass 名为 "Stalac"，AddGenPasses 第 95 项，WorldGen.cs:17309）。
-///
-/// 原版逐格扫 [20, maxTilesX-20) × [worldSurface, maxTilesY-20)：
-///   条件为 `(tenthAnniversary || drunkWorldGen || genRand.Next(5) == 0)` 且正上方无液体；
-///   用 rand(7) 在 583..589 之间选一种宝石树，然后 TryGrowingTreeByType(type, i, j)。
-/// 583..589 对应 7 种宝石树（琥珀/紫晶/黄玉/蓝玉/翡翠/红玉/钻石）。
-///
-/// 无限世界：逐列处理本 chunk，1/5 概率作为候选；地表必须是草/雪地/沙，
-/// 树干按「竖直柱 + 顶部两格冠」的简化形态写入，宝石种类由 Hash 选。
-/// 原版的完整树形（多级分枝与 frame 表）依赖树物件系统，这里不复制。
-/// </summary>
+internal interface IStalacContext : ILateGrowthContext
+{
+    bool TryGetEdit((int X, int Y) point, out TileSnapshot tile);
+    bool GrowShimmerTree(ushort treeType, int checkedX, int checkedY);
+    bool FramingStructureObjects { set; }
+}
+
 public sealed class StalacPass : ChunkGenPass
 {
-    private const ushort MinGemTreeTile = 583;
-    private const int GemTreeVariants = 7;
-
-    private const int SaltRoll = 10101;
-    private const int SaltVariant = 10102;
-    private const int SaltHeight = 10103;
-
-    private readonly int _regionalVersion;
-
-    public StalacPass() : this(0)
-    {
-    }
-
-    internal StalacPass(int regionalVersion)
+    public StalacPass()
         : base("Stalac", 0.5f,
             category: PassCategory.SurfaceDecoration,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        IStalacContext input;
+        lock (region.GenerationLock)
+        {
+            input = (IStalacContext)region.FeatureInput(ctx, ChunkGenerator.RegionalStalacVersion);
+            if (!input.Published)
+            {
+                Generate(input);
+                input.Publish();
+            }
+        }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
     }
 
-    private void ApplyLegacy(ChunkGenContext ctx)
+    internal static void Generate(IStalacContext input)
     {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-        if (width < 40 || height < 40)
+        TerrainRegionSettings settings = input.Region.Settings;
+        Random random = input.Random;
+        input.PrepareCoastalFraming();
+        input.FramingStructureObjects = true;
+        RegionalTerrain.FinalPassIndex index = input.Region.FinalIndex;
+        (int surface, int rock) = input.Region.WorldLayers;
+        double oceanBottom = (surface + rock) / 2.0 + 40.0;
+        bool alwaysTryTree = settings.Anniversary || settings.Drunk;
+        for (int x = 20; x < settings.Width - 20; x++)
         {
-            return;
-        }
-
-        for (int x = 0; x < width; x++)
-        {
-            long globalX = ctx.ChunkStartX + x;
-            if (ctx.Hash(globalX, SaltRoll) % 5 != 0)
+            bool coast = x < RegionalTerrain.BeachDistance || x > settings.Width - RegionalTerrain.BeachDistance;
+            // 空段仍按母本抽样。仅本层已写过的格需要覆盖索引值。
+            for (int y = surface; y < settings.Height - 20; y++)
             {
-                continue;
-            }
-
-            int groundY = FindGround(ctx, x);
-            if (groundY <= 2)
-            {
-                continue;
-            }
-
-            TileSnapshot ground = ctx.Chunk[x, groundY];
-            if (!ground.HasTile)
-            {
-                continue;
-            }
-
-            bool plantable = ground.TileType == TileID.Grass
-                || ground.TileType == TileID.SnowBlock
-                || ground.TileType == TileID.Sand
-                || ground.TileType == TileID.JungleGrass;
-            if (!plantable)
-            {
-                continue;
-            }
-
-            TileSnapshot above = ctx.Chunk[x, groundY - 1];
-            if (above.HasTile || above.LiquidAmount != 0)
-            {
-                continue;
-            }
-
-            ushort treeTile = (ushort)(MinGemTreeTile + ctx.Hash(globalX, SaltVariant) % GemTreeVariants);
-            int trunkHeight = ctx.HashRange(globalX, SaltHeight, 3, 9);
-
-            for (int i = 1; i <= trunkHeight; i++)
-            {
-                int y = groundY - i;
-                if (y < 1 || y >= height)
+                if ((alwaysTryTree || random.Next(5) == 0) && !Has(FinalMask.Water, (x, y - 1)))
                 {
-                    break;
+                    ushort tree = (ushort)(583 + random.Next(7));
+                    if (Has(FinalMask.Sapling, (x, y)) || Has(FinalMask.GemGround, (x, y)))
+                        input.GrowShimmerTree(tree, x, y);
                 }
-
-                TileSnapshot cell = ctx.Chunk[x, y];
-                if (cell.HasTile)
+                if (coast && y <= oceanBottom || Has(FinalMask.Active, (x, y)) || random.Next(5) != 0) continue;
+                if (Has(FinalMask.Typed, (x, y - 1)) || Has(FinalMask.Typed, (x, y + 1)) || Has(FinalMask.Typed, (x, y)))
                 {
-                    break;
+                    ref readonly TileSnapshot above = ref input.Cell(x, y - 1);
+                    ref readonly TileSnapshot below = ref input.Cell(x, y + 1);
+                    if (CanLevel(above.TileType) && !below.HasTile) input.Cell(x, y - 1, true).Slope = 0;
+                    if (CanLevel(below.TileType) && !above.HasTile) input.Cell(x, y + 1, true).Slope = 0;
+                    input.PlaceTight(x, y);
                 }
-
-                cell.HasTile = true;
-                cell.TileType = treeTile;
-                cell.FrameX = 0;
-                cell.FrameY = 0;
-                ctx.Chunk[x, y] = cell;
+                else if (!Has(FinalMask.Shimmer, (x, y)))
+                {
+                    random.Next(2);
+                    random.Next(3);
+                }
             }
-        }
-    }
 
-    private static int FindGround(ChunkGenContext ctx, int localX)
-    {
-        int startY = Math.Max(0, (int)ctx.WorldSurfaceBase - ctx.ChunkStartY - 20);
-        for (int y = startY; y < ctx.Geometry.Height; y++)
-        {
-            if (ctx.Chunk[localX, y].HasTile)
+            // 冰格向下移一行，邪恶石向上下各移一行，字边界保留进位。
+            ReadOnlySpan<ulong> ice = index.Column(FinalMask.Ice, x);
+            ReadOnlySpan<ulong> evil = index.Column(FinalMask.Evil, x);
+            for (int word = 0; word * 64 < surface; word++)
             {
-                return y;
+                ulong rows = ((ice[word] | evil[word]) << 1) | (evil[word] >> 1);
+                if (word > 0) rows |= (ice[word - 1] | evil[word - 1]) >> 63;
+                if (word + 1 < evil.Length) rows |= evil[word + 1] << 63;
+                for (; rows != 0; rows &= rows - 1)
+                {
+                    int y = word * 64 + BitOperations.TrailingZeroCount(rows);
+                    if (y < 5 || y >= surface) continue;
+                    if (input.Cell(x, y - 1).TileType is 147 or 161 && random.Next(5) == 0)
+                    {
+                        if (!input.Cell(x, y).HasTile && !input.Cell(x, y + 1).HasTile) input.Cell(x, y - 1, true).Slope = 0;
+                        input.PlaceTight(x, y);
+                    }
+                    if (input.Cell(x, y - 1).TileType is 25 or 203 && random.Next(5) == 0)
+                    {
+                        if (!input.Cell(x, y).HasTile && !input.Cell(x, y + 1).HasTile) input.Cell(x, y - 1, true).Slope = 0;
+                        input.PlaceTight(x, y);
+                    }
+                    if (input.Cell(x, y + 1).TileType is 25 or 203 && random.Next(5) == 0)
+                    {
+                        if (!input.Cell(x, y).HasTile && !input.Cell(x, y - 1).HasTile) input.Cell(x, y + 1, true).Slope = 0;
+                        input.PlaceTight(x, y);
+                    }
+                }
             }
         }
 
-        return -1;
+        bool Has(FinalMask mask, (int X, int Y) point)
+        {
+            bool edited = input.TryGetEdit(point, out TileSnapshot tile);
+            return !edited ? index.Has(mask, point.X, point.Y) : mask switch
+            {
+                FinalMask.GemGround => tile.HasTile && settings.StructureRules.IsGemTreeGround(tile.TileType),
+                FinalMask.Active => tile.HasTile,
+                FinalMask.Water => tile.LiquidAmount != 0,
+                FinalMask.Typed => tile.TileType != 0,
+                FinalMask.Shimmer => tile.LiquidType == LiquidID.Shimmer,
+                FinalMask.Sapling => tile.TileType == 590,
+                _ => throw new ArgumentOutOfRangeException(nameof(mask))
+            };
+        }
+
+        bool CanLevel(ushort type) => type is 1 or 147 or 161 or 25 or 203 or 130 or 131 or >= 63 and <= 68 or 566 || settings.DecorationRules.Moss[type];
     }
 }

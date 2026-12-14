@@ -8,12 +8,16 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        internal readonly List<(StructureType Type, int X, int Y, Rectangle Bounds)> PlacedStructures = new();
-        private Rectangle _structureBounds;
+        internal bool _treePassageOpen;
+        internal int LivingRoomMinX { get; set; }
+        internal int LivingRoomMaxX { get; set; }
 
-        private ref TileSnapshot StructureTile(int x, int y)
+        internal readonly List<(StructureType Type, int X, int Y, Rectangle Bounds)> PlacedStructures = new();
+        internal Rectangle _structureBounds;
+
+        internal ref TileSnapshot StructureTile(int x, int y)
         {
             if (!_structureBounds.Contains(x, y))
             {
@@ -24,9 +28,9 @@ internal sealed partial class RegionalTerrain
             return ref Cell(x, y, true);
         }
 
-        private bool TreeSolid(int x, int y) => SolidCell(x, y) && (!_placingCaveHouses || !NonSolidAtCaveStage(Cell(x, y).TileType)) && (!_treePassageOpen || Cell(x, y).TileType != 48);
+        internal bool TreeSolid(int x, int y) => SolidCell(x, y) && (!_placingCaveHouses || !NonSolidAtCaveStage(Cell(x, y).TileType)) && (!_treePassageOpen || Cell(x, y).TileType != 48);
 
-        private bool StructureSupport(int x, int y)
+        internal bool StructureSupport(int x, int y)
         {
             ref TileSnapshot tile = ref Cell(x, y);
             bool crackedDungeonBrick = _version == ChunkGenerator.RegionalDungeonVersion && _crackedType != 0 && tile.TileType == _crackedType;
@@ -34,21 +38,7 @@ internal sealed partial class RegionalTerrain
             return tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 && solid && (!_treePassageOpen || tile.TileType != 48);
         }
 
-        private bool NearbyChestExclusion(int x, int y)
-        {
-            bool blocked = false;
-            for (int col = x - 20; col <= x + 20 && !blocked; col++)
-                for (int row = y - 20; row <= y + 20; row++)
-                {
-                    ref TileSnapshot tile = ref Cell(col, row);
-                    if (!tile.HasTile || tile.TileType is not (53 or 147 or 59)) continue;
-                    blocked = true;
-                    break;
-                }
-            return blocked;
-        }
-
-        private void FrameStructureNeighbors(int x, int y)
+        internal void FrameStructureNeighbors(int x, int y)
         {
             FramingStructureObjects = true;
             for (int col = x - 1; col <= x + 1; col++)
@@ -56,7 +46,7 @@ internal sealed partial class RegionalTerrain
             FramingStructureObjects = false;
         }
 
-        private void PlaceStructureObject(int x, int y, ushort type, int style = 0)
+        internal void PlaceStructureObject(int x, int y, ushort type, int style = 0)
         {
             ref TileSnapshot anchor = ref Cell(x, y);
             if (!anchor.HasTile && TileID.Sets.ResetsHalfBrickPlacementAttempt[type])
@@ -103,7 +93,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void PlaceStructurePile(int x, int y, int style, int rowStyle, ushort type)
+        internal void PlaceStructurePile(int x, int y, int style, int rowStyle, ushort type)
         {
             int width = rowStyle == 1 ? 2 : 1;
             bool valid = Cell(x, y).LiquidType != LiquidID.Lava;
@@ -119,7 +109,7 @@ internal sealed partial class RegionalTerrain
                 }
         }
 
-        private void PlaceStructurePot(int x, int y, ushort type, int style)
+        internal void PlaceStructurePot(int x, int y, ushort type, int style)
         {
             bool valid = !(_settings.Remix && x > _settings.Width * 0.48 && x < _settings.Width * 0.52 && y > _settings.Height - 220);
             for (int col = x; col < x + 2; col++)

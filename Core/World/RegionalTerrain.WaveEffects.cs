@@ -7,8 +7,8 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private const int ActiveLiquidLimit = 24999;
-    private const int BufferedLiquidLimit = 49998;
+    internal const int ActiveLiquidLimit = 24999;
+    internal const int BufferedLiquidLimit = 49998;
     private const int FrameDepthLimit = 25;
 
     [Flags]
@@ -21,10 +21,10 @@ internal sealed partial class RegionalTerrain
     }
     internal readonly record struct WaveEdit(int X, int Y, short FrameX, short FrameY, bool Killed);
     internal sealed record WaveEffects(ILookup<ChunkCoord, WaveEdit> Tiles, ILookup<ChunkCoord, (int X, int Y, bool Buffered, int Order)> Water);
-    private readonly Lazy<WaveEffects> _waveEffects;
+    internal readonly Lazy<WaveEffects> _waveEffects;
     internal WaveEffects WavyCaveEffects => _waveEffects.Value;
     internal readonly record struct WaveSlice(int X, int Top, int End);
-    private readonly Lazy<IReadOnlyList<WaveSlice>> _waveSlices;
+    internal readonly Lazy<IReadOnlyList<WaveSlice>> _waveSlices;
 
     private WaveEffects BuildWaveEffects()
     {

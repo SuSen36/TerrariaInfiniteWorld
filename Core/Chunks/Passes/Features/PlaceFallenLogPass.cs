@@ -2,6 +2,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -33,7 +34,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - 488 的多格尺寸依赖 TileObjectData，本仓库读不到；按 1x1 写在锚点上。
 ///     若实机显示缺半边，需要补 frame 与第二格。
 /// </summary>
-public sealed class PlaceFallenLogPass : ChunkGenPass
+public sealed partial class PlaceFallenLogPass : ChunkGenPass
 {
     /// <summary>原版 14270：maxTilesX / 2100，大世界 4 棵。</summary>
     private const int LogCount = GenDensity.VanillaLargeMaxTilesX / 2100;
@@ -76,7 +77,20 @@ public sealed class PlaceFallenLogPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

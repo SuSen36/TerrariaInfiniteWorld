@@ -14,12 +14,11 @@ internal sealed partial class RegionalTerrain
     internal int StructureHellChestIndex;
     internal bool StructureShadowKeyGenerated;
 
-    internal void ApplyStructureBatch(ChunkGenContext ctx, int version)
+    internal void ProjectStructures(ChunkGenContext ctx, int version)
     {
-        ApplyBatch(ctx, version);
         BatchField field = RequireBatch(version);
-        int left = ChunkGeometry.FloorMod(ctx.ChunkStartX, Settings.Width);
-        ChunkCoord key = ctx.Geometry.GetChunkCoord(left, ctx.ChunkStartY);
+        int left = ctx.RegionStartX;
+        ChunkCoord key = ctx.RegionOwner;
         foreach ((StructureType type, int x, int y, Rectangle bounds) in field.PlacedStructures)
         {
             if (bounds.Right <= left || bounds.Left >= left + ctx.Geometry.Width || bounds.Bottom <= ctx.ChunkStartY || bounds.Top >= ctx.ChunkStartY + ctx.Geometry.Height) continue;
@@ -58,11 +57,11 @@ internal sealed partial class RegionalTerrain
             }
     }
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         internal readonly Dictionary<ChunkCoord, List<(int X, int Y, byte[][] Items)>> StructureChests = new();
 
-        private bool PlaceStructureChest(int i, int j, int contain, int requestedStyle, ushort chestTileType = 21, bool nearCheck = false, bool trySlope = false)
+        internal bool PlaceStructureChest(int i, int j, int contain, int requestedStyle, ushort chestTileType = 21, bool nearCheck = false, bool trySlope = false)
         {
             int k = j;
             int leftSlope = -1, rightSlope = -1;

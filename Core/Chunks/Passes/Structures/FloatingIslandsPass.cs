@@ -1,10 +1,11 @@
 using System;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
 /// <summary>起源区块登记空岛，相交区块按同一候选放置自己范围内的云体和房屋。</summary>
-public sealed class FloatingIslandsPass : StructurePass
+public sealed partial class FloatingIslandsPass : StructurePass
 {
 	private static readonly FloatingIslandStructure Island = new();
 	private const int Extent = 150;
@@ -27,14 +28,30 @@ public sealed class FloatingIslandsPass : StructurePass
 
 	internal void CompleteHouses(ChunkGenContext ctx)
 	{
-		if (_regional && ctx.Chunk.GeneratorVersion < ChunkGenerator.RegionalFloatingIslandHousesVersion) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFloatingIslands(ctx, true, (origin, floor) =>
+		if (_regional && ctx.Chunk.GeneratorVersion < ChunkGenerator.RegionalFloatingIslandHousesVersion) ctx.Region.ApplyFloatingIslands(ctx, true, (origin, floor) =>
 			Island.BuildHouse(ctx, origin.OriginX, origin.OriginY, origin.SeedHash, ctx.ChunkStartX, ctx.ChunkStartX + ctx.Geometry.Width, origin.IslandStyle, floor));
 	}
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		if (_houseBoundary) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, ChunkGenerator.RegionalFloatingIslandHousesVersion);
-		else ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyFloatingIslands(ctx, false);
+		if (_houseBoundary)
+		{
+			RegionalTerrain region = ctx.Region;
+			const int version = ChunkGenerator.RegionalFloatingIslandHousesVersion;
+			BatchField layer;
+			lock (region.GenerationLock)
+			{
+				layer = region.GenerationInput(ctx, version);
+				if (!layer.Published)
+				{
+					GenerateFloatingIslandHouses(layer);
+					layer.Publish();
+				}
+			}
+			layer.Project(ctx);
+			region.ProjectStructures(ctx, version);
+		}
+		else ctx.Region.ApplyFloatingIslands(ctx, false);
 	}
 
 	private static void ApplyLegacy(ChunkGenContext ctx)

@@ -4,9 +4,9 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private (int X, int Y) FindCactusFloor(int x, int y)
+        internal (int X, int Y) FindCactusFloor(int x, int y)
         {
             int root = x;
             while (Cell(root, y).HasTile && Cell(root, y).TileType == 80)
@@ -17,66 +17,6 @@ internal sealed partial class RegionalTerrain
                 if (root <= x && Cell(root + 1, y).HasTile && Cell(root + 1, y).TileType == 80 && Cell(root + 1, y - 1).HasTile && Cell(root + 1, y - 1).TileType == 80) root++;
             }
             return (root, y);
-        }
-
-        private void GrowCoastalCactus(int x, int y)
-        {
-            TileSnapshot tile = Cell(x, y);
-            bool eligible = tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.TileType is 53 or 80 or 112 or 116 or 234 && Cell(x, y - 1).LiquidAmount == 0;
-            if (eligible && (_settings.Remix && y > _region._worldSurface || !HasCoastalWater((x, y), CoastalWaterCheck.Cactus)))
-            {
-                if (tile.TileType == 80) GrowArm(x, y);
-                else if (!Cell(x, y - 1).HasTile && !Cell(x - 1, y - 1).HasTile && !Cell(x + 1, y - 1).HasTile)
-                {
-                    int cacti = 0, sand = 0;
-                    for (int col = x - 6; col <= x + 6; col++)
-                    for (int row = y - 3; row <= y + 1; row++)
-                    {
-                        TileSnapshot nearby = Cell(col, row);
-                        if (!nearby.HasTile) continue;
-                        if (nearby.TileType == 80) cacti++;
-                        if (nearby.TileType is 53 or 112 or 116 or 234 || ((ICoastalPlantRules)_settings.StructureRules).CanGrowCactus(nearby.TileType)) sand++;
-                    }
-                    if (cacti < 4 && sand > 10)
-                    {
-                        if (_random.Next(2) == 0) Cell(x, y, true).Slope = 0;
-                        AddSegment(x, y - 1);
-                    }
-                }
-            }
-
-            void AddSegment(int col, int row)
-            {
-                ref TileSnapshot segment = ref Cell(col, row, true);
-                segment.HasTile = true;
-                segment.TileType = 80;
-                FrameDecorationSquare(col, row);
-            }
-
-            void GrowArm(int col, int row)
-            {
-                (int root, int floor) = FindCactusFloor(col, row);
-                int height = floor - 1 - row, side = col - root, size = 0;
-                for (int cx = root - 2; cx <= root + 2; cx++)
-                for (int cy = floor - 12; cy < floor; cy++)
-                    if (Cell(cx, cy).HasTile && Cell(cx, cy).TileType == 80) size++;
-                if (size < _random.Next(11, _settings.Drunk ? 20 : 13))
-                {
-                    if (side == 0 && height == 0)
-                    {
-                        if (!Cell(col, row - 1).HasTile) AddSegment(col, row - 1);
-                    }
-                    else if (side == 0)
-                    {
-                        int direction = _random.Next(3) - 1;
-                        bool growSide = direction != 1 && Cell(col, row - 1).HasTile && Cell(col, row - 1).TileType == 80;
-                        int dx = direction == -1 ? -1 : 1;
-                        if (growSide && !Cell(col + dx, row).HasTile && !Cell(col + 2 * dx, row + 1).HasTile && !Cell(col + dx, row - 1).HasTile && !Cell(col + dx, row + 1).HasTile && !Cell(col + 2 * dx, row).HasTile) AddSegment(col + dx, row);
-                        else if (height < _random.Next(2, 8) && !(Cell(col + 1, row - 1).HasTile && Cell(col + 1, row - 1).TileType == 80) && !Cell(col, row - 1).HasTile) AddSegment(col, row - 1);
-                    }
-                    else if (!Cell(col, row - 1).HasTile && !Cell(col, row - 2).HasTile && !Cell(col + side, row - 1).HasTile && Cell(col - side, row - 1).HasTile && Cell(col - side, row - 1).TileType == 80) AddSegment(col, row - 1);
-                }
-            }
         }
 
         private void FrameCoastalCactus(int x, int y)

@@ -1,6 +1,8 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -8,7 +10,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 金字塔放置器。负责"在哪里放"（概率、群系、地表检查），
 /// 结构本身由 PyramidStructure 构建。
 /// </summary>
-public sealed class PyramidsPass : StructurePass
+public sealed partial class PyramidsPass : StructurePass
 {
 	private const int PyramidWidth = 26;
 	private const int SearchRadius = 3;
@@ -31,7 +33,20 @@ public sealed class PyramidsPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+		RegionalTerrain region = ctx.Region;
+		int version = _regionalVersion;
+		BatchField layer;
+		lock (region.GenerationLock)
+		{
+			layer = region.GenerationInput(ctx, version);
+			if (!layer.Published)
+			{
+				GeneratePyramids(layer);
+				layer.Publish();
+			}
+		}
+		layer.Project(ctx);
+		region.ProjectStructures(ctx, version);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

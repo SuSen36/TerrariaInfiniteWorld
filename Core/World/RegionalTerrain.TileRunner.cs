@@ -41,6 +41,12 @@ internal sealed partial class RegionalTerrain
                 }
                 double size = strength * ((double)remaining / steps);
                 remaining--;
+                // 普通灰烬柱竖直向下且半径只会缩小。越过底边后只剩每步一次水平速度抽样。
+                if (ash && noYChange && !settings.Drunk && vy > 0 && strength <= 50 && cy - size * 0.5 >= settings.Height - 1)
+                {
+                    for (int step = 0; step <= remaining; step++) random.Next(-10, 11);
+                    break;
+                }
                 int left = continuousEdge ? (int)Math.Floor(cx - size * 0.5) : Math.Max(1, (int)(cx - size * 0.5));
                 int right = continuousEdge ? (int)Math.Floor(cx + size * 0.5) : Math.Min(settings.Width - 1, (int)(cx + size * 0.5));
                 int top = Math.Max(1, (int)(cy - size * 0.5));

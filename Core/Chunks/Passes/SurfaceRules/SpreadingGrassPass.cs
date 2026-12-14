@@ -1,6 +1,8 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
@@ -17,7 +19,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 /// 无限世界：丛林范围用群系判定代替 GenVars.jungleMinX/MaxX；两轮都只遍历本 chunk，
 /// 第二轮的草蔓延复用 GrassSpreadChunk（邻域有空气才长草，并向相邻泥土递归）。
 /// </summary>
-public sealed class SpreadingGrassPass : ChunkGenPass
+public sealed partial class SpreadingGrassPass : ChunkGenPass
 {
     private const ushort DirtTile = 0;
     private const ushort StoneTile = 1;
@@ -49,7 +51,19 @@ public sealed class SpreadingGrassPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private IslandField? _islands;
+    internal IslandField? _islands;
 
     internal void ApplyFloatingIslands(ChunkGenContext ctx, bool houses, Action<StructureOrigin, int>? buildHouse = null)
     {
@@ -54,7 +54,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed partial class IslandField : RegionalTileField
+    internal sealed partial class IslandField : RegionalTileField
     {
         internal readonly List<(StructureOrigin Origin, int Floor)> Islands = new();
         private int _minX, _maxX, _minY, _maxY;

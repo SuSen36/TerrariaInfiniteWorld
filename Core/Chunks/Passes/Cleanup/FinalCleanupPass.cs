@@ -1,3 +1,6 @@
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
 /// <summary>
@@ -11,7 +14,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 /// 重新计算表面高度缓存（见 RegionalTerrain.FinalCleanup）；纯 chunk 局部操作，不做全图扫描。
 /// 低于该版本的旧存档走 ApplyLegacy 空实现，收尾归运行时 framing。
 /// </summary>
-public sealed class FinalCleanupPass : ChunkGenPass
+public sealed partial class FinalCleanupPass : ChunkGenPass
 {
     private readonly int _regionalVersion;
 
@@ -31,7 +34,20 @@ public sealed class FinalCleanupPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateFinalCleanup(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

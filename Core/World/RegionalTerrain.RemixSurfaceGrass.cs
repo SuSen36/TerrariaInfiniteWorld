@@ -1,5 +1,3 @@
-using System;
-using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -7,64 +5,13 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         private bool BlocksMovingLiquid(in TileSnapshot tile) => _version == ChunkGenerator.RegionalSpreadingGrassVersion
             ? tile.HasTile && !tile.Inactive && tile.TileType is not (138 or 484 or 546) && (_lateSolid[tile.TileType] || tile.TileType == 379) && !_settings.StructureRules.IsSolidTop(tile.TileType)
             : BlocksInitialLiquid(tile);
 
-        private void SpreadRemixGrass()
-        {
-            LateDecorationCandidates index = _region._decorationCandidates!;
-            for (int sweep = 0; sweep < 2; sweep++)
-            for (int x = 5; x < _settings.Width - 5; x++)
-            {
-                int top = (int)_lateInput.RockLow + _random.Next(-1, 2);
-                ReadOnlySpan<ulong> words = index.RemixColumn(x);
-                for (int w = top / 64; w < words.Length && w * 64 < _settings.Height - 200; w++)
-                for (ulong bits = words[w]; bits != 0; bits &= bits - 1)
-                {
-                    int y = w * 64 + BitOperations.TrailingZeroCount(bits);
-                    if (y < top || y >= _settings.Height - 200) continue;
-                    TileSnapshot tile = Cell(x, y);
-                    if (sweep == 0 && tile.HasTile && tile.TileType == 0)
-                    {
-                        bool exposed = false;
-                        for (int dx = -1; dx <= 1 && !exposed; dx++)
-                            for (int dy = -1; dy <= 1; dy++) exposed |= !Cell(x + dx, y + dy).HasTile;
-                        if (exposed) Cell(x, y, true).TileType = 2;
-                    }
-                    else if (sweep == 1 && tile.TileType == 2 && !Cell(x, y - 1).HasTile && _random.Next(20) == 0) PlaceSunflower(x, y - 1);
-                }
-            }
-            int edge = _settings.Width / 7;
-            for (int x = 10; x < _settings.Width - 10; x++)
-            for (int y = 10; y < _settings.Height - 10; y++)
-            {
-                // 三个短路条件逐列消耗母本随机流，只有索引命中的邻格会加载 owner。
-                if (!(y < _region._worldSurface + _random.Next(3) || x < edge + _random.Next(3) || x >= _settings.Width - edge - _random.Next(3))) continue;
-                bool crimson = _settings.Drunk ? (x < _settings.Width / 2 + _random.Next(-2, 3)) == _settings.CrimsonLeft : _settings.Crimson;
-                for (int col = x - 1; col <= x + 1; col++)
-                {
-                    ReadOnlySpan<ulong> words = index.RemixColumn(col);
-                    for (int row = y - 1; !words.IsEmpty && row <= y + 1; row++)
-                        if ((words[row / 64] & (1UL << (row & 63))) != 0) ConvertRemixMaterial(col, row, crimson);
-                }
-                ReadOnlySpan<ulong> center = index.RemixColumn(x);
-                if (!center.IsEmpty && (center[y / 64] & (1UL << (y & 63))) != 0 && (Cell(x, y).TileColor != 0 || Cell(x, y).WallColor != 0))
-                    Cell(x, y, true).TileColor = Cell(x, y, true).WallColor = 0;
-            }
-            _lateSolid[225] = true;
-            IndexUnderworldLiquidSources();
-            if (_settings.GeneratingWorld) ClearSettleShimmerWater(_lateInput.Shimmer);
-            SettleUnderworldLiquid();
-            if (_settings.GeneratingWorld) ClearSettleShimmerWater(_lateInput.Shimmer);
-            foreach ((int x, int y) in IndexedSettleRows((_settings.Height - 200, _settings.Height - 136), ((int)(_settings.Width * 0.31), (int)(_settings.Width * 0.69) + 14)))
-                if (Cell(x, y).LiquidAmount != 0) Cell(x, y, true).LiquidAmount = 0;
-            _lateSolid[225] = _lateSolid[484] = false;
-        }
-
-        private void ConvertRemixMaterial(int x, int y, bool crimson)
+        internal void ConvertRemixMaterial(int x, int y, bool crimson)
         {
             TileSnapshot tile = Cell(x, y);
             ushort wall = tile.WallType;

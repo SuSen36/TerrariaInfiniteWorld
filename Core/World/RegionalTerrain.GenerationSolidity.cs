@@ -96,7 +96,7 @@ internal sealed partial class RegionalTerrain
             (>= 534 and <= 537) or (>= 539 and <= 541) or 546 or 557 or 562 or 563 or 566 or 618 or (>= 625 and <= 628) or
             633 or 635 or 641 or 661 or 662 or 664 or (>= 666 and <= 692);
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         internal IEnumerable<(ushort Type, bool Solid)> DecorationSolidityChanges()
         {
@@ -104,7 +104,7 @@ internal sealed partial class RegionalTerrain
                 if (_lateSolid[type] != _lateInput.Solid[type]) yield return (checked((ushort)type), _lateSolid[type]);
         }
 
-        private bool SolidCell(int x, int y)
+        internal bool SolidCell(int x, int y)
         {
             ref TileSnapshot tile = ref Cell(x, y);
             // MakeDungeon 在选砖后才关闭本地裂砖的实心标志。

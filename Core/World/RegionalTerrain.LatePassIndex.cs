@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     private LatePassIndex? _latePassIndex;
-    private FinalPassIndex? _finalPassIndex;
+    internal FinalPassIndex? _finalPassIndex;
     internal (long Min, long Max)? InitialLateJungleBounds { get; set; }
     internal LatePassIndex LateIndex => _latePassIndex ?? throw new InvalidOperationException("Missing late pass index.");
 
@@ -83,12 +83,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed partial class BatchField
-    {
-        internal bool[]? _latePassSolid;
-    }
-
-    private partial class PassLayer
+    internal partial class PassLayer
     {
         private long _lateLiquidColumnX;
         private int _lateLiquidColumn;

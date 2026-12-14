@@ -2,6 +2,7 @@ using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -21,7 +22,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// （steps 决定路径长度，团块宽度 ≈ strength + 路径长度）。addTile 保持 false，
 /// 原版 Marble 不在空气里造方块。
 /// </summary>
-public sealed class MarblePass : BiomePass
+public sealed partial class MarblePass : BiomePass
 {
     /// <summary>密度折算基准：chunk = 200x150 = 30000 格。</summary>
     private const double ChunkTiles = ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight;
@@ -65,7 +66,19 @@ public sealed class MarblePass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalMarbleVersion);
+        RegionalTerrain region = ctx.Region;
+        const int version = ChunkGenerator.RegionalMarbleVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

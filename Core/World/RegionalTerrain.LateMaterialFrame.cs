@@ -1,10 +1,11 @@
 using System;
 using Terraria.ID;
+
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         protected LateDecorationInputs? LateFrameRules;
 

@@ -4,9 +4,9 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private void FrameFinalTree(int x, int y, ushort treeType)
+        internal void FrameFinalTree(int x, int y, ushort treeType)
         {
             int num = -1;
             int num2 = -1;

@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class DesertField
+    internal sealed partial class DesertField
     {
         internal Rectangle HiveBounds { get; private set; }
 

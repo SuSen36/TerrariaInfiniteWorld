@@ -10,7 +10,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private MushroomField? _mushrooms;
+    internal MushroomField? _mushrooms;
     internal Point[] MushroomCenters => (_mushrooms ?? throw new InvalidOperationException("Mushroom stage has not run.")).Centers.ToArray();
 
     internal void ApplyMushroomPatches(ChunkGenContext ctx)
@@ -44,7 +44,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed class MushroomField : RegionalTileField
+    internal sealed class MushroomField : RegionalTileField
     {
         private const int ExclusionRadius = 100, CenterSpacing = 500, MaxCenters = 50;
         private readonly Rectangle _desertArea;

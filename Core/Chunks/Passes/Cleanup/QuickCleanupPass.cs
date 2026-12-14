@@ -1,3 +1,6 @@
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 
 /// <summary>
@@ -10,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Cleanup;
 /// 并把结果交给装饰候选观察器；斜坡与半砖仍由运行时 SectionTileFrame 处理。
 /// 低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
-public sealed class QuickCleanupPass : ChunkGenPass
+public sealed partial class QuickCleanupPass : ChunkGenPass
 {
     private readonly int _regionalVersion;
 
@@ -30,7 +33,19 @@ public sealed class QuickCleanupPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

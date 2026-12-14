@@ -8,19 +8,19 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
-        protected static ulong FastSeed(ulong seed) => unchecked(seed * 25214903917UL + 11) & 0xffffffffffffUL;
-        protected readonly RegionalTerrain _region;
-        protected readonly TerrainRegionSettings _settings;
-        protected readonly Random _random;
-        protected readonly ChunkGeometry _geometry;
-        protected readonly int _rows;
+        protected internal static ulong FastSeed(ulong seed) => unchecked(seed * 25214903917UL + 11) & 0xffffffffffffUL;
+        protected internal readonly RegionalTerrain _region;
+        protected internal readonly TerrainRegionSettings _settings;
+        protected internal readonly Random _random;
+        protected internal readonly ChunkGeometry _geometry;
+        protected internal readonly int _rows;
         protected readonly (int Slot,int Cell)[] _columnIndex, _rowIndex;
-        protected JungleBlock?[] _blocks;
-        protected readonly long _firstChunk;
-        protected RegionalTileField? _previous;
-        protected readonly int _fileSeed;
+        protected internal JungleBlock?[] _blocks;
+        protected internal readonly long _firstChunk;
+        protected internal RegionalTileField? _previous;
+        protected internal readonly int _fileSeed;
         internal readonly Dictionary<ChunkCoord, (int Index, TileSnapshot Tile)[]> Changes = new();
 
         protected RegionalTileField(RegionalTerrain region, ChunkGenContext ctx, RegionalTileField? batchInput = null, Random? preparedRandom = null)
@@ -133,7 +133,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        protected void SquareWallFrame(int x, int y)
+        protected internal void SquareWallFrame(int x, int y)
         {
             for (int col = x - 1; col <= x + 1; col++)
             {

@@ -12,7 +12,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private readonly Lazy<JungleField> _jungle;
+    internal readonly Lazy<JungleField> _jungle;
     internal int JungleExit => _jungle.Value.Exit;
 
     internal void ApplyJungle(ChunkGenContext ctx)
@@ -38,14 +38,14 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed class JungleBlock
+    internal sealed class JungleBlock
     {
         internal readonly TileSnapshot[] Tiles = new TileSnapshot[ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight];
         internal readonly BitArray Dirty = new(ChunkGeometry.DefaultWidth * ChunkGeometry.DefaultHeight);
         internal readonly List<int> Modified = new();
     }
 
-    private sealed partial class JungleField
+    internal sealed partial class JungleField
     {
         private readonly RegionalTerrain _region;
         private readonly TerrainRegionSettings _settings;

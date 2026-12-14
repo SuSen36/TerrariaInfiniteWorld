@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private const int ClumpLimit = MudCavesToGrassPass.ClumpLimit;
+    internal const int ClumpLimit = MudCavesToGrassPass.ClumpLimit;
     internal const int BeeBottomMargin = 180, BeeHoneyCoast = BeachDistance + 200;
     internal const byte BeeSkip = 1, BeeSand = 2, BeeDeep = 4, BeeHive = 8, BeeWall = 16;
     private const ushort GrassMaterial = 2, ClayMaterial = 40, MudMaterial = 59, JungleGrassMaterial = 60;
@@ -57,7 +57,7 @@ internal sealed partial class RegionalTerrain
         return ownerChoices;
     }
 
-    private sealed partial class JungleField
+    internal sealed partial class JungleField
     {
         private readonly Dictionary<ChunkCoord, byte[]> _clumpInputs = new();
 

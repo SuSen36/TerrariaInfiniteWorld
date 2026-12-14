@@ -1,12 +1,13 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         internal static SmoothFrameMaterials CreateSmoothFrameMaterials(TerrainRegionSettings settings)
         {
@@ -26,13 +27,13 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed class SmoothFrameMaterials
+    internal sealed class SmoothFrameMaterials
     {
         internal readonly bool[] Brick = new bool[TileID.Count], Moss = new bool[TileID.Count], Pile = new bool[TileID.Count], Rope = new bool[TileID.Count];
         internal readonly bool[] Blend = new bool[TileID.Count], Solid = new bool[TileID.Count], Stone = new bool[TileID.Count], DirtMerge = new bool[TileID.Count];
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         private const int SmoothLanternHeight = 2, SmoothLanternFrameStep = 18, SmoothLanternDustSamples = 10;
 
@@ -74,13 +75,13 @@ internal sealed partial class RegionalTerrain
             set { _smoothFrameMerge = value; LastMaterialMerge = value; }
         }
         private int _smoothDepth;
-        protected SmoothFrameMaterials? _smoothFrameTables;
+        protected internal SmoothFrameMaterials? _smoothFrameTables;
         private int[][]? _smoothNeighbors;
 
         // 递归的材料合并查询独立于四邻重帧的 25 层限制。每层借用自己的八邻域。
         private int _smoothFrameLevel;
 
-        protected void SmoothFrame(int i, int j, bool reset = false)
+        protected internal void SmoothFrame(int i, int j, bool reset = false)
         {
             if (i <= 5 || j <= 5 || i >= _settings.Width - 5 || j >= _settings.Height - 5) return;
             ref TileSnapshot tile = ref Cell(i, j);
@@ -679,7 +680,7 @@ internal sealed partial class RegionalTerrain
                 tile.FrameX = (short)fx;
                 tile.FrameY = (short)fy;
             }
-            bool convertedVine = this is BatchField { _latePassSolid: not null } vineField && TileID.Sets.IsVine[material] && vineField.FrameVineSupport(i, j);
+            bool convertedVine = this is BatchField { _latePassSolid: not null } vineField && TileID.Sets.IsVine[material] && VinesPass.FrameVineSupport(vineField, (i, j));
             if (!convertedVine && oldX >= 0 && oldY >= 0 && oldX != tile.FrameX && oldY != tile.FrameY && _smoothDepth + 1 < FrameDepthLimit)
             {
                 Edge saved = _smoothMerge;

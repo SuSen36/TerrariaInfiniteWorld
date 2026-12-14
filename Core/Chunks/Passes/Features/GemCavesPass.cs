@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -32,7 +33,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - lavaCount/iceCount 过滤掉的只是"洞里有岩浆/冰块"的情形；区块版按群系近似排除
 ///     海洋与沙漠（那边有专属宝石 pass 与沙岩洞）。
 /// </summary>
-public sealed class GemCavesPass : StructurePass
+public sealed partial class GemCavesPass : StructurePass
 {
     /// <summary>原版 13298：maxTilesX * 0.003，大世界 25 个。</summary>
     private const int GemCaveCount = 25;
@@ -90,7 +91,19 @@ public sealed class GemCavesPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

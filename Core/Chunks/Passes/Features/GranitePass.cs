@@ -2,6 +2,7 @@ using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -17,7 +18,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - strength/steps 用等效 TileRunner 近似 200x200 压力场：团块直径 ≈ strength + 路径长度。
 ///   - addTile 保持 false：只把已有实心格换成花岗岩，不在空气里造方块。
 /// </summary>
-public sealed class GranitePass : BiomePass
+public sealed partial class GranitePass : BiomePass
 {
     /// <summary>原版 Count 的缩放基准：小世界宽度 4200 列。</summary>
     private const double VanillaWorldWidth = 4200.0;
@@ -69,7 +70,19 @@ public sealed class GranitePass : BiomePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalGraniteVersion);
+        RegionalTerrain region = ctx.Region;
+        const int version = ChunkGenerator.RegionalGraniteVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

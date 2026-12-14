@@ -5,7 +5,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         public bool PreparePlantPlacement((int X, int Y) anchor, ushort type)
         {
@@ -267,68 +267,6 @@ internal sealed partial class RegionalTerrain
                     }
                     FrameDecorationTile(col, row, col == x && row == y);
                 }
-        }
-
-        private void GenerateWebsAndHoney()
-        {
-            for (int i = 100; i < _settings.Width - 100; i++)
-            {
-                int num = (int)_region._worldSurface;
-                if (_settings.DontStarve)
-                {
-                    num = 50;
-                }
-                for (int j = num; j < _settings.Height - 100; j++)
-                {
-                    if (Cell(i, j).WallType == 86)
-                    {
-                        if (Cell(i, j).LiquidAmount > 0)
-                        {
-                            Cell(i, j, true).LiquidType = (ushort)LiquidID.Honey;
-                        }
-                        if (_random.Next(3) == 0)
-                        {
-                            PlaceTight(i, j);
-                        }
-                    }
-                    if (Cell(i, j).WallType == 62)
-                    {
-                        Cell(i, j, true).LiquidAmount = 0;
-                        Cell(i, j, true).LiquidType = (ushort)LiquidID.Water;
-                    }
-                    if (Cell(i, j).WallType == 62 && !Cell(i, j).HasTile && _random.Next(10) != 0)
-                    {
-                        int num2 = _random.Next(2, 5);
-                        int num3 = i - num2;
-                        int num4 = i + num2;
-                        int num5 = j - num2;
-                        int num6 = j + num2;
-                        bool flag = false;
-                        for (int k = num3; k <= num4; k++)
-                        {
-                            for (int l = num5; l <= num6; l++)
-                            {
-                                if (DecorationSolid(k, l))
-                                {
-                                    flag = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (flag)
-                        {
-                            if (PreparePlantPlacement((i, j), 51))
-                            {
-                                ref TileSnapshot web = ref Cell(i, j, true);
-                                web.HasTile = true;
-                                web.TileType = 51;
-                                FrameDecorationSquare(i, j);
-                            }
-                            FrameDecorationTile(i, j);
-                        }
-                    }
-                }
-            }
         }
     }
 }

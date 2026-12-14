@@ -5,6 +5,7 @@ using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -38,7 +39,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - 箱子必须同时写进 ctx.Chunk.Chests：持久化只存 StoredChest（位置 + 名称 + 物品），
 ///     光写 tile 的话读档后箱子会变成"没有 Chest 对象的空壳"，开箱即崩/丢内容。
 /// </summary>
-public sealed class BuriedChestsPass : ChunkGenPass
+public sealed partial class BuriedChestsPass : ChunkGenPass
 {
     /// <summary>洞穴宝箱数（大世界基准，见类注释）。</summary>
     private const int CaveChestCount = 165;
@@ -95,7 +96,20 @@ public sealed class BuriedChestsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

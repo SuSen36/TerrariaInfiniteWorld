@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -20,7 +22,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   沙漠 3..13 次/8400 列 ≈ 0.06/列 → 每 chunk 12 次；
 ///   海洋 3..13 次/8400 列 同样折算。
 /// </summary>
-public sealed class CactusPalmCoralPass : ChunkGenPass
+public sealed partial class CactusPalmCoralPass : ChunkGenPass
 {
     private const ushort CactusTile = TileID.Cactus;
     private const ushort PalmTreeTile = TileID.Trees;
@@ -49,7 +51,19 @@ public sealed class CactusPalmCoralPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateCoastalPlants(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

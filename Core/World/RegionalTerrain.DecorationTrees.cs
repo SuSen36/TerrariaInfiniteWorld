@@ -1,13 +1,14 @@
 using System;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private bool EmptyTileCheck(int startX, int endX, int startY, int endY, int ignoreID = -1)
+        internal bool EmptyTileCheck(int startX, int endX, int startY, int endY, int ignoreID = -1)
         {
             if (startX < 0)
             {
@@ -71,7 +72,7 @@ internal sealed partial class RegionalTerrain
             return true;
         }
 
-        private bool GrowTree(int i, int y)
+        public bool GrowTree(int i, int y)
         {
             int j;
             for (j = y; _settings.DecorationRules.TreeSaplings[Cell(i, j).TileType]; j++)
@@ -111,7 +112,7 @@ internal sealed partial class RegionalTerrain
                         Cell(i, k, true).TileFrameNumber = (byte)_random.Next(3);
                         Cell(i, k, true).HasTile = true;
                         Cell(i, k, true).TileType = 5;
-                        CopyAshTreeColor(ref Cell(i, k, true), cache);
+                        LateGrowth.CopyAshTreeColor(ref Cell(i, k, true), cache);
                         num4 = _random.Next(3);
                         int num5 = _random.Next(10);
                         if (k == j - 1 || k == j - num2)
@@ -275,7 +276,7 @@ internal sealed partial class RegionalTerrain
                         {
                             Cell(i - 1, k, true).HasTile = true;
                             Cell(i - 1, k, true).TileType = 5;
-                            CopyAshTreeColor(ref Cell(i - 1, k, true), cache);
+                            LateGrowth.CopyAshTreeColor(ref Cell(i - 1, k, true), cache);
                             num4 = _random.Next(3);
                             if (_random.Next(3) < 2 && !flag2)
                             {
@@ -320,7 +321,7 @@ internal sealed partial class RegionalTerrain
                         }
                         Cell(i + 1, k, true).HasTile = true;
                         Cell(i + 1, k, true).TileType = 5;
-                        CopyAshTreeColor(ref Cell(i + 1, k, true), cache);
+                        LateGrowth.CopyAshTreeColor(ref Cell(i + 1, k, true), cache);
                         num4 = _random.Next(3);
                         if (_random.Next(3) < 2 && !flag2)
                         {
@@ -404,7 +405,7 @@ internal sealed partial class RegionalTerrain
                     {
                         Cell(i + 1, j - 1, true).HasTile = true;
                         Cell(i + 1, j - 1, true).TileType = 5;
-                        CopyAshTreeColor(ref Cell(i + 1, j - 1, true), cache);
+                        LateGrowth.CopyAshTreeColor(ref Cell(i + 1, j - 1, true), cache);
                         num4 = _random.Next(3);
                         if (num4 == 0)
                         {
@@ -426,7 +427,7 @@ internal sealed partial class RegionalTerrain
                     {
                         Cell(i - 1, j - 1, true).HasTile = true;
                         Cell(i - 1, j - 1, true).TileType = 5;
-                        CopyAshTreeColor(ref Cell(i - 1, j - 1, true), cache);
+                        LateGrowth.CopyAshTreeColor(ref Cell(i - 1, j - 1, true), cache);
                         num4 = _random.Next(3);
                         if (num4 == 0)
                         {
@@ -544,7 +545,7 @@ internal sealed partial class RegionalTerrain
             return false;
         }
 
-        private bool GrowTreeWithSettings(int checkedX, int checkedY, ushort treeType)
+        internal bool GrowTreeWithSettings(int checkedX, int checkedY, ushort treeType)
         {
             int i;
             for (i = checkedY; Cell(checkedX, i).TileType == (treeType - 1); i++)
@@ -585,7 +586,7 @@ internal sealed partial class RegionalTerrain
                 tile2.TileFrameNumber = (byte)_random.Next(3);
                 tile2.HasTile = true;
                 tile2.TileType = treeType;
-                CopyAshTreeColor(ref tile2, cache);
+                LateGrowth.CopyAshTreeColor(ref tile2, cache);
                 num4 = _random.Next(3);
                 int num5 = _random.Next(10);
                 if (j == i - 1 || j == i - num2)
@@ -750,7 +751,7 @@ internal sealed partial class RegionalTerrain
                     ref TileSnapshot tile3 = ref Cell(checkedX - 1, j, true);
                     tile3.HasTile = true;
                     tile3.TileType = treeType;
-                    CopyAshTreeColor(ref tile3, cache);
+                    LateGrowth.CopyAshTreeColor(ref tile3, cache);
                     num4 = _random.Next(3);
                     if (_random.Next(3) < 2)
                     {
@@ -796,7 +797,7 @@ internal sealed partial class RegionalTerrain
                 ref TileSnapshot tile4 = ref Cell(checkedX + 1, j, true);
                 tile4.HasTile = true;
                 tile4.TileType = treeType;
-                CopyAshTreeColor(ref tile4, cache);
+                LateGrowth.CopyAshTreeColor(ref tile4, cache);
                 num4 = _random.Next(3);
                 if (_random.Next(3) < 2)
                 {
@@ -857,7 +858,7 @@ internal sealed partial class RegionalTerrain
             {
                 Cell(checkedX + 1, i - 1, true).HasTile = true;
                 Cell(checkedX + 1, i - 1, true).TileType = treeType;
-                CopyAshTreeColor(ref Cell(checkedX + 1, i - 1, true), cache);
+                LateGrowth.CopyAshTreeColor(ref Cell(checkedX + 1, i - 1, true), cache);
                 num4 = _random.Next(3);
                 if (num4 == 0)
                 {
@@ -879,7 +880,7 @@ internal sealed partial class RegionalTerrain
             {
                 Cell(checkedX - 1, i - 1, true).HasTile = true;
                 Cell(checkedX - 1, i - 1, true).TileType = treeType;
-                CopyAshTreeColor(ref Cell(checkedX - 1, i - 1, true), cache);
+                LateGrowth.CopyAshTreeColor(ref Cell(checkedX - 1, i - 1, true), cache);
                 num4 = _random.Next(3);
                 if (num4 == 0)
                 {
@@ -994,459 +995,7 @@ internal sealed partial class RegionalTerrain
             return true;
         }
 
-        private bool GrowEpicTree(int i, int y)
-        {
-            int j;
-            for (j = y; _settings.DecorationRules.TreeSaplings[Cell(i, j).TileType]; j++)
-            {
-            }
-            if (Cell(i, j).HasTile && !Cell(i, j).HalfBlock && Cell(i, j).Slope == 0 && Cell(i, j).TileType == 2 && Cell(i, j - 1).WallType == 0 && Cell(i, j - 1).LiquidAmount == 0 && ((Cell(i - 1, j).HasTile && (Cell(i - 1, j).TileType == 2 || Cell(i - 1, j).TileType == 23 || Cell(i - 1, j).TileType == 60 || Cell(i - 1, j).TileType == 109 || _settings.DecorationRules.CanGrowModTree(Cell(i - 1, j).TileType))) || (Cell(i + 1, j).HasTile && (Cell(i + 1, j).TileType == 2 || Cell(i + 1, j).TileType == 23 || Cell(i + 1, j).TileType == 60 || Cell(i + 1, j).TileType == 109 || _settings.DecorationRules.CanGrowModTree(Cell(i + 1, j).TileType)))))
-            {
-                int num = 2;
-                if (EmptyTileCheck(i - num, i + num, j - 55, j - 1, 20))
-                {
-                    bool flag = false;
-                    bool flag2 = false;
-                    int num2 = _random.Next(20, 30);
-                    if (_settings.Drunk)
-                    {
-                        num2 = _random.Next(3, 7);
-                    }
-                    int num3;
-                    for (int k = j - num2; k < j; k++)
-                    {
-                        Cell(i, k, true).TileFrameNumber = (byte)_random.Next(3);
-                        Cell(i, k, true).HasTile = true;
-                        Cell(i, k, true).TileType = 5;
-                        num3 = _random.Next(3);
-                        int num4 = _random.Next(10);
-                        if (k == j - 1 || k == j - num2)
-                        {
-                            num4 = 0;
-                        }
-                        while (((num4 == 5 || num4 == 7) && flag) || ((num4 == 6 || num4 == 7) && flag2))
-                        {
-                            num4 = _random.Next(10);
-                        }
-                        flag = false;
-                        flag2 = false;
-                        if (num4 == 5 || num4 == 7)
-                        {
-                            flag = true;
-                        }
-                        if (num4 == 6 || num4 == 7)
-                        {
-                            flag2 = true;
-                        }
-                        switch (num4)
-                        {
-                        case 1:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 110;
-                            }
-                            break;
-                        case 2:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 0;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 22;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 44;
-                            }
-                            break;
-                        case 3:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 44;
-                                Cell(i, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 44;
-                                Cell(i, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 44;
-                                Cell(i, k, true).FrameY = 110;
-                            }
-                            break;
-                        case 4:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 22;
-                                Cell(i, k, true).FrameY = 110;
-                            }
-                            break;
-                        case 5:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 88;
-                                Cell(i, k, true).FrameY = 0;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 88;
-                                Cell(i, k, true).FrameY = 22;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 88;
-                                Cell(i, k, true).FrameY = 44;
-                            }
-                            break;
-                        case 6:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 66;
-                                Cell(i, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 66;
-                                Cell(i, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 66;
-                                Cell(i, k, true).FrameY = 110;
-                            }
-                            break;
-                        case 7:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 110;
-                                Cell(i, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 110;
-                                Cell(i, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 110;
-                                Cell(i, k, true).FrameY = 110;
-                            }
-                            break;
-                        default:
-                            if (num3 == 0)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 0;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 22;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i, k, true).FrameX = 0;
-                                Cell(i, k, true).FrameY = 44;
-                            }
-                            break;
-                        }
-                        if (num4 == 5 || num4 == 7)
-                        {
-                            Cell(i - 1, k, true).HasTile = true;
-                            Cell(i - 1, k, true).TileType = 5;
-                            num3 = _random.Next(3);
-                            if (_random.Next(3) < 2)
-                            {
-                                if (num3 == 0)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 44;
-                                    Cell(i - 1, k, true).FrameY = 198;
-                                }
-                                if (num3 == 1)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 44;
-                                    Cell(i - 1, k, true).FrameY = 220;
-                                }
-                                if (num3 == 2)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 44;
-                                    Cell(i - 1, k, true).FrameY = 242;
-                                }
-                            }
-                            else
-                            {
-                                if (num3 == 0)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 66;
-                                    Cell(i - 1, k, true).FrameY = 0;
-                                }
-                                if (num3 == 1)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 66;
-                                    Cell(i - 1, k, true).FrameY = 22;
-                                }
-                                if (num3 == 2)
-                                {
-                                    Cell(i - 1, k, true).FrameX = 66;
-                                    Cell(i - 1, k, true).FrameY = 44;
-                                }
-                            }
-                        }
-                        if (num4 != 6 && num4 != 7)
-                        {
-                            continue;
-                        }
-                        Cell(i + 1, k, true).HasTile = true;
-                        Cell(i + 1, k, true).TileType = 5;
-                        num3 = _random.Next(3);
-                        if (_random.Next(3) < 2)
-                        {
-                            if (num3 == 0)
-                            {
-                                Cell(i + 1, k, true).FrameX = 66;
-                                Cell(i + 1, k, true).FrameY = 198;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i + 1, k, true).FrameX = 66;
-                                Cell(i + 1, k, true).FrameY = 220;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i + 1, k, true).FrameX = 66;
-                                Cell(i + 1, k, true).FrameY = 242;
-                            }
-                        }
-                        else
-                        {
-                            if (num3 == 0)
-                            {
-                                Cell(i + 1, k, true).FrameX = 88;
-                                Cell(i + 1, k, true).FrameY = 66;
-                            }
-                            if (num3 == 1)
-                            {
-                                Cell(i + 1, k, true).FrameX = 88;
-                                Cell(i + 1, k, true).FrameY = 88;
-                            }
-                            if (num3 == 2)
-                            {
-                                Cell(i + 1, k, true).FrameX = 88;
-                                Cell(i + 1, k, true).FrameY = 110;
-                            }
-                        }
-                    }
-                    int num5 = _random.Next(3);
-                    bool flag3 = false;
-                    bool flag4 = false;
-                    if (Cell(i - 1, j).HasTile && !Cell(i - 1, j).HalfBlock && Cell(i - 1, j).Slope == 0 && (Cell(i - 1, j).TileType == 2 || Cell(i - 1, j).TileType == 23 || Cell(i - 1, j).TileType == 60 || Cell(i - 1, j).TileType == 109 || _settings.DecorationRules.CanGrowModTree(Cell(i - 1, j).TileType)))
-                    {
-                        flag3 = true;
-                    }
-                    if (Cell(i + 1, j).HasTile && !Cell(i + 1, j).HalfBlock && Cell(i + 1, j).Slope == 0 && (Cell(i + 1, j).TileType == 2 || Cell(i + 1, j).TileType == 23 || Cell(i + 1, j).TileType == 60 || Cell(i + 1, j).TileType == 109 || _settings.DecorationRules.CanGrowModTree(Cell(i + 1, j).TileType)))
-                    {
-                        flag4 = true;
-                    }
-                    if (!flag3)
-                    {
-                        if (num5 == 0)
-                        {
-                            num5 = 2;
-                        }
-                        if (num5 == 1)
-                        {
-                            num5 = 3;
-                        }
-                    }
-                    if (!flag4)
-                    {
-                        if (num5 == 0)
-                        {
-                            num5 = 1;
-                        }
-                        if (num5 == 2)
-                        {
-                            num5 = 3;
-                        }
-                    }
-                    if (flag3 && !flag4)
-                    {
-                        num5 = 2;
-                    }
-                    if (flag4 && !flag3)
-                    {
-                        num5 = 1;
-                    }
-                    if (num5 == 0 || num5 == 1)
-                    {
-                        Cell(i + 1, j - 1, true).HasTile = true;
-                        Cell(i + 1, j - 1, true).TileType = 5;
-                        num3 = _random.Next(3);
-                        if (num3 == 0)
-                        {
-                            Cell(i + 1, j - 1, true).FrameX = 22;
-                            Cell(i + 1, j - 1, true).FrameY = 132;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i + 1, j - 1, true).FrameX = 22;
-                            Cell(i + 1, j - 1, true).FrameY = 154;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i + 1, j - 1, true).FrameX = 22;
-                            Cell(i + 1, j - 1, true).FrameY = 176;
-                        }
-                    }
-                    if (num5 == 0 || num5 == 2)
-                    {
-                        Cell(i - 1, j - 1, true).HasTile = true;
-                        Cell(i - 1, j - 1, true).TileType = 5;
-                        num3 = _random.Next(3);
-                        if (num3 == 0)
-                        {
-                            Cell(i - 1, j - 1, true).FrameX = 44;
-                            Cell(i - 1, j - 1, true).FrameY = 132;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i - 1, j - 1, true).FrameX = 44;
-                            Cell(i - 1, j - 1, true).FrameY = 154;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i - 1, j - 1, true).FrameX = 44;
-                            Cell(i - 1, j - 1, true).FrameY = 176;
-                        }
-                    }
-                    num3 = _random.Next(3);
-                    switch (num5)
-                    {
-                    case 0:
-                        if (num3 == 0)
-                        {
-                            Cell(i, j - 1, true).FrameX = 88;
-                            Cell(i, j - 1, true).FrameY = 132;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i, j - 1, true).FrameX = 88;
-                            Cell(i, j - 1, true).FrameY = 154;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i, j - 1, true).FrameX = 88;
-                            Cell(i, j - 1, true).FrameY = 176;
-                        }
-                        break;
-                    case 1:
-                        if (num3 == 0)
-                        {
-                            Cell(i, j - 1, true).FrameX = 0;
-                            Cell(i, j - 1, true).FrameY = 132;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i, j - 1, true).FrameX = 0;
-                            Cell(i, j - 1, true).FrameY = 154;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i, j - 1, true).FrameX = 0;
-                            Cell(i, j - 1, true).FrameY = 176;
-                        }
-                        break;
-                    case 2:
-                        if (num3 == 0)
-                        {
-                            Cell(i, j - 1, true).FrameX = 66;
-                            Cell(i, j - 1, true).FrameY = 132;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i, j - 1, true).FrameX = 66;
-                            Cell(i, j - 1, true).FrameY = 154;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i, j - 1, true).FrameX = 66;
-                            Cell(i, j - 1, true).FrameY = 176;
-                        }
-                        break;
-                    }
-                    if (_random.Next(13) != 0)
-                    {
-                        num3 = _random.Next(3);
-                        if (num3 == 0)
-                        {
-                            Cell(i, j - num2, true).FrameX = 22;
-                            Cell(i, j - num2, true).FrameY = 198;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i, j - num2, true).FrameX = 22;
-                            Cell(i, j - num2, true).FrameY = 220;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i, j - num2, true).FrameX = 22;
-                            Cell(i, j - num2, true).FrameY = 242;
-                        }
-                    }
-                    else
-                    {
-                        num3 = _random.Next(3);
-                        if (num3 == 0)
-                        {
-                            Cell(i, j - num2, true).FrameX = 0;
-                            Cell(i, j - num2, true).FrameY = 198;
-                        }
-                        if (num3 == 1)
-                        {
-                            Cell(i, j - num2, true).FrameX = 0;
-                            Cell(i, j - num2, true).FrameY = 220;
-                        }
-                        if (num3 == 2)
-                        {
-                            Cell(i, j - num2, true).FrameX = 0;
-                            Cell(i, j - num2, true).FrameY = 242;
-                        }
-                    }
-                    RangeFrame(i - 2, j - num2 - 1, i + 2, j + 1);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private bool GrowPalmTree(int i, int y)
+        internal bool GrowPalmTree(int i, int y)
         {
             int num = y;
             if (!InsideDecorationRegion(i, y))
@@ -1534,94 +1083,6 @@ internal sealed partial class RegionalTerrain
             RangeFrame(i - 2, num - num2 - 1, i + 2, num + 1);
 
             return true;
-        }
-
-        private void AddTrees(bool undergroundOnly = false)
-        {
-            double num = 0.1 + _random.NextDouble() * 0.35;
-            double num2 = 0.1 + _random.NextDouble() * 0.35;
-            int num3 = 20;
-            int num4 = (int)_region._worldSurface;
-            if (!undergroundOnly)
-            {
-                for (int i = 1; i < _settings.Width - 1; i++)
-                {
-                    for (int j = num3; j < num4; j++)
-                    {
-                        if (i < 380)
-                        {
-                            if (_random.NextDouble() < num && Cell(i, j).LiquidAmount == 0)
-                            {
-                                GrowPalmTree(i, j);
-                            }
-                        }
-                        else if (i > _settings.Width - 380 && _random.NextDouble() < num2 && Cell(i, j).LiquidAmount == 0)
-                        {
-                            GrowPalmTree(i, j);
-                        }
-                        int num5 = 20;
-                        if (_settings.Drunk)
-                        {
-                            num5 /= 3;
-                        }
-                        if (_settings.Remix)
-                        {
-                            num5 /= 2;
-                        }
-                        if (Cell(i, j).TileType == 2 && (_settings.Anniversary || _random.Next(num5) == 0))
-                        {
-                            if (_random.Next(2) == 0)
-                            {
-                                GrowTreeWithSettings(i, j, 616);
-                            }
-                            else
-                            {
-                                GrowTreeWithSettings(i, j, 596);
-                            }
-                        }
-                        else
-                        {
-                            GrowTree(i, j);
-                        }
-                    }
-                    if (_random.Next(3) == 0)
-                    {
-                        i++;
-                    }
-                    if (_random.Next(4) == 0)
-                    {
-                        i++;
-                    }
-                }
-            }
-            if (!_settings.Remix)
-            {
-                return;
-            }
-            num3 = (int)_region._worldSurface;
-            num4 = _settings.Height - 300;
-            for (int k = 1; k < _settings.Width - 1; k++)
-            {
-                for (int l = num3; l < num4; l++)
-                {
-                    int maxValue = 7;
-                    if (Cell(k, l).TileType == 2 && (_settings.Anniversary || _random.Next(maxValue) == 0))
-                    {
-                        if (_random.Next(2) == 0)
-                        {
-                            GrowTreeWithSettings(k, l, 616);
-                        }
-                        else
-                        {
-                            GrowTreeWithSettings(k, l, 596);
-                        }
-                    }
-                    else
-                    {
-                        GrowTree(k, l);
-                    }
-                }
-            }
         }
 
         private void CheckTree(int i, int j)
@@ -2862,30 +2323,10 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void GeneratePlantingTrees()
-        {
-            if (!_settings.Drunk && !_settings.Anniversary)
-            {
-                for (int i = 0; (double)i < (double)_settings.Width * 0.003; i++)
-                {
-                    int num = _random.Next(50, _settings.Width - 50);
-                    int num2 = _random.Next(25, 50);
-                    for (int j = num - num2; j < num + num2; j++)
-                    {
-                        for (int k = 20; (double)k < _region._worldSurface; k++)
-                        {
-                            GrowEpicTree(j, k);
-                        }
-                    }
-                }
-            }
-            AddTrees();
-        }
-
-        private bool InsideDecorationRegion(int x, int y, int margin = 0) => x >= margin && x < _settings.Width - margin && y >= margin && y < _settings.Height - margin;
+        internal bool InsideDecorationRegion(int x, int y, int margin = 0) => x >= margin && x < _settings.Width - margin && y >= margin && y < _settings.Height - margin;
 
 
-        private void RangeFrame(int left, int top, int right, int bottom)
+        internal void RangeFrame(int left, int top, int right, int bottom)
         {
             for (int x = left - 1; x <= right + 1; x++)
             for (int y = top - 1; y <= bottom + 1; y++)
@@ -2900,7 +2341,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void FrameDecorationTile(int x, int y, bool reset = false)
+        public void FrameDecorationTile(int x, int y, bool reset = false)
         {
             if (InsideDecorationRegion(x, y, 6))
             {
@@ -2918,7 +2359,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void KillDecorationTile(int x, int y)
+        public void KillDecorationTile(int x, int y)
         {
             if (Cell(x, y).HasTile)
             {

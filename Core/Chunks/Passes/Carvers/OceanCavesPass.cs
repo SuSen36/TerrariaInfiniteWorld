@@ -2,11 +2,12 @@ using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Carvers;
 
 /// <summary>按地牢侧选取海床入口，记录洞道最后一个可藏宝的位置。</summary>
-public sealed class OceanCavesPass : ChunkGenPass
+public sealed partial class OceanCavesPass : ChunkGenPass
 {
     /// <summary>每段海洋期望洞数：两侧各 1/3 命中。</summary>
     private const double CaveStartsPerOceanBand = 2.0 / 3.0;
@@ -77,7 +78,19 @@ public sealed class OceanCavesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalOceanCavesVersion);
+        RegionalTerrain region = ctx.Region;
+        const int version = ChunkGenerator.RegionalOceanCavesVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateOceanCaves(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     /// <summary>

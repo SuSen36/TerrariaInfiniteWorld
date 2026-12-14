@@ -5,7 +5,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class IslandField
+    internal sealed partial class IslandField
     {
         private void CloudIsland(int i, int j, int variant)
         {

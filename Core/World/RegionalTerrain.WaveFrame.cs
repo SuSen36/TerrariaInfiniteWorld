@@ -5,7 +5,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 internal sealed partial class RegionalTerrain
 {
     [Flags]
-    private enum Edge : byte { None = 0, Up = 1, Down = 2, Left = 4, Right = 8 }
+    internal enum Edge : byte { None = 0, Up = 1, Down = 2, Left = 4, Right = 8 }
     private const int Air = -1, DirtMerge = -2, Same = 1;
 
     // KillTile 只给已挖空的中心传 resetFrame，前缀内实心邻格沿用变体 0。

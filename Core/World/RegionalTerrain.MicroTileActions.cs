@@ -1,4 +1,3 @@
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -6,54 +5,17 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private IMicroBiomeTileRules _microTiles = null!;
+        internal IMicroBiomeTileRules _microTiles = null!;
 
-        private bool CanPlaceMicro(Rectangle area, int padding = 0, bool? chestOverride = null)
-        {
-            Rectangle search = Rectangle.Inflate(area, padding, padding);
-            bool valid = area.Left >= 0 && area.Top >= 0 && area.Right < _settings.Width && area.Bottom < _settings.Height && search.Left >= 0 && search.Top >= 0 && search.Right <= _settings.Width && search.Bottom <= _settings.Height;
-            foreach (Rectangle occupied in _microProtected)
-                if (occupied.IntersectsWith(search)) { valid = false; break; }
-            for (int x = search.Left; valid && x < search.Right; x++)
-                for (int y = search.Top; valid && y < search.Bottom; y++)
-                {
-                    TileSnapshot tile = Cell(x, y);
-                    if (!tile.HasTile) continue;
-                    bool allowed = tile.TileType is 21 or 467 && chestOverride.HasValue ? chestOverride.Value : _microTiles.PlacementTiles[tile.TileType];
-                    valid = allowed;
-                }
-            return valid;
-        }
-
-        private void RegisterMicroArea(Point origin, Rectangle area, int padding, bool protect)
-        {
-            Rectangle bounds = Rectangle.Inflate(area, padding, padding);
-            Structures.Add(bounds);
-            MicroStructures.Add((bounds, protect));
-            if (protect) _microProtected.Add(bounds);
-            Rectangle footprint = Rectangle.Union(bounds, Rectangle.Inflate(_structureBounds, 1, 1));
-            PlacedStructures.Add((StructureType.Custom, origin.X, origin.Y, footprint));
-        }
-
-        private int MicroJungleItem()
-        {
-            int item = (JungleLootIndex % 4) switch { 0 => 211, 1 => 212, 2 => 213, _ => 964 };
-            if (_random.Next(50) == 0) item = 753;
-            else if (_random.Next(15) == 0) item = 2292;
-            else if (_random.Next(20) == 0) item = 3017;
-            JungleLootIndex++;
-            return item;
-        }
-
-        private bool MicroSolidOrSloped(int x, int y)
+        internal bool MicroSolidOrSloped(int x, int y)
         {
             ref TileSnapshot tile = ref Cell(x, y);
             return tile.HasTile && !tile.Inactive && LateSolid(tile.TileType) && !_settings.StructureRules.IsSolidTop(tile.TileType);
         }
 
-        private bool MicroSolidTile(int x, int y) => MicroSolidOrSloped(x, y) && !Cell(x, y).HalfBlock && Cell(x, y).Slope == 0;
+        internal bool MicroSolidTile(int x, int y) => MicroSolidOrSloped(x, y) && !Cell(x, y).HalfBlock && Cell(x, y).Slope == 0;
 
         private bool SmoothCanPound(int x, int y)
         {
@@ -62,28 +24,7 @@ internal sealed partial class RegionalTerrain
                 (!above.HasTile || !_lateInput.BasicChest[above.TileType] && !_microTiles.HammerProtected[above.TileType] && above.TileType != 88) && SmoothCanKill(x, y);
         }
 
-        private void MicroSetTile(int x, int y, ushort type, bool frame)
-        {
-            ref TileSnapshot tile = ref StructureTile(x, y);
-            // Actions.SetTile 保留线、制动器和两种帧变体；液体的 SkipLiquid 位亦未列入 Clear 的掩码处理。
-            tile = new TileSnapshot
-            {
-                HasTile = true,
-                TileType = type,
-                WireRed = tile.WireRed,
-                WireGreen = tile.WireGreen,
-                WireYellow = tile.WireYellow,
-                WireBlue = tile.WireBlue,
-                Actuator = tile.Actuator,
-                Inactive = tile.Inactive,
-                TileFrameNumber = tile.TileFrameNumber,
-                WallFrameBits = (ushort)(tile.WallFrameBits & 3),
-                SkipLiquid = tile.SkipLiquid
-            };
-            if (frame) MicroFrames(x, y, true);
-        }
-
-        private void MicroFrames(int x, int y, bool neighbors)
+        internal void MicroFrames(int x, int y, bool neighbors)
         {
             MicroFrame(x, y, true);
             if (neighbors)
@@ -95,7 +36,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void MicroFrame(int x, int y, bool reset)
+        internal void MicroFrame(int x, int y, bool reset)
         {
             SmoothFrame(x, y, reset);
             if (Cell(x, y).HasTile && Cell(x, y).TileType == 314) FrameMicroRail(x, y);
@@ -302,68 +243,6 @@ internal sealed partial class RegionalTerrain
             }
             if (!valid && _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion) KillDecorationTile(x, y);
             else if (!valid) ExcavateMicroTrack(x, y);
-        }
-
-        private void MicroClearTile(int x, int y, bool neighbors = false)
-        {
-            ref TileSnapshot tile = ref StructureTile(x, y);
-            tile.Slope = 0;
-            tile.HasTile = tile.HalfBlock = tile.Inactive = false;
-            if (neighbors)
-            {
-                MicroFrame(x + 1, y, false);
-                MicroFrame(x - 1, y, false);
-                MicroFrame(x, y + 1, false);
-                MicroFrame(x, y - 1, false);
-            }
-        }
-
-        private void MicroWall(int x, int y, ushort wall)
-        {
-            StructureTile(x, y).WallType = wall;
-            SquareWallFrame(x, y);
-            SquareWallFrame(x + 1, y);
-            SquareWallFrame(x - 1, y);
-            SquareWallFrame(x, y - 1);
-            SquareWallFrame(x, y + 1);
-        }
-
-        private void PlaceMicroObject(int x, int y, ushort type, int style = 0)
-        {
-            TileSnapshot before = Cell(x, y);
-            if (before.HasTile && (before.TileType == 488 || type != 411 && LateSolid(type))) return;
-            if (_lateInput.ResetFrame[type] && (!before.HasTile || !_settings.StructureRules.IsFrameImportant(before.TileType)))
-            {
-                ref TileSnapshot anchor = ref Cell(x, y, true);
-                anchor.HalfBlock = false;
-                anchor.FrameX = anchor.FrameY = 0;
-            }
-            int width = type switch { 186 or 187 or 215 => 3, 138 or 411 => 2, _ => 1 };
-            int left = width == 1 ? x : x - 1;
-            int height = width == 1 ? 1 : 2;
-            bool fits = true;
-            for (int col = left; col < left + width; col++)
-            {
-                TileSnapshot ground = Cell(col, y + 1);
-                if (type is not (332 or 73)) fits &= ground.HasTile && !ground.Inactive && (LateSolid(ground.TileType) && ground.Slope == 0 && !ground.HalfBlock || type is (138 or 411) && _settings.DecorationRules.Tables[ground.TileType]);
-                for (int row = y - height + 1; row <= y; row++) fits &= !Cell(col, row).HasTile && (type != 215 || Cell(col, row).LiquidAmount == 0);
-            }
-            if (fits)
-                for (int col = left; col < left + width; col++)
-                    for (int row = y - height + 1; row <= y; row++)
-                    {
-                        ref TileSnapshot part = ref Cell(col, row, true);
-                        part.HasTile = true;
-                        part.TileType = type;
-                        if (width > 1) part.FrameX = (short)(style * width * 18 + (col - left) * 18);
-                        if (type is not (332 or 73)) part.FrameY = (short)((type == 135 ? style : row - y + height - 1) * 18);
-                    }
-            if (type is 135 or 186 or 187 or 215 or 141) FramePileSquare(x, y);
-            if (Cell(x, y).HasTile)
-            {
-                if (_settings.StructureRules.BlocksWaterDrawing(Cell(x, y).TileType)) SquareWallFrame(x, y);
-                FramePileSquare(x, y);
-            }
         }
     }
 }

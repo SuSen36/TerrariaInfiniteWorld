@@ -1,3 +1,6 @@
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
+
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 /// <summary>
@@ -11,7 +14,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 删除连不到压力板/机关的孤立线路（见 RegionalTerrain.RemoveBrokenTraps）。
 /// 遍历受 chunk 边界约束，跨 chunk 的线路在各自批次内判定；低于该版本的旧存档走 ApplyLegacy 空实现。
 /// </summary>
-public sealed class RemoveBrokenTrapsPass : ChunkGenPass
+public sealed partial class RemoveBrokenTrapsPass : ChunkGenPass
 {
     private readonly int _regionalVersion;
 
@@ -31,7 +34,19 @@ public sealed class RemoveBrokenTrapsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                RemoveBrokenTraps(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

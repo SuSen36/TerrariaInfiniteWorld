@@ -1,197 +1,244 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using LatePassIndex = TerrariaInfiniteWorld.Core.World.RegionalTerrain.LatePassIndex;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
-/// <summary>
-/// 地表与丛林的垂藤。对应原版 "Vines"（AddGenPasses 第 81 项，WorldGen.cs:15635）。
-///
-/// 原版分两段：
-///   1. 普通藤：逐列从 y=0 扫到 worldSurface，维护 remaining（剩余藤长）。
-///      草(2) 且 GrowMoreVines 成立时，rand(5) &lt; 3 则 remaining = rand(1,10)；
-///      藤的 tile 默认 52，若该格或下方墙是 68/65/66/63 则用 382（丛林藤）。
-///      往下每遇到空格就把 remaining 消耗一格。
-///   2. 丛林藤：逐列从 y=5 扫到 maxTilesY-5，丛林草(60) 且 GrowMoreVines 成立时，
-///      向下用 tile 62 生成藤蔓。
-///
-/// GrowMoreVines 的语义是「邻域 4×6×10 内已有藤蔓就不再长」，用来避免藤蔓成片。
-///
-/// 无限世界：两段都只遍历本 chunk；GrowMoreVines 只在 chunk 内判定，
-/// 边界列可能比原版多长一两根，但不会出现整片空白。
-/// </summary>
 public sealed class VinesPass : ChunkGenPass
 {
-    private const ushort VineTile = 52;
-    private const ushort JungleVineTile = 382;
-    private const ushort JungleVineTileAlt = 62;
+    private const int Margin = 5;
+    private const int GrowthMargin = 30;
+    private const int RemixBottom = 200;
+    private const int SurfaceGroup = 0;
+    private const int MushroomGroup = 2;
+    private const int HiveRadius = 20;
+    private const int FrameSize = 18;
+    private const int ReachX = 4;
+    private const int ReachUp = 6;
+    private const int ReachDown = 10;
+    private const int DensityLimit = 60;
 
-    private const int SaltRoll = 9201;
-    private const int SaltLength = 9202;
-    private const int SaltJungleRoll = 9203;
-
-    private readonly int _regionalVersion;
-
-    public VinesPass() : this(0)
+    // 顺序与 LatePassIndex.Observe 的前六组一致，每列各组共用同一条随机流。
+    private static readonly ushort[] VineTypes =
     {
-    }
+        TileID.Vines, TileID.JungleVines, TileID.MushroomVines,
+        TileID.CorruptVines, TileID.CrimsonVines, TileID.AshVines
+    };
 
-    internal VinesPass(int regionalVersion)
+    public VinesPass()
         : base("Vines", 0.6f,
             category: PassCategory.SurfaceDecoration,
-            readScope: regionalVersion > 0 ? PassReadScope.GlobalLogicalWorld : PassReadScope.TargetChunkOnly,
+            readScope: PassReadScope.GlobalLogicalWorld,
             writeScope: PassWriteScope.TargetChunkOnly,
-            randomMode: regionalVersion > 0 ? PassRandomMode.CoordinateSeeded : PassRandomMode.DeterministicHashApproximation)
+            randomMode: PassRandomMode.VanillaSequential)
     {
-        _regionalVersion = regionalVersion;
     }
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
-    }
-
-    private void ApplyLegacy(ChunkGenContext ctx)
-    {
-        GrowSurfaceVines(ctx);
-        GrowJungleVines(ctx);
-    }
-
-    private static void GrowSurfaceVines(ChunkGenContext ctx)
-    {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-
-        for (int x = 0; x < width; x++)
+        RegionalTerrain region = ctx.Region;
+        ILateGrowthContext input;
+        lock (region.GenerationLock)
         {
-            int surfaceY = ctx.SurfaceYInt[x];
-            int localSurface = surfaceY - ctx.ChunkStartY;
-            if (localSurface <= 0)
+            input = (ILateGrowthContext)region.FeatureInput(ctx, ChunkGenerator.RegionalVinesVersion);
+            if (!input.Published)
             {
-                continue;
-            }
-
-            int limit = Math.Min(height - 1, localSurface);
-            int remaining = 0;
-
-            for (int y = 0; y <= limit; y++)
-            {
-                long globalX = ctx.ChunkStartX + x;
-                int globalY = ctx.ChunkStartY + y;
-                TileSnapshot tile = ctx.Chunk[x, y];
-
-                if (remaining > 0 && !tile.HasTile)
-                {
-                    tile.HasTile = true;
-                    tile.TileType = ShouldUseJungleVine(ctx, x, y) ? JungleVineTile : VineTile;
-                    tile.FrameX = 0;
-                    tile.FrameY = 0;
-                    ctx.Chunk[x, y] = tile;
-                    remaining--;
-                    continue;
-                }
-
-                remaining = 0;
-
-                if (!tile.HasTile || tile.TileType != TileID.Grass)
-                {
-                    continue;
-                }
-
-                if (!GrowMoreVines(ctx, x, y))
-                {
-                    continue;
-                }
-
-                if (ctx.Hash(globalX * 31L + globalY, SaltRoll) % 5 < 3)
-                {
-                    remaining = ctx.HashRange(globalX * 31L + globalY, SaltLength, 1, 10);
-                }
+                Generate(input);
+                input.Publish();
             }
         }
+
+        foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+            ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+        input.ProjectWater(ctx);
     }
 
-    private static void GrowJungleVines(ChunkGenContext ctx)
+    internal static void Generate(ILateGrowthContext input)
     {
-        int width = ctx.Geometry.Width;
-        int height = ctx.Geometry.Height;
-
-        for (int x = 0; x < width; x++)
+        RegionalTerrain region = input.Region;
+        TerrainRegionSettings settings = region.Settings;
+        Random random = input.Random;
+        int surfaceEnd = settings.Remix ? settings.Height - RemixBottom : region.WorldLayers.Surface;
+        int right = settings.Width - Margin;
+        foreach ((long globalX, ulong[]?[] groups) in region.LateIndex.Columns)
         {
-            int remaining = 0;
-            for (int y = 5; y < height - 5; y++)
+            int x = ChunkGeometry.FloorMod(globalX, settings.Width);
+            if (x < Margin || x >= right) continue;
+            for (int group = 0; group < VineTypes.Length; group++)
             {
-                long globalX = ctx.ChunkStartX + x;
-                int globalY = ctx.ChunkStartY + y;
-                TileSnapshot tile = ctx.Chunk[x, y];
-
-                if (remaining > 0 && !tile.HasTile)
+                if (groups[group] is not { } words) continue;
+                int end = group switch
                 {
-                    tile.HasTile = true;
-                    tile.TileType = JungleVineTileAlt;
-                    tile.FrameX = 0;
-                    tile.FrameY = 0;
-                    ctx.Chunk[x, y] = tile;
-                    remaining--;
-                    continue;
-                }
-
-                remaining = 0;
-
-                if (!tile.HasTile || tile.TileType != TileID.JungleGrass)
+                    SurfaceGroup => surfaceEnd,
+                    LatePassIndex.JungleGrassGroup => settings.Height - Margin,
+                    _ => settings.Height
+                };
+                foreach (int y in LatePassIndex.Rows(words))
                 {
-                    continue;
-                }
+                    if (y >= end) break;
+                    if (group == LatePassIndex.JungleGrassGroup && y < Margin) continue;
+                    ref readonly TileSnapshot source = ref input.Cell(x, y);
+                    // 蘑菇草在坡度检查前抽取，树叶在其后抽取，两者都早于生长边界检查。
+                    if (!source.HasTile || group == MushroomGroup && random.Next(5) != 0) continue;
+                    if (source.Slope is 3 or 4 || group == SurfaceGroup && source.TileType == TileID.LeafBlock && random.Next(4) != 0) continue;
+                    if (!AllowsMoreVines(input, (x, y))) continue;
 
-                if (!GrowMoreVines(ctx, x, y))
-                {
-                    continue;
+                    ushort vine = VineTypes[group];
+                    if (group == SurfaceGroup)
+                    {
+                        if (source.WallType is WallID.Flower or WallID.FlowerUnsafe or WallID.Grass or WallID.GrassUnsafe ||
+                            input.Cell(x, y + 1).WallType is WallID.Flower or WallID.FlowerUnsafe or WallID.Grass or WallID.GrassUnsafe)
+                            vine = TileID.VineFlowers;
+                        if (settings.Remix && random.Next(5) == 0) vine = TileID.VineFlowers;
+                    }
+                    else if (group == LatePassIndex.JungleGrassGroup && TryJungleHive(input, (x, y))) continue;
+                    if (random.Next(5) >= 3) continue;
+                    int last = Math.Min(y + random.Next(1, 10), end - 1);
+                    for (int row = y + 1; row <= last && !input.Cell(x, row).HasTile; row++)
+                    {
+                        ref TileSnapshot growth = ref input.Cell(x, row, true);
+                        growth.HasTile = true;
+                        growth.TileType = vine;
+                        if (group == SurfaceGroup) LateGrowth.CopyAshTreeColor(ref growth, input.Cell(x, row - 1));
+                    }
                 }
-
-                remaining = ctx.HashRange(globalX * 31L + globalY, SaltJungleRoll, 1, 10);
             }
         }
     }
 
-    /// <summary>
-    /// 原版 GrowMoreVines：邻域 4×6×10 内只要已有藤蔓就返回 false。
-    /// 这里只扫描本 chunk，越界视为「没有藤蔓」。
-    /// </summary>
-    private static bool GrowMoreVines(ChunkGenContext ctx, int localX, int localY)
+    internal static bool FrameVineSupport(ILateGrowthContext input, (int X, int Y) at)
     {
-        int minX = Math.Max(0, localX - 4);
-        int maxX = Math.Min(ctx.Geometry.Width - 1, localX + 4);
-        int minY = Math.Max(0, localY - 6);
-        int maxY = Math.Min(ctx.Geometry.Height - 1, localY + 10);
-
-        for (int x = minX; x <= maxX; x++)
+        (int x, int y) = at;
+        ushort vine = input.Cell(x, y).TileType;
+        ref readonly TileSnapshot above = ref input.Cell(x, y - 1);
+        int support = above.HasTile && !above.Inactive && above.Slope is not (3 or 4) ? above.TileType : -1;
+        bool converted = false;
+        if (support != vine)
         {
-            for (int y = minY; y <= maxY; y++)
+            ushort next = support switch
             {
-                TileSnapshot tile = ctx.Chunk[x, y];
-                if (tile.HasTile && TileID.Sets.IsVine[tile.TileType])
-                {
-                    return false;
-                }
+                TileID.JungleGrass or TileID.JungleVines => TileID.JungleVines,
+                TileID.HallowedGrass or TileID.HallowedVines => TileID.HallowedVines,
+                TileID.CorruptGrass or TileID.CorruptVines or TileID.CorruptJungleGrass => TileID.CorruptVines,
+                TileID.CrimsonGrass or TileID.CrimsonVines or TileID.CrimsonJungleGrass => TileID.CrimsonVines,
+                TileID.Grass or TileID.Vines when vine != TileID.VineFlowers => TileID.Vines,
+                TileID.VineFlowers => TileID.VineFlowers,
+                TileID.MushroomGrass or TileID.MushroomVines => TileID.MushroomVines,
+                TileID.AshGrass or TileID.AshVines => TileID.AshVines,
+                _ => 0
+            };
+            converted = next != 0 && next != vine;
+            if (converted)
+            {
+                input.Cell(x, y, true).TileType = next;
+                input.FrameDecorationSquare(x, y);
             }
+            else if (next == 0 && !(vine is TileID.Vines or TileID.VineFlowers && support is TileID.Grass or TileID.LeafBlock))
+                input.KillDecorationTile(x, y);
         }
-
-        return true;
+        return converted;
     }
 
-    private static bool ShouldUseJungleVine(ChunkGenContext ctx, int localX, int localY)
+    private static bool TryJungleHive(ILateGrowthContext input, (int X, int Y) anchor)
     {
-        ushort wall = ctx.Chunk[localX, localY].WallType;
-        if (wall == 68 || wall == 65 || wall == 66 || wall == 63)
+        (int x, int y) = anchor;
+        TerrainRegionSettings settings = input.Region.Settings;
+        bool bee = settings.NotTheBees && y < settings.Height - 10 &&
+            input.Cell(x, y - 1) is { HasTile: true, Slope: not (3 or 4), TileType: TileID.JungleGrass or TileID.BeeHive or TileID.CrispyHoneyBlock } &&
+            input.Cell(x + 1, y - 1) is { HasTile: true, Slope: not (3 or 4) };
+        bool valid = bee || input.Cell(x + 1, y) is { HasTile: true, TileType: TileID.JungleGrass, Slope: not (3 or 4) } && input.Random.Next(40) == 0;
+        for (int col = x; valid && col <= x + 1; col++)
+        for (int row = y + 1; valid && row <= y + 2; row++)
         {
-            return true;
+            ref readonly TileSnapshot tile = ref input.Cell(col, row);
+            if (tile.HasTile && (!settings.DecorationRules.CuttableTiles[tile.TileType] || tile.TileType == TileID.BeeHive) ||
+                tile.LiquidAmount != 0 || settings.DecorationRules.HousingWalls[tile.WallType]) valid = false;
         }
-
-        if (localY + 1 < ctx.Geometry.Height)
+        if (valid)
         {
-            ushort belowWall = ctx.Chunk[localX, localY + 1].WallType;
-            return belowWall == 68 || belowWall == 65 || belowWall == 66 || belowWall == 63;
+            int radius = bee ? input.Random.Next(3, 10) : HiveRadius;
+            int bottom = y + radius;
+            for (int col = x - radius; valid && col <= x + radius; col++)
+            for (int row = y - radius; valid && row <= bottom;)
+            {
+                ReadOnlySpan<TileSnapshot> column = input.ReadStoneColumn(col, row, bottom - row + 1);
+                for (int offset = 0; valid && offset < column.Length; offset++)
+                    valid = column[offset] is not { HasTile: true, TileType: TileID.BeeHive };
+                row += column.Length;
+            }
         }
+        if (valid)
+        {
+            for (int col = x; col <= x + 1; col++)
+            for (int row = y + 1; row <= y + 2; row++) input.KillDecorationTile(col, row);
+            for (int col = x; col <= x + 1; col++)
+            for (int row = y + 1; row <= y + 2; row++)
+            {
+                ref TileSnapshot hive = ref input.Cell(col, row, true);
+                hive.HasTile = true;
+                hive.TileType = TileID.BeeHive;
+                hive.FrameX = (short)((col - x) * FrameSize);
+                hive.FrameY = (short)((row - y - 1) * FrameSize);
+            }
+        }
+        return valid;
+    }
 
-        return false;
+    private static bool AllowsMoreVines(ILateGrowthContext input, (int X, int Y) origin)
+    {
+        (int x, int y) = origin;
+        TerrainRegionSettings settings = input.Region.Settings;
+        bool valid = x >= GrowthMargin && x < settings.Width - GrowthMargin && y >= GrowthMargin && y < settings.Height - GrowthMargin;
+        bool obstructedOrigin = valid && Obstructs(x, y);
+        int count = 0;
+        int bottom = y + ReachDown;
+        for (int col = x - ReachX; valid && col <= x + ReachX; col++)
+        for (int row = y - ReachUp; valid && row <= bottom;)
+        {
+            ReadOnlySpan<TileSnapshot> column = input.ReadStoneColumn(col, row, bottom - row + 1);
+            for (int offset = 0; valid && offset < column.Length; offset++)
+            {
+                // 母本按底层类型计数，未激活的藤蔓也占密度。
+                ushort type = column[offset].TileType;
+                if (!TileID.Sets.IsVine[type]) continue;
+                count++;
+                int targetY = row + offset;
+                if (!obstructedOrigin && targetY > y && Visible(col, targetY))
+                    count += (targetY - y) * (type == TileID.MushroomVines ? 20 : 2);
+                valid = count <= DensityLimit;
+            }
+            row += column.Length;
+        }
+        return valid;
+
+        bool Obstructs(int col, int row) => input.Cell(col, row) is { HasTile: true, Inactive: false } tile && input.DecorationMaterialSolid(tile.TileType);
+
+        bool Visible(int targetX, int targetY)
+        {
+            int dx = Math.Abs(targetX - x), dy = targetY - y, col = x, row = y;
+            float xRate = dx == 0 ? 0f : Math.Max(1f, (float)dx / dy);
+            float yRate = dx == 0 ? 1f : Math.Max(1f, (float)dy / dx);
+            float xRemainder = 0, yRemainder = 0;
+            bool horizontal = true, done = false, clear = true;
+            while (!done && clear)
+            {
+                ref float remainder = ref (horizontal ? ref xRemainder : ref yRemainder);
+                remainder += horizontal ? xRate : yRate;
+                int steps = (int)remainder;
+                remainder %= 1f;
+                for (int i = 0; i < steps && clear && !done; i++)
+                {
+                    clear = !Obstructs(col, row) && (horizontal ? !Obstructs(col, row - 1) && !Obstructs(col, row + 1) : !Obstructs(col - 1, row) && !Obstructs(col + 1, row));
+                    if (dx == 0 && dy == 0) done = true;
+                    else if (horizontal) { col += Math.Sign(targetX - x); dx--; }
+                    else { row++; dy--; }
+                    if (dx == 0 && dy == 0 && steps == 1) done = true;
+                }
+                if (Obstructs(col, row)) clear = false;
+                if (horizontal && dy > 0 || !horizontal && dx > 0) horizontal = !horizontal;
+            }
+            return clear;
+        }
     }
 }

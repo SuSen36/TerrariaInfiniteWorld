@@ -8,9 +8,11 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private enum FinalMask { Water, Seaweed, Ice, Evil, Active, Shimmer, Sapling, Wire, Cleanup, ShimmerTree, Typed, GemGround, Wall, Special, Convertible, AnyLiquid, Dirt, Cloud }
+    internal FinalPassIndex FinalIndex => _finalPassIndex ?? throw new InvalidOperationException("Missing final pass index.");
 
-    private sealed class FinalPassIndex
+    internal enum FinalMask { Water, Seaweed, Ice, Evil, Active, Shimmer, Sapling, Wire, Cleanup, ShimmerTree, Typed, GemGround, Wall, Special, Convertible, AnyLiquid, Dirt, Cloud }
+
+    internal sealed class FinalPassIndex
     {
         private readonly int _width, _stride;
         private readonly bool _special;
@@ -89,6 +91,8 @@ internal sealed partial class RegionalTerrain
 
             void Set(FinalMask layer, bool present) => matches |= present ? 1U << (int)layer : 0;
         }
+
+        internal ReadOnlySpan<ulong> Column(FinalMask layer, int x) => _bits[(int)layer].AsSpan(x * _stride, _stride);
 
         internal bool Has(FinalMask layer, int x, int y) => (_bits[(int)layer][x * _stride + y / 64] & (1UL << (y & 63))) != 0;
 

@@ -12,11 +12,11 @@ internal interface ICoastalPlantRules
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private bool _coastalFrameEnabled, _breakingCoastalObject;
+        internal bool _coastalFrameEnabled, _breakingCoastalObject;
 
-        private void PrepareCoastalFraming()
+        public void PrepareCoastalFraming()
         {
             BatchField piles = _region.RequireBatch(ChunkGenerator.RegionalPilesVersion);
             _lateInput = piles._lateInput;
@@ -28,7 +28,7 @@ internal sealed partial class RegionalTerrain
             _coastalFrameEnabled = true;
         }
 
-        private bool CoastalSolid(int x, int y)
+        internal bool CoastalSolid(int x, int y)
         {
             TileSnapshot tile = Cell(x, y);
             return tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 && LateSolid(tile.TileType) && !_settings.StructureRules.IsSolidTop(tile.TileType);
@@ -85,7 +85,7 @@ internal sealed partial class RegionalTerrain
             return handled;
         }
 
-        private bool CoastalSupport(int x, int y)
+        internal bool CoastalSupport(int x, int y)
         {
             TileSnapshot ground = Cell(x, y);
             int frame = ground.FrameX / 18;
@@ -192,7 +192,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void KillCoastalDecoration(int x, int y)
+        internal void KillCoastalDecoration(int x, int y)
         {
             TileSnapshot before = Cell(x, y), below = Cell(x, y + 1);
             bool lockedDoor = below.HasTile && below.TileType == 10 && below.FrameY is >= 594 and <= 646 && below.FrameX < 54;

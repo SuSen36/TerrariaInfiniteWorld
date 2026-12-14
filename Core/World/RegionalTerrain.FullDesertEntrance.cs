@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class DesertField
+    internal sealed partial class DesertField
     {
         private static readonly Point[] OutlineSteps = { new(1,0), new(-1,0), new(0,1), new(0,-1), new(1,1), new(1,-1), new(-1,1), new(-1,-1) };
 

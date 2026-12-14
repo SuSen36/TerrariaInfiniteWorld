@@ -2,6 +2,7 @@ using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -24,7 +25,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     1.4.4 的 TileID 里没有 GoldChest/IvyChest 这两个成员，箱种只能靠 style 表达。
 ///   - 箱子内部物品不写：战利品表属于后续宝箱 loot pass，这里只保证箱体格与 frame 正确。
 /// </summary>
-public sealed class JungleChestsPass : ChunkGenPass
+public sealed partial class JungleChestsPass : ChunkGenPass
 {
     /// <summary>房间内腔半宽/半高：2 → 5x5，正好容下 2x2 箱子并留出站立与走位空间。</summary>
     private const int RoomHalf = 2;
@@ -81,8 +82,22 @@ public sealed class JungleChestsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        if (_regionalVersion == ChunkGenerator.RegionalJungleChestsPlacementVersion) ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
-        else ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                if (version == ChunkGenerator.RegionalJungleChestsVersion) Generate(layer);
+                else if (version == ChunkGenerator.RegionalJungleChestsPlacementVersion) GenerateJungleChestsPlacement(layer);
+                else throw new ArgumentOutOfRangeException(nameof(version));
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        if (version == ChunkGenerator.RegionalJungleChestsPlacementVersion) region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

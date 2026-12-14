@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private readonly Lazy<GrassPass.GrassPlan> _grass;
+    internal readonly Lazy<GrassPass.GrassPlan> _grass;
     internal GrassPass.GrassPlan Grass => _grass.Value;
     internal (int Low, int High) GrassSurfaceBounds => (_surfaceLow, _surfaceHigh);
 

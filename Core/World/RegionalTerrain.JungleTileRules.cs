@@ -10,12 +10,12 @@ internal sealed partial class RegionalTerrain
     internal static bool IsJunglePassSolid(ushort type) =>
         BatchField.IsJunglePassBlock(type) || type is 19 or 239 or 380 or 427 or (>= 435 and <= 439);
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         // 巨树阶段已将 192 从原版初建实心表中移除。
         internal static bool IsJunglePassBlock(ushort type) => type != 192 && SolidGenerationMaterial(type);
 
-        private bool SolidJungleCell(int x, int y)
+        internal bool SolidJungleCell(int x, int y)
         {
             TileSnapshot tile = Cell(x, y);
             return tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0 && IsJunglePassBlock(tile.TileType);
@@ -40,7 +40,7 @@ internal sealed partial class RegionalTerrain
 
     }
 
-    private partial class PassLayer
+    internal partial class PassLayer
     {
         public void FrameJungleNeighbors(int x, int y)
         {
@@ -50,9 +50,9 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
-        protected void FrameJungleTile(int x, int y, bool reset = false)
+        protected internal void FrameJungleTile(int x, int y, bool reset = false)
         {
             if (x > 5 && y > 5 && x < _settings.Width - 5 && y < _settings.Height - 5)
             {

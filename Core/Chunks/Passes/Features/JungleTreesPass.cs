@@ -1,5 +1,7 @@
 using System;
 using Terraria.ID;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -24,7 +26,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     "树干 + 一档侧枝 + 树冠"这一级：本工程没有树物件系统，多格 frame 由运行时重算；
 ///     未复现的部分在类注释里明示，避免把简化当成原版行为。
 /// </summary>
-public sealed class JungleTreesPass : ChunkGenPass
+public sealed partial class JungleTreesPass : ChunkGenPass
 {
     /// <summary>原版每格 1/10 概率尝试长树。</summary>
     private const int ChanceDenominator = 10;
@@ -68,7 +70,19 @@ public sealed class JungleTreesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

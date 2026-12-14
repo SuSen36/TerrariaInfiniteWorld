@@ -4,7 +4,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         // 对应 WorldGen.TileFrame 的草边、材料过渡和普通自动拼接图集，保留母本优先级。
         private static (int X, int Y, Edge Merge) SelectFrame(ReadOnlySpan<int> neighbors, int material, int variant, bool odd, int? grassSubstrate = null)

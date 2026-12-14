@@ -9,7 +9,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         private Dictionary<int, BitArray>? _hellFortRooms;
         private static readonly (int HalfWidth, int Height)[] HellFurnitureClearance =
@@ -244,7 +244,7 @@ internal sealed partial class RegionalTerrain
             bool OpenRow(int row) => !Cell(x, row).HasTile && !Cell(x - 1, row).HasTile && !Cell(x + 1, row).HasTile;
         }
 
-        private void PlaceHellDecor((int X, int Y) anchor, (int Type, int Style, int Direction) decor, bool caveHouse = false)
+        internal void PlaceHellDecor((int X, int Y) anchor, (int Type, int Style, int Direction) decor, bool caveHouse = false)
         {
             (int x, int y) = anchor;
             (int type, int style, int direction) = decor;
@@ -341,7 +341,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private bool ReserveHellDresser(int left, int top)
+        internal bool ReserveHellDresser(int left, int top)
         {
             ChunkCoord owner = _geometry.GetChunkCoord(left, top);
             int count = 0;
@@ -368,7 +368,7 @@ internal sealed partial class RegionalTerrain
         internal static bool HellTorchSolid(ushort type) => SolidGenerationMaterial(type) && type is not (10 or 232 or 387 or 388);
         internal static bool HellPlatformSolid(ushort type) => SolidGenerationMaterial(type) || TileID.Sets.Platforms[type];
 
-        private void FrameHellSquare(int x, int y)
+        public void FrameHellSquare(int x, int y)
         {
             for (int col = x - 1; col <= x + 1; col++)
                 for (int row = y - 1; row <= y + 1; row++)
@@ -376,10 +376,10 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         // FrameMaterial 会递归访问相邻装饰。每一层都重新分派，避免将家具的图集帧当作地形帧重算。
-        protected void FrameHellNeighbor(int x, int y, int depth, bool reset = false, bool underworld = false)
+        public void FrameHellNeighbor(int x, int y, int depth, bool reset = false, bool underworld = false)
         {
             if (x <= 5 || y <= 5 || x >= _settings.Width - 5 || y >= _settings.Height - 5) return;
             TileSnapshot tile = Cell(x, y);

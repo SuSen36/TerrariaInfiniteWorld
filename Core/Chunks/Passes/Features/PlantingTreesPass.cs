@@ -1,7 +1,9 @@
-﻿using System;
+using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -12,7 +14,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 /// 各自只写入落在本 chunk 的帧，因此 ±2 列的跨 chunk 树枝/树冠无缝。
 /// 原版 genRand 是全局顺序流，这里以每树独立计数器哈希替代，Next 调用次序与原版逐行一致。
 /// </summary>
-public sealed class PlantingTreesPass : ChunkGenPass
+public sealed partial class PlantingTreesPass : ChunkGenPass
 {
 	private const int SourceChunkReach = 1;
 	private const int TreeHalfWidth = 2;
@@ -42,7 +44,19 @@ public sealed class PlantingTreesPass : ChunkGenPass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-	    ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+		RegionalTerrain region = ctx.Region;
+		int version = _regionalVersion;
+		BatchField layer;
+		lock (region.GenerationLock)
+		{
+			layer = region.GenerationInput(ctx, version);
+			if (!layer.Published)
+			{
+				GeneratePlantingTrees(layer);
+				layer.Publish();
+			}
+		}
+		layer.Project(ctx);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

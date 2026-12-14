@@ -1,6 +1,7 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -33,7 +34,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 ///   - 原版 500 次宝石树（583-589 号）不在本 pass 复现：树干/树冠需要完整的 TileFrame
 ///     生长链，留给树木装饰 pass。
 /// </summary>
-public sealed class ShimmerPass : ChunkGenPass
+public sealed partial class ShimmerPass : ChunkGenPass
 {
     /// <summary>原版最小世界宽度。原版每世界固定 1 个以太区，按最密情形折算成固定间距。</summary>
     private const int ShimmerSpacingX = 4200;
@@ -111,7 +112,19 @@ public sealed class ShimmerPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

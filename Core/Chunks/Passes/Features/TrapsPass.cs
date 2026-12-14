@@ -2,6 +2,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -36,7 +37,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     （差异只影响贴图朝向与极端种子下的额外判定）。
 ///   - 挖空一律用"清 tile、保留墙与液体"的写法：陷阱是嵌在洞穴里的，不需要再动墙。
 /// </summary>
-public sealed class TrapsPass : StructurePass
+public sealed partial class TrapsPass : StructurePass
 {
     /// <summary>原版 14405：maxTilesX * 0.05，大世界 420 组。</summary>
     private const int TrapCount = 420;
@@ -102,7 +103,20 @@ public sealed class TrapsPass : StructurePass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

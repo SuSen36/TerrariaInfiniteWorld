@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>区域生成依据实际丛林草和冰雪边界选址。旧版按群系替换表处理。</summary>
-public sealed class CorruptionPass : BiomePass
+public sealed partial class CorruptionPass : BiomePass
 {
 	private readonly bool _regional;
 
@@ -25,8 +26,19 @@ public sealed class CorruptionPass : BiomePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-		region.ApplyBatch(ctx, ChunkGenerator.RegionalCorruptionVersion);
+		RegionalTerrain region = ctx.Region;
+		const int version = ChunkGenerator.RegionalCorruptionVersion;
+		BatchField layer;
+		lock (region.GenerationLock)
+		{
+			layer = region.GenerationInput(ctx, version);
+			if (!layer.Published)
+			{
+				GenerateCorruption(layer);
+				layer.Publish();
+			}
+		}
+		layer.Project(ctx);
 		region.ApplyCorruptionSurface(ctx);
 	}
 

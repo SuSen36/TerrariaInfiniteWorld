@@ -7,7 +7,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         // 第50项关闭了137的实心判定；地牢只关闭本区域实际生成的裂砖类型。
         private bool IgnoresSettleSolid(ushort type) => _settleCapacity != 0 &&

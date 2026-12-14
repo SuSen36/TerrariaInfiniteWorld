@@ -4,6 +4,7 @@ using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -29,7 +30,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     不能用 0 号木箱顶替），这里跳过，避免箱种写错。
 ///   - 箱子必须同时写进 ctx.Chunk.Chests，否则读档后只有 tile 没有 Chest 对象。
 /// </summary>
-public sealed class SurfaceChestsPass : ChunkGenPass
+public sealed partial class SurfaceChestsPass : ChunkGenPass
 {
     /// <summary>原版 13049 的列密度 0.005，换算成大世界总数 42。</summary>
     private const double VanillaDensityPerColumn = 0.005;
@@ -72,7 +73,20 @@ public sealed class SurfaceChestsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateSurfaceChests(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

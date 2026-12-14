@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Drawing;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
@@ -8,134 +5,10 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private void GenerateStoneBiomes(bool marble)
-        {
-            int width = _settings.Width, height = _settings.Height;
-            double scale = marble ? (double)width * height / 5040000.0 : width / 4200.0;
-            int minimum = marble ? _settings.MarbleMin : _settings.GraniteMin;
-            int maximum = marble ? _settings.MarbleMax : _settings.GraniteMax;
-            int count = _random.Next(minimum < 0 ? (int)(4 * scale) : minimum, (maximum < 0 ? (int)(8 * scale) : maximum) + 1);
-            int margin = marble ? 80 : 100;
-            double band = (double)(width - 2 * margin) / count;
-            List<Point> granite = new(count);
-            int attempts = 0;
-            for (int slot = 0; slot < count;)
-            {
-                int start = (int)((double)slot / count * (width - 2 * margin)) + margin;
-                int x = _random.Next(start, start + (int)band);
-                int y = _random.Next(_region._lastRock + 20, height - 220);
-                if (_settings.Remix)
-                {
-                    x = _random.Next(start, start + (int)band);
-                    y = _random.Next(_region._lastSurface + 100, _region._lastRock);
-                }
-                while (x > width * 0.45 && x < width * 0.55) x = _random.Next(380, width - 380);
-                attempts++;
-                bool allowed = true;
-                int endX = Math.Min(width - 1, x + 50), endY = Math.Min(height - 1, y + 50);
-                for (int col = Math.Max(0, x - 50); allowed && col <= endX; col++)
-                {
-                    for (int row = Math.Max(0, y - 50); allowed && row <= endY;)
-                    {
-                        ReadOnlySpan<TileSnapshot> run = ReadStoneColumn(col, row, endY - row + 1);
-                        foreach (ref readonly TileSnapshot tile in run)
-                        {
-                            if (!(tile.HasTile && tile.TileType is 368 or 367 or 147 or 161 or 162 or 70 or 72 or 396 or 397) && tile.WallType is not (187 or 216)) continue;
-                            allowed = false;
-                            break;
-                        }
-                        row += run.Length;
-                    }
-                }
-                if (allowed && (marble || !Cell(x, y).HasTile))
-                {
-                    if (marble)
-                    {
-                        PlaceMarble(new Point(x,y));
-                        attempts = 0;
-                    }
-                    else granite.Add(new Point(x,y));
-                    slot++;
-                }
-                else if (attempts > width * 10) break;
-            }
-            foreach (Point center in granite)
-                if (!Cell(center.X, center.Y).HasTile) PlaceGranite(center);
-        }
 
-        private void PlaceMarble(Point origin)
-        {
-            const int scale = 3;
-            int width = _random.Next(80, 150) / scale, height = _random.Next(40, 60) / scale;
-            int hollow = (height * scale - _random.Next(20, 30)) / scale;
-            origin.Offset(-width * scale / 2, -height * scale / 2);
-            (int Shape, bool Wall)[,] slabs = new (int, bool)[width + 2, height + 2];
-            for (int x = -1; x <= width; x++)
-            {
-                double position = (double)(x - width / 2) / width + 0.5;
-                int taper = (int)((0.5 - Math.Abs(position - 0.5)) * 5.0) - 2;
-                for (int y = -1; y <= height; y++)
-                {
-                    bool ground = false;
-                    for (int i = 0; !ground && i < scale; i++)
-                        for (int j = 0; j < scale; j++)
-                            if (StoneSolidOrSloped(origin.X + x * scale + i, origin.Y + y * scale + j)) { ground = true; break; }
-                    int distance = Math.Abs(y - height / 2) - hollow / 4 + taper;
-                    bool wall = true, solid = false;
-                    if (distance > 3) { solid = ground; wall = false; }
-                    else if (distance > 0) { solid = y > height / 2 || ground; wall = y < height / 2 || distance <= 2; }
-                    else if (distance == 0) solid = _random.Next(2) == 0 && (y > height / 2 || ground);
-                    if (Math.Abs(position - 0.5) > 0.35 + _random.NextDouble() * 0.1 && !ground) wall = solid = false;
-                    slabs[x + 1, y + 1] = (solid ? 15 : 0, wall);
-                }
-            }
-            for (int x = 1; x <= width; x++)
-                for (int y = 1; y <= height; y++)
-                {
-                    if (slabs[x, y].Shape == 0) continue;
-                    int mask = (slabs[x,y-1].Shape != 0 ? 8 : 0) | (slabs[x,y+1].Shape != 0 ? 4 : 0) |
-                        (slabs[x-1,y].Shape != 0 ? 2 : 0) | (slabs[x+1,y].Shape != 0 ? 1 : 0);
-                    slabs[x,y].Shape = mask is 10 or 9 or 6 or 5 or 4 ? mask : 15;
-                }
-            int rx = width / 2, ry = height / 2;
-            double left = _random.NextDouble() * 2 - 1, center = _random.NextDouble() * 2 - 1, right = _random.NextDouble() * 2 - 1;
-            double offset = 0;
-            for (int x = 0; x <= width; x++)
-            {
-                double dx = (double)ry / rx * (x - rx);
-                int radius = Math.Min(ry, (int)Math.Sqrt(Math.Max(0.0, (ry + 1) * (ry + 1) - dx * dx)));
-                offset += x >= rx ? center + (right - center) * ((double)x / rx - 1) : left + (center - left) * ((double)x / rx);
-                for (int y = ry - radius; y <= ry + radius; y++)
-                {
-                    (int shape, bool wall) = slabs[x+1,y+1];
-                    int low = 0, high = scale;
-                    for (int i = -1; i <= scale; i++)
-                    {
-                        if ((i == -1 || i == scale) && _random.Next(2) == 0) continue;
-                        if (_random.Next(2) == 0) low--;
-                        if (_random.Next(2) == 0) high++;
-                        for (int j = low; j < high; j++)
-                        {
-                            int col = origin.X + x * scale + i, row = origin.Y + y * scale + (int)offset + j;
-                            ref TileSnapshot tile = ref Cell(col,row,true);
-                            ResetStone(ref tile, _settings.Drunk ? (ushort)368 : (ushort)367);
-                            tile.HasTile = shape switch { 0 => false, 4 => j >= scale / 2, 5 => i >= scale - j, 6 => i < j, 9 => i > j, 10 => i < scale - j, _ => true };
-                            if (wall) tile.WallType = _settings.Drunk ? (ushort)180 : (ushort)178;
-                            Frame(col,row,true); Frame(col+1,row,true); Frame(col-1,row,true); Frame(col,row+1,true); Frame(col,row-1,true);
-                            SquareWallFrame(col,row);
-                            SmoothStone(col,row);
-                            if (StoneSolid(col,row-1) && _random.Next(4) == 0) PlaceStoneTight(col,row);
-                            if (StoneSolid(col,row) && _random.Next(4) == 0) PlaceStoneTight(col,row-1);
-                        }
-                    }
-                }
-            }
-            Structures.Add(new Rectangle(origin.X, origin.Y, width * scale, height * scale));
-        }
-
-        private static void ResetStone(ref TileSnapshot tile, ushort type)
+        internal static void ResetStone(ref TileSnapshot tile, ushort type)
         {
             ushort previous = tile.TileType;
             tile = new TileSnapshot { HasTile = true, WallType = tile.WallType,
@@ -146,13 +19,13 @@ internal sealed partial class RegionalTerrain
         private static bool StoneSolidOrSloped(in TileSnapshot tile) =>
             tile.HasTile && !tile.Inactive && tile.TileType is not (165 or 187 or 484 or 485);
 
-        private bool StoneSolidOrSloped(int x, int y) => StoneSolidOrSloped(in Cell(x, y));
+        internal bool StoneSolidOrSloped(int x, int y) => StoneSolidOrSloped(in Cell(x, y));
 
-        private static bool StoneSolid(in TileSnapshot tile) => StoneSolidOrSloped(in tile) && !tile.HalfBlock && tile.Slope == 0;
+        internal static bool StoneSolid(in TileSnapshot tile) => StoneSolidOrSloped(in tile) && !tile.HalfBlock && tile.Slope == 0;
 
-        private bool StoneSolid(int x, int y) => StoneSolid(in Cell(x, y));
+        internal bool StoneSolid(int x, int y) => StoneSolid(in Cell(x, y));
 
-        private void SmoothStone(int x, int y)
+        internal void SmoothStone(int x, int y)
         {
             Smooth(x+1,y); Smooth(x-1,y); Smooth(x,y+1); Smooth(x,y-1); Smooth(x,y);
             void Smooth(int col, int row)
@@ -177,7 +50,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void PlaceStoneTight(int x, int y)
+        internal void PlaceStoneTight(int x, int y)
         {
             if (Cell(x,y).LiquidType != LiquidID.Shimmer)
             {
@@ -220,7 +93,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void PlaceStoneDecoration(int x, int y, bool small, int variation)
+        internal void PlaceStoneDecoration(int x, int y, bool small, int variation)
         {
             bool ceiling = StoneSolid(x,y-1) && !Cell(x,y).HasTile && !Cell(x,y+1).HasTile;
             bool floor = !ceiling && StoneSolid(x,y+1) && !Cell(x,y).HasTile && !Cell(x,y-1).HasTile;

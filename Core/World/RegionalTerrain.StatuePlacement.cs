@@ -1,46 +1,15 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private void GenerateStatues(IReadOnlyList<Point> statues, IReadOnlySet<int> trapped, ushort crackedBrick, double starMultiplier = 1.0)
-        {
-            LateCaveFraming = true;
-            _caveCrackedBrick = crackedBrick;
-            int count = (int)(statues.Count * 2 * (_settings.Width / 4200.0));
-            if (_region.StructureNoTraps) count = count * 15 / (_settings.NotTheBees || _settings.Anniversary ? 5 : 1);
-            count = (int)(count * starMultiplier);
-            int index = 0;
-            for (int eventIndex = 0; eventIndex < count; eventIndex++)
-            {
-                if (index == statues.Count) index = 0;
-                Point statue = statues[index];
-                for (int failed = 0; failed < 10000;)
-                {
-                    int x = _random.Next(20, _settings.Width - 20);
-                    int y = _random.Next((_region._worldSurface * 2 + _region._rockLayer) / 3, _settings.Height - 300);
-                    if (_settings.Remix) _random.Next(_region._worldSurface, _settings.Height - 400);
-                    if (OceanDepths(x, y)) continue;
-                    while (y < _settings.Height && !Cell(x, y).HasTile) y++;
-                    if (y == _settings.Height) continue;
-                    y--;
-                    if (Cell(x, y).LiquidType != LiquidID.Shimmer) PlaceRegionalStatue(new Point(x, y), statue);
-                    if (!Cell(x, y).HasTile || Cell(x, y).TileType != statue.X) { failed++; continue; }
-                    if (trapped.Contains(index)) PlaceStatuePlate(x, y);
-                    index++;
-                    break;
-                }
-            }
-        }
 
-        private void PlaceRegionalStatue(Point anchor, Point statue)
+        internal void PlaceRegionalStatue(Point anchor, Point statue)
         {
             int x = anchor.X, y = anchor.Y;
             ref TileSnapshot source = ref Cell(x, y);
@@ -74,7 +43,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void PlaceStatuePlate(int x, int y)
+        internal void PlaceStatuePlate(int x, int y)
         {
             bool placed = false;
             for (int col = x - 10; col <= x + 10 && !placed; col++)

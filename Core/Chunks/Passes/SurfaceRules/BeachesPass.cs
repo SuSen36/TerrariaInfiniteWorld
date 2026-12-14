@@ -3,11 +3,12 @@ using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 
 /// <summary>从两侧岸线复演海床并记录贝壳起点。</summary>
-public sealed class BeachesPass : ChunkGenPass
+public sealed partial class BeachesPass : ChunkGenPass
 {
     /// <summary>
     /// 沙滩/海洋列的地表被 TerrainPass 夹在 MaxTilesY 的这个比例以内。
@@ -58,7 +59,19 @@ public sealed class BeachesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, ChunkGenerator.RegionalBeachesVersion);
+        RegionalTerrain region = ctx.Region;
+        const int version = ChunkGenerator.RegionalBeachesVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                GenerateBeaches(layer, ctx);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     /// <summary>

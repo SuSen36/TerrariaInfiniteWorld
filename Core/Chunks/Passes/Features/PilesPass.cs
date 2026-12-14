@@ -2,6 +2,7 @@ using System;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -37,7 +38,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     多格拼接交给运行时 SectionTileFrame 重算；
 ///   - 收尾的 Main.tileSolid[...] 开关是全局静态表，不是 chunk 数据，不移植。
 /// </summary>
-public sealed class PilesPass : ChunkGenPass
+public sealed partial class PilesPass : ChunkGenPass
 {
     /// <summary>主段密度 0.06 个/列 → 每 chunk（200 列）12 个 → 带间距 17 列。</summary>
     private const int MainBandSpacing = 17;
@@ -85,7 +86,20 @@ public sealed class PilesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

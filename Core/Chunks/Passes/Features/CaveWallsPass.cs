@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -34,7 +35,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - 洪水填充裁到本 chunk（越界邻格视为边界），并设访问上限 <see cref="MaxVisitedCells"/>；
 ///     接缝两侧各自收边，因此边界上可能留一格未刷墙，但不会读到未生成的图格。
 /// </summary>
-public sealed class CaveWallsPass : ChunkGenPass
+public sealed partial class CaveWallsPass : ChunkGenPass
 {
     /// <summary>第一段数量 = maxTilesX * 0.04（大世界 336）⇒ 列距 25。</summary>
     private const int PrimaryCount = 336;
@@ -87,7 +88,19 @@ public sealed class CaveWallsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

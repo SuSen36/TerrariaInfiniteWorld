@@ -2,6 +2,7 @@ using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -18,7 +19,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 区域生成在第49项登记蜂巢和幼虫位置。第98项读取当时的地形重建支撑并放置幼虫。
 /// 旧版按固定间隔重放蜂巢，在建巢时直接放置幼虫。
 /// </summary>
-public sealed class HivesPass : StructurePass
+public sealed partial class HivesPass : StructurePass
 {
 	/// <summary>
 	/// 候选点的列间隔。原版撒点数 ≈ 1 + 6.5n（n = 8400/4200 = 2，取 rand(5n,8n) 的均值），
@@ -78,11 +79,22 @@ public sealed class HivesPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		RegionalTerrain region = ctx.TerrainProfile.RegionAt(ctx.ChunkStartX);
-		if (_observation == Observation.Larva)
-			region.ApplyBatch(ctx, _regionalVersion);
-		else
-			region.ApplyStructureBatch(ctx, _regionalVersion);
+		RegionalTerrain region = ctx.Region;
+		int version = _regionalVersion;
+		BatchField layer;
+		lock (region.GenerationLock)
+		{
+			layer = region.GenerationInput(ctx, version);
+			if (!layer.Published)
+			{
+				if (version == ChunkGenerator.RegionalHivesVersion) GenerateHives(layer);
+				else if (version == ChunkGenerator.RegionalLarvaVersion) PlaceHiveLarvae(layer);
+				else throw new ArgumentOutOfRangeException(nameof(version));
+				layer.Publish();
+			}
+		}
+		layer.Project(ctx);
+		if (_observation != Observation.Larva) region.ProjectStructures(ctx, version);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

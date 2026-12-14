@@ -8,7 +8,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class DesertField
+    internal sealed partial class DesertField
     {
         private void Cleanup()
         {
@@ -27,7 +27,7 @@ internal sealed partial class RegionalTerrain
 
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         private static readonly Point[] Neighbors = { new(0,-1), new(0,1), new(-1,0), new(1,0), new(-1,-1), new(1,-1), new(-1,1), new(1,1) };
         private static readonly Edge[] Opposite = { Edge.Down, Edge.Up, Edge.Right, Edge.Left };
@@ -49,10 +49,10 @@ internal sealed partial class RegionalTerrain
             set { _frameMerge = value; LastMaterialMerge = value; }
         }
         protected bool _destroyObject;
-        protected bool FramingStructureObjects;
-        protected bool LateCaveFraming;
+        public bool FramingStructureObjects { get; set; }
+        protected internal bool LateCaveFraming;
 
-        protected Edge Frame(int x, int y, bool reset = false, bool frameLiquidReaction = false, bool callerReframes = false)
+        protected internal Edge Frame(int x, int y, bool reset = false, bool frameLiquidReaction = false, bool callerReframes = false)
         {
             frameLiquidReaction |= FramingStructureObjects || LateCaveFraming;
             Edge merged = _mergeEdges;
@@ -123,7 +123,9 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        protected void QueueFrameLiquid(int x, int y)
+        public bool HasLiquidCapacity => LiquidCount < ActiveLiquidLimit + BufferedLiquidLimit;
+
+        public void QueueFrameLiquid(int x, int y)
         {
             Cell(x, y, true).CheckingLiquid = true;
             ChunkCoord owner = _geometry.GetChunkCoord(x, y);

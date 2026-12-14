@@ -7,7 +7,7 @@ namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private partial class PassLayer
+    internal partial class PassLayer
     {
         public (int Top, int Bottom)[] FindFallingRows(bool sandOnly)
         {

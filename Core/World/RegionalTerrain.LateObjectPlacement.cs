@@ -1,14 +1,25 @@
 using System;
-using System.Collections.Generic;
-using System.Drawing;
 using TerrariaInfiniteWorld.Core.Chunks;
+
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private bool[] _lateSolid = Array.Empty<bool>();
+        public void FrameLateWall(int x, int y)
+        {
+            TileSnapshot tile = Cell(x,y);
+            if (tile.WallType != 0)
+            {
+                int mask = (Cell(x,y-1).WallType != 0 ? 1 : 0) | (Cell(x-1,y).WallType != 0 ? 2 : 0) |
+                    (Cell(x+1,y).WallType != 0 ? 4 : 0) | (Cell(x,y+1).WallType != 0 ? 8 : 0);
+                ushort bits = JungleField.DesertWallFrame(mask,x,y,tile.WallFrameBits & 3);
+                if (tile.WallFrameBits != bits) Cell(x,y,true).WallFrameBits = bits;
+            }
+        }
+
+        internal bool[] _lateSolid = Array.Empty<bool>();
         private void FrameLatePlacement(int x, int y, ushort placing)
         {
             if (FramingPiles) { FramePileSquare(x, y); return; }
@@ -21,14 +32,14 @@ internal sealed partial class RegionalTerrain
                     FrameHellNeighbor(col,row,0,col==x && row==y,underworld:true);
                 }
         }
-        private bool LateSupport(int x,int y)
+        internal bool LateSupport(int x,int y)
         {
             TileSnapshot tile=Cell(x,y);
             bool supportedSlope = tile.Slope == 0 || FramingPiles && _settings.StructureRules.IsPlatform(tile.TileType) && tile.Slope is 1 or 2;
             return tile.HasTile && !tile.Inactive && supportedSlope && !tile.HalfBlock && LateSolid(tile.TileType);
         }
-        private bool LateSolid(ushort type) => _lateSolid[type];
-        private void PlaceLateObject(int x, int y, ushort type, int style = 0)
+        internal bool LateSolid(ushort type) => _lateSolid[type];
+        public void PlaceLateObject(int x, int y, ushort type, int style = 0)
         {
             if (type is 10 or 15 or 91) { PlaceStructureObject(x, y, type, style); return; }
             if (x < 5 || x > _settings.Width - 5 || y < 5 || y > _settings.Height - 5 || !FramingPiles && (x == _settings.Width - 5 || y == _settings.Height - 5)) return;

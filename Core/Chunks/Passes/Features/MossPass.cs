@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Terraria;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -39,7 +40,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     remix/drunk/getGood 的换点规则；当前区域版本在 RegionalTerrain.LateMoss.cs:62-78 已实现。
 ///     shimmer 距离保护两条路径均不实现（无限世界没有 shimmerPosition 全局点）。
 /// </summary>
-public sealed class MossPass : ChunkGenPass
+public sealed partial class MossPass : ChunkGenPass
 {
     /// <summary>大型世界宽度：setMoss 的三分之一分界按它周期化。</summary>
     private const int MossPeriod = GenDensity.VanillaLargeMaxTilesX;
@@ -131,7 +132,19 @@ public sealed class MossPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

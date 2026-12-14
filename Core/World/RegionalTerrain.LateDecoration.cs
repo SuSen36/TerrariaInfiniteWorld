@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using TerrariaInfiniteWorld.Core.Chunks;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -28,45 +30,47 @@ internal sealed partial class RegionalTerrain
         internal Point Shimmer;
     }
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private LateDecorationInputs _lateInput = null!;
+        internal (int X,int Y) LateLog = (-1,-1);
 
-        internal void GenerateLateDecoration(int boundary, LateDecorationInputs input)
+        internal int SkyIslandHouseCount;
+
+        internal LateDecorationInputs _lateInput = null!;
+
+        private void PrepareLateDecoration(int version)
         {
-            _lateInput = input;
-            _lateSolid = (bool[])input.Solid.Clone();
-            if (boundary == 72) SettleDecorationOwners(input.Candidates, input.Clearable);
-            switch (boundary)
+            int boundary = 70 + version - ChunkGenerator.RegionalJungleTreesVersion;
+            IRegionalDecorationRules rules = _settings.DecorationRules;
+            bool[] solids = (bool[])_settings.ResetSolidity.Clone();
+            solids[484] = false;
+            for (int earlier = ChunkGenerator.RegionalJungleChestsVersion; earlier < version; earlier++)
+                foreach ((ushort type, bool solid) in _region.SolidityChanges(earlier)) solids[type] = solid;
+            LateDecorationCandidates candidates = _region._decorationCandidates!;
+            _lateInput = new LateDecorationInputs
             {
-                case 70: GenerateUndergroundTrees(input.Candidates); break;
-                case 71:
-                    SkyIslandHouseCount = input.HouseCount;
-                    foreach ((Point origin, int style, bool lake) in input.Islands)
-                        if (!lake) BuildIslandHouse(origin.X, origin.Y, style);
-                    break;
-                case 72: break; // 清理责任在上游结算，保留母本观察边界。
-                case 73:
-                    _lateSolid[130] = _lateSolid[137] = true;
-                    GenerateLatePots(input.Low, input.High, input.StarMultiplier);
-                    break;
-                case 74: FurnishHellforges(); break;
-                case 75: SpreadSurfaceGrass(input.Candidates, input.Exposed, input.JungleMin, input.JungleMax); break;
-                case 76:
-                    _lateCopper = input.Copper;
-                    _lateIron = input.Iron;
-                    GenerateOrePatches(input.Low, input.Surface, input.OreCapacity);
-                    break;
-                case 77: GenerateFallenLog(input.RockLow); break;
-                case 78:
-                    _trapShimmer = input.Shimmer;
-                    _trapLava = input.LavaLine;
-                    _caveCrackedBrick = input.CrackedBrick;
-                    GenerateRegionalTraps(input.StarMultiplier);
-                    break;
-                case 79: GeneratePiles(input.Moss); break;
-                default: throw new ArgumentOutOfRangeException(nameof(boundary));
-            }
+                CrimsonTiles = rules.CrimsonTiles,
+                CorruptTiles = rules.CorruptTiles,
+                ResetFrame = rules.ResetFrame,
+                Grass = rules.Grass,
+                Clouds = rules.Clouds,
+                Sand = rules.Sand,
+                BasicChest = rules.BasicChest,
+                Paintings = rules.Paintings,
+                Clearable = rules.Clearable,
+                Moss = rules.Moss,
+                Solid = solids, Candidates = boundary is 70 or 72 or 75 ? candidates.Ordered(boundary) : Array.Empty<Point>(),
+                Exposed = boundary == 75 ? candidates.ExposedSurface() : Array.Empty<Point>(),
+                Islands = boundary == 71 ? _region._islands!.Islands.Select(item =>
+                    (new Point(ChunkGeometry.FloorMod(item.Origin.OriginX, _settings.Width), item.Origin.OriginY),
+                        item.Origin.IslandStyle, item.Origin.IsSkyLake)).ToArray() : [],
+                HouseCount = 0, Low = _region._decorationSurfaceLow, High = _region._holeSurfaceHigh, Surface = _region.Surface[^1], RockLow = _region._decorationRockLow,
+                JungleMin = _settings.JungleMinX, JungleMax = _settings.JungleMaxX, Copper = _settings.Copper, Iron = _settings.Iron,
+                OreCapacity = _settings.OrePatchCapacity, LavaLine = _region._holeLavaLine, CrackedBrick = _region.DungeonState!.Value.CrackedType,
+                Shimmer = _region.RequireBatch(ChunkGenerator.RegionalShimmerVersion).ShimmerCenter!.Value,
+                StarMultiplier = _settings.StarGameMultiplier
+            };
+            _lateSolid = (bool[])solids.Clone();
         }
     }
 }

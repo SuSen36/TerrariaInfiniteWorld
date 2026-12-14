@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -90,11 +93,66 @@ public sealed partial class JungleTemplePass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		// 祭坛仅投影图格；外壳和内部摆件还要投影结构起源、引用或箱子。
+		RegionalTerrain region = ctx.Region;
 		if (_observation == Observation.Altars)
-			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion);
+		{
+			ILateGrowthContext input;
+			lock (region.GenerationLock)
+			{
+				input = (ILateGrowthContext)region.FeatureInput(ctx, _regionalVersion);
+				if (!input.Published)
+				{
+					PlaceAltars(input);
+					input.Publish();
+				}
+			}
+			foreach ((int index, TileSnapshot tile) in input.ChangesFor(ctx.RegionOwner))
+				ctx.Chunk.SetTileWithoutDirty(index / ctx.Geometry.Height, index % ctx.Geometry.Height, tile);
+			input.ProjectWater(ctx);
+		}
 		else
-			ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+		{
+			int version = _regionalVersion;
+			BatchField layer;
+			lock (region.GenerationLock)
+			{
+				layer = region.GenerationInput(ctx, version);
+				if (!layer.Published)
+				{
+					if (version == ChunkGenerator.RegionalJungleTempleVersion) Generate(layer);
+					else if (version == ChunkGenerator.RegionalTempleVersion) GenerateTemple(layer);
+					else throw new ArgumentOutOfRangeException(nameof(version));
+					layer.Publish();
+				}
+			}
+			layer.Project(ctx);
+			region.ProjectStructures(ctx, version);
+		}
+	}
+
+	internal static void PlaceAltars(ILateGrowthContext input)
+	{
+		input.PrepareCoastalFraming();
+		GlobalTilePosition altar = input.Region.TempleState?.Altar ?? throw new InvalidOperationException("Missing Jungle Temple altar origin.");
+		int left = ChunkGeometry.FloorMod(altar.X, input.Region.Settings.Width);
+		for (int dx = 0; dx < 3; dx++)
+		{
+			for (int dy = 0; dy < 2; dy++)
+			{
+				ref TileSnapshot tile = ref input.Cell(left + dx, altar.Y + dy, true);
+				tile.HasTile = true;
+				tile.TileType = LihzahrdAltarTile;
+				tile.FrameX = (short)(dx * 18);
+				tile.FrameY = (short)(dy * 18);
+			}
+			ref TileSnapshot support = ref input.Cell(left + dx, altar.Y + 2, true);
+			support.HasTile = true;
+			support.Slope = 0;
+			support.HalfBlock = false;
+			support.TileType = LihzahrdBrickTile;
+		}
+		for (int dx = 0; dx < 3; dx++)
+		for (int dy = 0; dy < 2; dy++) input.FrameDecorationSquare(left + dx, altar.Y + dy);
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

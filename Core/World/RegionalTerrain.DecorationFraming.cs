@@ -1,11 +1,12 @@
 using System;
 using TerrariaInfiniteWorld.Core.Chunks;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
 internal sealed partial class RegionalTerrain
 {
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         private static readonly byte[,] WallPhlebasVariants = { { 1, 3, 1 }, { 0, 2, 0 }, { 1, 1, 3 }, { 0, 0, 2 } };
 
@@ -51,7 +52,7 @@ internal sealed partial class RegionalTerrain
             if (material == 165) CheckTight(x, y);
             else if (material == 178) FrameDecorationGem(x, y);
             else if (material == 184) FrameLateMoss(x, y);
-            else if (material == 185) FrameSmallPile(x, y);
+            else if (material == 185) LateGrowth.FrameSmallPile(this, (x, y));
             else if (!_destroyingPile) CheckLargePile(x, y);
         }
 
@@ -86,6 +87,16 @@ internal sealed partial class RegionalTerrain
             else if (frame < start || frame > start + 36) Cell(x, y, true).FrameY = (short)(start + variant);
 
             bool Attached(TileSnapshot tile) => tile.HasTile && !tile.Inactive && DecorationMaterialSolid(tile.TileType);
+        }
+
+        internal bool[]? _latePassSolid;
+        public bool DestroyingPile { get => _destroyingPile; set => _destroyingPile = value; }
+        public ReadOnlySpan<bool> GrowthSolidity => _latePassSolid;
+
+        public bool DecorationSolid(int x, int y)
+        {
+            ref readonly TileSnapshot tile = ref Cell(x, y);
+            return DecorationMaterialSolid(tile.TileType) && tile.HasTile && !tile.Inactive && !tile.HalfBlock && tile.Slope == 0;
         }
 
         public bool DecorationMaterialSolid(ushort type)
@@ -127,7 +138,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         protected void FrameDecorationMaterial(int x, int y, bool reset)
         {

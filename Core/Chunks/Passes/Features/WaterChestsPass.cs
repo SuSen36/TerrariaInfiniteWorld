@@ -5,6 +5,7 @@ using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Shared;
 using TerrariaInfiniteWorld.Core.Persistence;
 using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -34,7 +35,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///     这里合并成 [worldSurfaceLow - 60, UnderworldLayer) 一段，湖泊/海洋仍会命中。
 ///   - 箱子必须同时写进 ctx.Chunk.Chests，否则读档只剩 tile 没有 Chest 对象。
 /// </summary>
-public sealed class WaterChestsPass : ChunkGenPass
+public sealed partial class WaterChestsPass : ChunkGenPass
 {
     /// <summary>原版 13168：9 × (maxTilesX / 4200) = 18（大世界）。</summary>
     private const int GenericChestCount = 18;
@@ -92,7 +93,20 @@ public sealed class WaterChestsPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
+        region.ProjectStructures(ctx, version);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

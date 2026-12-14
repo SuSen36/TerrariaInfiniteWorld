@@ -1,6 +1,8 @@
 using System;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 
@@ -32,7 +34,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
 ///   - 堆只在锚点所属 chunk 内落盘：卫星偏移最远 125 格，跨出 chunk 的部分被裁掉，
 ///     相邻 chunk 不会补算——不跨 chunk 读地形换来的代价。
 /// </summary>
-public sealed class ShellPilesPass : ChunkGenPass
+public sealed partial class ShellPilesPass : ChunkGenPass
 {
     /// <summary>与 BeachesPass 同源：海洋列的地表被夹在 MaxTilesY 的这个比例以内。</summary>
     private const double SeaShelfFraction = 0.23;
@@ -102,7 +104,19 @@ public sealed class ShellPilesPass : ChunkGenPass
 
     public override void Apply(ChunkGenContext ctx)
     {
-        ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyBatch(ctx, _regionalVersion!.Value);
+        RegionalTerrain region = ctx.Region;
+        int version = _regionalVersion!.Value;
+        BatchField layer;
+        lock (region.GenerationLock)
+        {
+            layer = region.GenerationInput(ctx, version);
+            if (!layer.Published)
+            {
+                Generate(layer);
+                layer.Publish();
+            }
+        }
+        layer.Project(ctx);
     }
 
     private void ApplyLegacy(ChunkGenContext ctx)

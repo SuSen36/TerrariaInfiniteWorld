@@ -13,7 +13,7 @@ internal sealed partial class RegionalTerrain
 {
     private readonly object _desertLock = new();
     internal object GenerationLock => _desertLock;
-    private DesertField? _desert;
+    internal DesertField? _desert;
 
     internal (Rectangle Underground, Rectangle Hive, Rectangle Bounds, Rectangle Structure, bool Skip) DesertState
     {
@@ -52,7 +52,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed partial class JungleField
+    internal sealed partial class JungleField
     {
         internal int LiquidCount => _previousWater + _water.Count;
 
@@ -82,7 +82,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed partial class DesertField : RegionalTileField
+    internal sealed partial class DesertField : RegionalTileField
     {
         private const int SurfaceMargin = 5, HiveMargin = 20;
         private const int UnderworldDepth = 200;

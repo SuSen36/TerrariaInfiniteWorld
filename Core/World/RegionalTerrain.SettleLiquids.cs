@@ -16,7 +16,7 @@ internal sealed partial class RegionalTerrain
     private ulong[][]? _settledWetColumns;
     private int _nextWetVersion;
 
-    private partial class PassLayer
+    internal partial class PassLayer
     {
         public IEnumerable<(int X, int Y)> CurrentWetCells(int distance = 0)
         {
@@ -60,7 +60,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
         private ulong[][] _settleColumns = [];
         private List<(int X, int Y, int Kill)>? _settleActive;
@@ -146,7 +146,7 @@ internal sealed partial class RegionalTerrain
             _settleBuffer = null;
         }
 
-        private IEnumerable<(int X, int Y)> IndexedSettleRows((int Top, int Bottom) rows, (int Left, int Right) cols)
+        internal IEnumerable<(int X, int Y)> IndexedSettleRows((int Top, int Bottom) rows, (int Left, int Right) cols)
         {
             for (int y = rows.Bottom; y >= rows.Top; y--)
             {
@@ -168,7 +168,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void ClearSettleShimmerWater(Point center)
+        internal void ClearSettleShimmerWater(Point center)
         {
             const int radius = 150;
             (int, int) rows = (Math.Max(0, center.Y - radius), Math.Min(_settings.Height - 1, center.Y + radius / 2));
@@ -236,7 +236,7 @@ internal sealed partial class RegionalTerrain
         }
     }
 
-    private abstract partial class RegionalTileField
+    internal abstract partial class RegionalTileField
     {
         internal RegionalTileField? PreviousLiquidInput => _previous;
     }

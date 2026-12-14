@@ -6,6 +6,7 @@ using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.NoiseTerrain;
 
 namespace TerrariaInfiniteWorld.Core.World;
 
@@ -13,11 +14,8 @@ internal sealed partial class RegionalTerrain
 {
     private ulong[][]? _preUnderworldLiquidRows;
 
-    private sealed partial class BatchField
+    internal sealed partial class BatchField
     {
-        private const int UnderworldLavaMargin = 10;
-        private const int UnderworldAshRoofDepth = 20;
-        private const int UnderworldSeamWidth = 32;
         private const int UnderworldSeamPeriod = 128;
         private const int UnderworldFloorSalt = 0x3e79;
         private const int UnderworldFloorDepth = 19;
@@ -26,296 +24,29 @@ internal sealed partial class RegionalTerrain
         private const int UnderworldLavaRelief = 28;
         private const int UnderworldRoofSalt = 0x7058;
         private const int UnderworldLavaSalt = 0x4c81;
-        private ulong[][] _underworldWetRows = [];
+        internal ulong[][] _underworldWetRows = [];
 
-        private void GenerateUnderworld()
-            {
-
-                int seamWidth = _settings.ColumnMode == TerrainColumnMode.Continuous ? UnderworldSeamWidth : 0;
-                Span<int> seamRoofs = stackalloc int[2 * seamWidth];
-                IndexUnderworldLiquidSources();
-                int num = _settings.Height - _random.Next(150, 190);
-                for (int i = 0; i < _settings.Width; i++)
-                {
-                    num += _random.Next(-3, 4);
-                    if (num < _settings.Height - 190)
-                    {
-                        num = _settings.Height - 190;
-                    }
-                    if (num > _settings.Height - 160)
-                    {
-                        num = _settings.Height - 160;
-                    }
-                    if (i < seamWidth) seamRoofs[i] = num;
-                    else if (i >= _settings.Width - seamWidth) seamRoofs[i - _settings.Width + 2 * seamWidth] = num;
-                    int roof = num - UnderworldAshRoofDepth - _random.Next(3);
-                    for (int j = roof; j < num; j++) Cell(i, j, true).TileType = TileID.Ash;
-                    for (int row = num; row < _settings.Height; row++)
-                    {
-                        ref TileSnapshot tile = ref Cell(i, row, true);
-                        tile.HasTile = false;
-                        tile.LiquidAmount = 0;
-                        if (tile.LiquidType == LiquidID.Lava) tile.LiquidType = (ushort)LiquidID.Water;
-                    }
-                }
-                int num2 = _settings.Height - _random.Next(40, 70);
-                for (int k = UnderworldLavaMargin; k < _settings.Width - UnderworldLavaMargin; k++)
-                {
-                    num2 += _random.Next(-10, 11);
-                    if (num2 > _settings.Height - 60)
-                    {
-                        num2 = _settings.Height - 60;
-                    }
-                    if (num2 < _settings.Height - 100)
-                    {
-                        num2 = _settings.Height - 120;
-                    }
-                    for (int l = num2; l < _settings.Height - 10; l++)
-                    {
-                        // 本列下方刚刚清空，所有格已记入本层修改集。
-                        ref TileSnapshot lava = ref Cell(k, l);
-                        lava.LiquidType = (ushort)LiquidID.Lava;
-                        lava.LiquidAmount = byte.MaxValue;
-                        MarkUnderworldLiquid(k, l);
-                    }
-                }
-                for (int m = 0; m < _settings.Width; m++)
-                {
-                    if (_random.Next(50) == 0)
-                    {
-                        int num3 = _settings.Height - 65;
-                        while (!Cell(m, num3).HasTile && num3 > _settings.Height - 135)
-                        {
-                            num3--;
-                        }
-                        RunUnderworldRunner(_random.Next(0, _settings.Width), num3 + _random.Next(20, 50), _random.Next(15, 20), 1000, 57, addTile: true, 0.0, _random.Next(1, 3), noYChange: true);
-                    }
-                }
-                SettleUnderworldLiquid();
-                for (int n = 0; n < _settings.Width; n++)
-                {
-
-
-                    if (_random.Next(13) == 0)
-                    {
-                        int num5 = _settings.Height - 65;
-                        while ((Cell(n, num5).LiquidAmount > 0 || Cell(n, num5).HasTile) && num5 > _settings.Height - 140)
-                        {
-                            num5--;
-                        }
-                        if ((!_settings.Drunk && !_settings.Remix) || _random.Next(3) == 0 || !((double)n > (double)_settings.Width * 0.4) || !((double)n < (double)_settings.Width * 0.6))
-                        {
-                            RunUnderworldRunner(n, num5 - _random.Next(2, 5), _random.Next(5, 30), 1000, 57, addTile: true, 0.0, _random.Next(1, 3), noYChange: true);
-                        }
-                        double num6 = _random.Next(1, 3);
-                        if (_random.Next(3) == 0)
-                        {
-                            num6 *= 0.5;
-                        }
-                        if ((!_settings.Drunk && !_settings.Remix) || _random.Next(3) == 0 || !((double)n > (double)_settings.Width * 0.4) || !((double)n < (double)_settings.Width * 0.6))
-                        {
-                            if (_random.Next(2) == 0)
-                            {
-                                RunUnderworldRunner(n, num5 - _random.Next(2, 5), (int)((double)_random.Next(5, 15) * num6), (int)((double)_random.Next(10, 15) * num6), 57, addTile: true, 1.0, 0.3);
-                            }
-                            if (_random.Next(2) == 0)
-                            {
-                                num6 = _random.Next(1, 3);
-                                RunUnderworldRunner(n, num5 - _random.Next(2, 5), (int)((double)_random.Next(5, 15) * num6), (int)((double)_random.Next(10, 15) * num6), 57, addTile: true, -1.0, 0.3);
-                            }
-                        }
-                        RunUnderworldRunner(n + _random.Next(-10, 10), num5 + _random.Next(-10, 10), _random.Next(5, 15), _random.Next(5, 10), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
-                        if (_random.Next(3) == 0)
-                        {
-                            RunUnderworldRunner(n + _random.Next(-10, 10), num5 + _random.Next(-10, 10), _random.Next(10, 30), _random.Next(10, 20), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
-                        }
-                        if (_random.Next(5) == 0)
-                        {
-                            RunUnderworldRunner(n + _random.Next(-15, 15), num5 + _random.Next(-15, 10), _random.Next(15, 30), _random.Next(5, 20), -2, addTile: false, _random.Next(-1, 3), _random.Next(-1, 3));
-                        }
-                    }
-                }
-                for (int num7 = 0; num7 < _settings.Width; num7++)
-                {
-                    RunUnderworldRunner(_random.Next(20, _settings.Width - 20), _random.Next(_settings.Height - 180, _settings.Height - 10), _random.Next(2, 7), _random.Next(2, 7), -2);
-                }
-                if (_settings.Drunk || _settings.Remix)
-                {
-                    for (int num8 = 0; num8 < _settings.Width * 2; num8++)
-                    {
-                        RunUnderworldRunner(_random.Next((int)((double)_settings.Width * 0.35), (int)((double)_settings.Width * 0.65)), _random.Next(_settings.Height - 180, _settings.Height - 10), _random.Next(5, 20), _random.Next(5, 10), -2);
-                    }
-                }
-                for (int num9 = 0; num9 < _settings.Width; num9++)
-                {
-                    if (!Cell(num9, _settings.Height - 145).HasTile)
-                    {
-                        Cell(num9, _settings.Height - 145, true).LiquidAmount = byte.MaxValue;
-                        SetRegionalLava((num9, _settings.Height - 145), true);
-                        MarkUnderworldLiquid(num9, _settings.Height - 145);
-                    }
-                    if (!Cell(num9, _settings.Height - 144).HasTile)
-                    {
-                        Cell(num9, _settings.Height - 144, true).LiquidAmount = byte.MaxValue;
-                        SetRegionalLava((num9, _settings.Height - 144), true);
-                        MarkUnderworldLiquid(num9, _settings.Height - 144);
-                    }
-                }
-                for (int num10 = 0; num10 < (int)((double)(_settings.Width * _settings.Height) * 0.0008); num10++)
-                {
-                    RunUnderworldRunner(_random.Next(0, _settings.Width), _random.Next(_settings.Height - 140, _settings.Height), _random.Next(2, 7), _random.Next(3, 7), 58);
-                }
-                if (_settings.Remix)
-                {
-                    int num11 = (int)((double)_settings.Width * 0.38);
-                    int num12 = (int)((double)_settings.Width * 0.62);
-                    int num13 = num11;
-                    int num14 = _settings.Height - 1;
-                    int num15 = _settings.Height - 135;
-                    int num16 = _settings.Height - 160;
-                    bool flag = false;
-                    SettleUnderworldLiquid();
-                    for (; num14 < _settings.Height - 1 || num13 < num12; num13++)
-                    {
-                        if (!flag)
-                        {
-                            num14 -= _random.Next(1, 4);
-                            if (num14 < num15)
-                            {
-                                flag = true;
-                            }
-                        }
-                        else if (num13 >= num12)
-                        {
-                            num14 += _random.Next(1, 4);
-                            if (num14 > _settings.Height - 1)
-                            {
-                                num14 = _settings.Height - 1;
-                            }
-                        }
-                        else
-                        {
-                            if ((num13 <= _settings.Width / 2 - 5 || num13 >= _settings.Width / 2 + 5) && _random.Next(4) == 0)
-                            {
-                                if (_random.Next(3) == 0)
-                                {
-                                    num14 += _random.Next(-1, 2);
-                                }
-                                else if (_random.Next(6) == 0)
-                                {
-                                    num14 += _random.Next(-2, 3);
-                                }
-                                else if (_random.Next(8) == 0)
-                                {
-                                    num14 += _random.Next(-4, 5);
-                                }
-                            }
-                            if (num14 < num16)
-                            {
-                                num14 = num16;
-                            }
-                            if (num14 > num15)
-                            {
-                                num14 = num15;
-                            }
-                        }
-                        for (int num17 = num14; num17 > num14 - 20; num17--)
-                        {
-                            ref TileSnapshot drained = ref Cell(num13, num17, true);
-                            drained.LiquidAmount = 0;
-                        }
-                        for (int num18 = num14; num18 < _settings.Height; num18++)
-                        {
-                            ref TileSnapshot fill = ref Cell(num13, num18, true);
-                            // Clear(TileDataType.All) 保留帧变体和 skipLiquid 位。
-                            fill = new TileSnapshot { HasTile = true, TileType = TileID.Ash,
-                                TileFrameNumber = fill.TileFrameNumber, WallFrameBits = (ushort)(fill.WallFrameBits & 3),
-                                SkipLiquid = fill.SkipLiquid };
-                        }
-                    }
-                    SettleUnderworldLiquid();
-                    for (int num19 = num11; num19 < num12 + 15; num19++)
-                    {
-                        for (int num20 = _settings.Height - 300; num20 < num15 + 20; num20++)
-                        {
-                            ref TileSnapshot drained = ref Cell(num19, num20, true);
-                            drained.LiquidAmount = 0;
-                            if (Cell(num19, num20).TileType == 57 && Cell(num19, num20).HasTile && (!Cell(num19 - 1, num20 - 1).HasTile || !Cell(num19, num20 - 1).HasTile || !Cell(num19 + 1, num20 - 1).HasTile || !Cell(num19 - 1, num20).HasTile || !Cell(num19 + 1, num20).HasTile || !Cell(num19 - 1, num20 + 1).HasTile || !Cell(num19, num20 + 1).HasTile || !Cell(num19 + 1, num20 + 1).HasTile))
-                            {
-                                Cell(num19, num20, true).TileType = 633;
-                            }
-                        }
-                    }
-                    for (int num21 = num11; num21 < num12 + 15; num21++)
-                    {
-                        for (int num22 = _settings.Height - 200; num22 < num15 + 20; num22++)
-                        {
-                            if (Cell(num21, num22).TileType == 633 && Cell(num21, num22).HasTile && !Cell(num21, num22 - 1).HasTile && _random.Next(3) == 0)
-                            {
-                                GrowAshTree(num21, num22);
-                            }
-                        }
-                    }
-                }
-                else if (!_settings.Drunk)
-                {
-                    for (int num23 = 25; num23 < _settings.Width - 25; num23++)
-                    {
-                        if ((double)num23 < (double)_settings.Width * 0.17 || (double)num23 > (double)_settings.Width * 0.83)
-                        {
-                            for (int num24 = _settings.Height - 300; num24 < _settings.Height - 100 + _random.Next(-1, 2); num24++)
-                            {
-                                if (Cell(num23, num24).TileType == 57 && Cell(num23, num24).HasTile && (!Cell(num23 - 1, num24 - 1).HasTile || !Cell(num23, num24 - 1).HasTile || !Cell(num23 + 1, num24 - 1).HasTile || !Cell(num23 - 1, num24).HasTile || !Cell(num23 + 1, num24).HasTile || !Cell(num23 - 1, num24 + 1).HasTile || !Cell(num23, num24 + 1).HasTile || !Cell(num23 + 1, num24 + 1).HasTile))
-                                {
-                                    Cell(num23, num24, true).TileType = 633;
-                                }
-                            }
-                        }
-                    }
-                    for (int num25 = 25; num25 < _settings.Width - 25; num25++)
-                    {
-                        if ((double)num25 < (double)_settings.Width * 0.17 || (double)num25 > (double)_settings.Width * 0.83)
-                        {
-                            for (int num26 = _settings.Height - 200; num26 < _settings.Height - 50; num26++)
-                            {
-                                if (Cell(num25, num26).TileType == 633 && Cell(num25, num26).HasTile && !Cell(num25, num26 - 1).HasTile && _random.Next(3) == 0)
-                                {
-                                    GrowAshTree(num25, num26);
-                                }
-                            }
-                        }
-                    }
-                }
-                AddHellHouses();
-                if (_settings.Drunk)
-                {
-                    for (int num27 = 25; num27 < _settings.Width - 25; num27++)
-                    {
-                        for (int num28 = _settings.Height - 300; num28 < _settings.Height - 100 + _random.Next(-1, 2); num28++)
-                        {
-                            if (Cell(num27, num28).TileType == 57 && Cell(num27, num28).HasTile && (!Cell(num27 - 1, num28 - 1).HasTile || !Cell(num27, num28 - 1).HasTile || !Cell(num27 + 1, num28 - 1).HasTile || !Cell(num27 - 1, num28).HasTile || !Cell(num27 + 1, num28).HasTile || !Cell(num27 - 1, num28 + 1).HasTile || !Cell(num27, num28 + 1).HasTile || !Cell(num27 + 1, num28 + 1).HasTile))
-                            {
-                                Cell(num27, num28, true).TileType = 633;
-                            }
-                        }
-                    }
-                    for (int num29 = 25; num29 < _settings.Width - 25; num29++)
-                    {
-                        for (int num30 = _settings.Height - 200; num30 < _settings.Height - 50; num30++)
-                        {
-                            if (Cell(num29, num30).TileType == 633 && Cell(num29, num30).HasTile && !Cell(num29, num30 - 1).HasTile && _random.Next(3) == 0)
-                            {
-                                GrowAshTree(num29, num30);
-                            }
-                        }
-                    }
-                }
-                _underworldWetRows = [];
-                if (seamWidth > 0) BlendUnderworldSeams(seamRoofs);
-            }
-
-        private void BlendUnderworldSeams(ReadOnlySpan<int> seamRoofs)
+        // 一段只借用一个 owner，按 Cell 的顺序记录首次写入。
+        public Span<TileSnapshot> EditColumn(int x, (int Start, int End) rows)
         {
+            (int colSlot, int colCell) = _columnIndex[x];
+            (int rowSlot, int rowCell) = _rowIndex[rows.Start];
+            JungleBlock block = _blocks[colSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, rows.Start));
+            int start = colCell + rowCell;
+            int count = Math.Min(rows.End - rows.Start, _geometry.Height - rowCell);
+            for (int index = start; index < start + count; index++)
+            {
+                _cleanupTouched?.Add((x, rows.Start + index - start));
+                if (block.Dirty[index]) continue;
+                block.Dirty[index] = true;
+                block.Modified.Add(index);
+            }
+            return block.Tiles.AsSpan(start, count);
+        }
+
+        public void FinishUnderworld(ReadOnlySpan<int> seamRoofs)
+        {
+            _underworldWetRows = [];
             // 液体反应与灰烬树依赖原图格来消耗随机数，接缝只在原始步骤完成后写入。
             CoordinateNoise roofNoise = new(_settings.Seed ^ UnderworldRoofSalt);
             CoordinateNoise floorNoise = new(_settings.Seed ^ UnderworldFloorSalt);
@@ -323,19 +54,19 @@ internal sealed partial class RegionalTerrain
             int height = _settings.Height;
             for (int index = 0; index < seamRoofs.Length; index++)
             {
-                bool left = index < UnderworldSeamWidth;
-                int distance = index % UnderworldSeamWidth;
+                bool left = index < UnderworldPass.SeamWidth;
+                int distance = index % UnderworldPass.SeamWidth;
                 int x = left ? distance : _settings.Width - 1 - distance;
-                if (distance == UnderworldSeamWidth - 1) continue;
+                if (distance == UnderworldPass.SeamWidth - 1) continue;
 
-                double t = distance / (double)(UnderworldSeamWidth - 1);
+                double t = distance / (double)(UnderworldPass.SeamWidth - 1);
                 double nativeWeight = t * t * (3 - 2 * t);
                 double weight = 1 - nativeWeight;
                 long globalX = unchecked(start + x);
                 int originalRoof = seamRoofs[left ? index : seamRoofs.Length - 1 - distance];
                 double sharedRoof = height - 175 + (roofNoise.Sample(globalX, UnderworldSeamPeriod) - 0.5) * 24;
                 int roof = (int)Math.Round(originalRoof + (sharedRoof - originalRoof) * weight);
-                int ashStart = Math.Min(originalRoof, roof - (int)Math.Round(UnderworldAshRoofDepth * weight));
+                int ashStart = Math.Min(originalRoof, roof - (int)Math.Round(UnderworldPass.AshRoofDepth * weight));
                 for (int y = ashStart; y < Math.Max(roof, originalRoof); y++)
                 {
                     TileSnapshot tile = Cell(x, y);
@@ -359,7 +90,7 @@ internal sealed partial class RegionalTerrain
                 BlendUnderworldFloor((x, roof), (floor, nativeWeight));
             }
 
-            ApplyUnderworldSeamPools();
+            if (!seamRoofs.IsEmpty) ApplyUnderworldSeamPools();
         }
 
         public void ApplyUnderworldSeamPools()
@@ -423,7 +154,7 @@ internal sealed partial class RegionalTerrain
         private void FillUnderworldSeamPool(bool left, int surface)
         {
             bool settling = _version == ChunkGenerator.RegionalSettleLiquidsAgainVersion;
-            int width = UnderworldSeamWidth - 1;
+            int width = UnderworldPass.SeamWidth - 1;
             int top = settling ? _settings.Height - UnderworldLavaDepth - 2 * UnderworldLavaRelief : surface;
             int rows = _settings.Height - top;
             Span<uint> visited = stackalloc uint[rows];
@@ -470,7 +201,7 @@ internal sealed partial class RegionalTerrain
 
             if (!settling)
             {
-                for (int offset = 0; offset < UnderworldLavaMargin; offset++)
+                for (int offset = 0; offset < UnderworldPass.LavaMargin; offset++)
                 {
                     int x = origin + direction * offset;
                     for (int y = surface - 1; y >= _settings.Height - UnderworldLavaDepth - UnderworldLavaRelief; y--)
@@ -483,7 +214,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private void AddHellHouses()
+        public void AddHellHouses()
         {
             int num = (int)((double)_settings.Width * 0.25);
             TileSnapshot tile;
@@ -989,7 +720,7 @@ internal sealed partial class RegionalTerrain
 
 
 
-        private void SetRegionalLava((int X, int Y) position, bool lava)
+        internal void SetRegionalLava((int X, int Y) position, bool lava)
         {
             ref TileSnapshot tile = ref Cell(position.X, position.Y, true);
             if (lava) tile.LiquidType = (ushort)LiquidID.Lava;
@@ -997,7 +728,7 @@ internal sealed partial class RegionalTerrain
                 tile.LiquidType = (ushort)LiquidID.Water;
         }
 
-        private void RunUnderworldRunner(int x, int y, double strength, int steps, int type, bool addTile = false,
+        public void RunUnderworldRunner(int x, int y, double strength, int steps, int type, bool addTile = false,
             double speedX = 0, double speedY = 0, bool noYChange = false)
         {
             RegionalTileRunner runner = new(_settings, _random, (col, row, lava) =>
@@ -1038,10 +769,10 @@ internal sealed partial class RegionalTerrain
             runner.Run((x, y), (strength, steps, speedX, speedY), noYChange, ash: type == TileID.Ash);
         }
 
-        private bool OceanDepths(int x, int y) => y <= (_region._worldSurface + _region._rockLayer) / 2.0 + 40.0 &&
+        internal bool OceanDepths(int x, int y) => y <= (_region._worldSurface + _region._rockLayer) / 2.0 + 40.0 &&
             (x < BeachDistance || x > _settings.Width - BeachDistance);
 
-        private void PlaceFortObject(int x, int y, int type, int style)
+        internal void PlaceFortObject(int x, int y, int type, int style)
         {
             if (type == 19)
             {
@@ -1241,13 +972,13 @@ internal sealed partial class RegionalTerrain
         internal static bool BlocksQuickWater(in TileSnapshot tile) => tile.HasTile && !tile.Inactive &&
             tile.TileType is not (138 or 484 or 546) && SolidGenerationMaterial(tile.TileType);
 
-        private void MarkUnderworldLiquid(int x, int y)
+        public void MarkUnderworldLiquid(int x, int y)
         {
             ulong[] row = _underworldWetRows[y] ??= new ulong[(_settings.Width + 63) / 64];
             row[x / 64] |= 1UL << (x & 63);
         }
 
-        private void IndexUnderworldLiquidSources()
+        public void IndexUnderworldLiquidSources()
         {
             int firstVersion = ChunkGenerator.RegionalMarbleVersion;
             if (_version == ChunkGenerator.RegionalSettleLiquidsVersion && _region._preUnderworldLiquidRows is { } prefix)
@@ -1308,7 +1039,7 @@ internal sealed partial class RegionalTerrain
                 _geometry.GetChunkStartY(key) + index % _geometry.Height);
         }
 
-        private void SettleUnderworldLiquid()
+        public void SettleUnderworldLiquid()
         {
             _supportedLiquidRun = default;
             // 初始前缀执行 Underworld 时 gen 为真、generatingWorld 为假；只执行 QuickWater 的沉降与接触反应。
@@ -1332,7 +1063,7 @@ internal sealed partial class RegionalTerrain
             }
         }
 
-        private static readonly (int X, int Y)[] LiquidNeighbors = [(-1,0),(1,0),(0,-1),(0,1)];
+        internal static readonly (int X, int Y)[] LiquidNeighbors = [(-1,0),(1,0),(0,-1),(0,1)];
         private static readonly ushort[] ReactiveLiquids = [(ushort)LiquidID.Lava,(ushort)LiquidID.Honey,(ushort)LiquidID.Shimmer];
 
         private void MergeUnderworldLiquids(int x, int y, ushort original)

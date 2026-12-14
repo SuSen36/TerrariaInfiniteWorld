@@ -357,13 +357,13 @@ public sealed class ChunkGenerator : IChunkGenerator
 
 		// === 阶段7: 蛛网/地狱 ===
 		pipeline.AddPass(new WebsPass());
-		pipeline.AddPass(new UnderworldPass(RegionalUnderworldVersion));
+		pipeline.AddPass(new UnderworldPass());
 
 		// === 阶段8: 邪恶群系 ===
 		pipeline.AddPass(new CorruptionPass(true));
 
 		// === 阶段9: 湖泊/地牢 ===
-		pipeline.AddPass(new LakesPass(true));
+		pipeline.AddPass(new LakesPass());
 		pipeline.AddPass(new DungeonPass(true));
 
 		// === 阶段10: 后续群系修饰 ===
@@ -381,7 +381,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new DirtRockWallRunnerPass());
 		pipeline.AddPass(new LivingTreesPass(RegionalLivingTreesVersion));
 		pipeline.AddPass(new LivingTreesPass(RegionalWoodTreeWallsVersion, woodTreeWalls: true));
-		pipeline.AddPass(new AltarsPass(RegionalAltarsVersion));
+		pipeline.AddPass(new AltarsPass());
 		pipeline.AddPass(new WetJunglePass());
 		pipeline.AddPass(new JungleTemplePass(RegionalJungleTempleVersion));
 		pipeline.AddPass(new HivesPass(RegionalHivesVersion));
@@ -390,7 +390,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 		// === 阶段12: 液体结算 ===
 		pipeline.AddPass(new SettleLiquidsPass());
 		pipeline.AddPass(new RemoveWaterFromSandPass());
-		pipeline.AddPass(new OasisPass(RegionalOasisVersion));
+		pipeline.AddPass(new OasisPass());
 		pipeline.AddPass(new ShellPilesPass(RegionalShellPilesVersion));
 		pipeline.AddPass(new SmoothWorldPass(RegionalSmoothWorldVersion));
 		pipeline.AddPass(new WaterfallsPass());
@@ -433,19 +433,19 @@ public sealed class ChunkGenerator : IChunkGenerator
 		// === 阶段19: 出生点/墙/向导 ===
 		pipeline.AddPass(new SpawnPointPass());
 		pipeline.AddPass(new GrassWallPass());
-		pipeline.AddPass(new SunflowersPass(RegionalSunflowersVersion));
+		pipeline.AddPass(new SunflowersPass());
 
 		// === 阶段20: 植被 ===
 		pipeline.AddPass(new PlantingTreesPass(RegionalPlantingTreesVersion));
-		pipeline.AddPass(new HerbsPass(RegionalHerbsVersion));
+		pipeline.AddPass(new HerbsPass());
 		pipeline.AddPass(new DyePlantsPass(RegionalDyePlantsVersion));
-		pipeline.AddPass(new WebsAndHoneyPass(RegionalWebsAndHoneyVersion));
+		pipeline.AddPass(new WebsAndHoneyPass());
 		pipeline.AddPass(new WeedsPass());
-		pipeline.AddPass(new GlowingMushroomsPass(RegionalGlowingMushroomsVersion));
-		pipeline.AddPass(new JunglePlantsPass(RegionalJunglePlantsVersion));
-		pipeline.AddPass(new VinesPass(RegionalVinesVersion));
-		pipeline.AddPass(new FlowersPass(RegionalFlowersVersion));
-		pipeline.AddPass(new MushroomsPass(RegionalMushroomsVersion));
+		pipeline.AddPass(new GlowingMushroomsPass());
+		pipeline.AddPass(new JunglePlantsPass());
+		pipeline.AddPass(new VinesPass());
+		pipeline.AddPass(new FlowersPass());
+		pipeline.AddPass(new MushroomsPass());
 		pipeline.AddPass(new GemsInIceBiomePass());
 		pipeline.AddPass(new RandomGemsPass());
 		pipeline.AddPass(new MossGrassPass());
@@ -459,7 +459,7 @@ public sealed class ChunkGenerator : IChunkGenerator
 		pipeline.AddPass(new JungleTemplePass(JungleTemplePass.Observation.Altars, RegionalLihzahrdAltarsVersion));
 		pipeline.AddPass(new MicroBiomesPass(RegionalMicroBiomesVersion));
 		pipeline.AddPass(new WaterPlantsPass(RegionalWaterPlantsVersion));
-		pipeline.AddPass(new StalacPass(RegionalStalacVersion));
+		pipeline.AddPass(new StalacPass());
 		pipeline.AddPass(new RemoveBrokenTrapsPass(RegionalRemoveBrokenTrapsVersion));
 		pipeline.AddPass(new FinalCleanupPass(RegionalFinalCleanupVersion));
 

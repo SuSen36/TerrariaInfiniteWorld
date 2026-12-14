@@ -1,6 +1,10 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
+using System.Numerics;
 using Terraria.ID;
 using TerrariaInfiniteWorld.Core.Biomes;
+using TerrariaInfiniteWorld.Core.World;
+using static TerrariaInfiniteWorld.Core.World.RegionalTerrain;
 
 namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 
@@ -9,7 +13,7 @@ namespace TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
 /// 结构本身由 LivingTreeStructure 构建。
 /// 对应原版: WorldGen.cs Line 20435 的放置逻辑部分
 /// </summary>
-public sealed class LivingTreesPass : StructurePass
+public sealed partial class LivingTreesPass : StructurePass
 {
 	private static readonly LivingTreeStructure _structure = new();
 	private const int SearchRadius = 3;
@@ -35,7 +39,69 @@ public sealed class LivingTreesPass : StructurePass
 
 	public override void Apply(ChunkGenContext ctx)
 	{
-		ctx.TerrainProfile.RegionAt(ctx.ChunkStartX).ApplyStructureBatch(ctx, _regionalVersion);
+		RegionalTerrain region = ctx.Region;
+		PassLayer layer;
+		bool walls = _regionalVersion == ChunkGenerator.RegionalWoodTreeWallsVersion;
+		lock (region.GenerationLock)
+		{
+			layer = walls ? (PassLayer)region.FeatureInput(ctx, _regionalVersion) : region.GenerationInput(ctx, _regionalVersion);
+			if (!layer.Published)
+			{
+				if (walls) GenerateWalls(layer);
+				else GenerateLivingTrees((BatchField)layer);
+				layer.Publish();
+			}
+		}
+		layer.Project(ctx);
+		if (!walls) region.ProjectStructures(ctx, _regionalVersion);
+	}
+
+	// 母本按类型判断，挖空后保留生命木类型的格子也能支撑树墙。
+	internal sealed class WallCandidates(int width, int surface)
+	{
+		private const int Margin = 25;
+		internal readonly SortedDictionary<int, ulong[]> Columns = new();
+
+		internal void Observe(int x, int y)
+		{
+			for (int col = x - 1; col <= x + 1; col++)
+			{
+				if (col < Margin || col >= width - Margin || y < Margin - 1 || y > surface) continue;
+				if (!Columns.TryGetValue(col, out ulong[]? words))
+				{
+					words = new ulong[(surface + 63) / 64];
+					Columns.Add(col, words);
+				}
+				int radius = col == x ? 1 : 0;
+				int end = Math.Min(surface - 1, y + radius);
+				for (int row = Math.Max(Margin, y - radius); row <= end; row++)
+					words[row / 64] |= 1UL << (row & 63);
+			}
+		}
+	}
+
+	internal static void GenerateWalls(IRegionalPassContext input)
+	{
+		// 对角支撑依赖先前写入的墙，列和行都必须保持升序。
+		foreach ((int x, ulong[] rows) in input.Region.TreeWalls.Columns)
+		for (int word = 0; word < rows.Length; word++)
+		for (ulong bits = rows[word]; bits != 0; bits &= bits - 1)
+		{
+			int y = word * 64 + BitOperations.TrailingZeroCount(bits);
+			ref readonly TileSnapshot center = ref input.Cell(x, y);
+			if (center.WallType == WallID.LivingWoodUnsafe) continue;
+			if (center.TileType != TileID.LivingWood && input.Cell(x - 1, y).TileType != TileID.LivingWood &&
+				input.Cell(x + 1, y).TileType != TileID.LivingWood && input.Cell(x, y - 1).TileType != TileID.LivingWood &&
+				input.Cell(x, y + 1).TileType != TileID.LivingWood) continue;
+			bool enclosed = true;
+			for (int col = x - 1; col <= x + 1 && enclosed; col += 2)
+			for (int row = y - 1; row <= y + 1 && enclosed; row += 2)
+			{
+				ref readonly TileSnapshot tile = ref input.Cell(col, row);
+				enclosed = tile.TileType == TileID.LivingWood || tile.WallType == WallID.LivingWoodUnsafe;
+			}
+			if (enclosed) input.Cell(x, y, true).WallType = WallID.LivingWoodUnsafe;
+		}
 	}
 
 	private void ApplyLegacy(ChunkGenContext ctx)

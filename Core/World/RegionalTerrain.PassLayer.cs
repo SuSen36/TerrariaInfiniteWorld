@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Terraria.ID;
+using TerrariaInfiniteWorld.Core.Biomes;
 using TerrariaInfiniteWorld.Core.Chunks;
 using TerrariaInfiniteWorld.Core.Chunks.Passes.Features;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.Structures;
+using TerrariaInfiniteWorld.Core.Chunks.Passes.SurfaceRules;
 using TerrariaInfiniteWorld.Core.Persistence;
 
 namespace TerrariaInfiniteWorld.Core.World;
@@ -29,7 +33,7 @@ internal sealed partial class RegionalTerrain
     private readonly Dictionary<ChunkCoord, ushort[]> _slushBorders = new();
 
     // 只保存当层的稀疏改动。跨层交接的是同一块前态，不能在已发布的层继续写入。
-    private partial class PassLayer : RegionalTileField, IRegionalPassContext
+    internal partial class PassLayer : RegionalTileField, IRegionalPassContext
     {
         RegionalTerrain IRegionalPassContext.Region => _region;
         Random IRegionalPassContext.Random => _random;
@@ -53,12 +57,38 @@ internal sealed partial class RegionalTerrain
                 _region._decorationCandidates ??= new LateDecorationCandidates(_settings, _region._worldSurface, _region._holeSurfaceHigh);
         }
 
+        public bool TryGetEdit((int X, int Y) point, out TileSnapshot tile)
+        {
+            (int colSlot, int colCell) = _columnIndex[point.X];
+            (int rowSlot, int rowCell) = _rowIndex[point.Y];
+            JungleBlock? block = _blocks[colSlot + rowSlot];
+            int index = colCell + rowCell;
+            bool edited = block != null && block.Dirty[index];
+            tile = edited ? block!.Tiles[index] : default;
+            return edited;
+        }
+
         public ReadOnlySpan<TileSnapshot> ReadStoneColumn(int x, int y, int count)
         {
             (int colSlot, int colCell) = _columnIndex[x];
             (int rowSlot, int rowCell) = _rowIndex[y];
             JungleBlock block = _blocks[colSlot + rowSlot] ??= LoadInput(_geometry.GetChunkCoord(x, y));
             return block.Tiles.AsSpan(colCell + rowCell, Math.Min(count, _geometry.Height - rowCell));
+        }
+
+        internal void Project(ChunkGenContext ctx)
+        {
+            if (_version == ChunkGenerator.RegionalCleanUpDirtVersion)
+                CleanUpDirtPass.ApplyDirtWallCleanup((BatchField)this, ctx, ctx.RegionOwner);
+            else foreach ((int index, TileSnapshot tile) in ChangesFor(ctx.RegionOwner))
+            {
+                int x = index / ctx.Geometry.Height, y = index % ctx.Geometry.Height;
+                ctx.Chunk.SetTileWithoutDirty(x, y, tile);
+                if (_version > ChunkGenerator.RegionalGraniteVersion) continue;
+                if (tile.TileType == 367 || tile.WallType == 178) ctx.BiomeMap[x, y] = BiomeType.Marble;
+                else if (tile.TileType == 368 || tile.WallType == 180) ctx.BiomeMap[x, y] = BiomeType.Granite;
+            }
+            ProjectWater(ctx);
         }
 
         public void ProjectWater(ChunkGenContext ctx)
@@ -144,6 +174,10 @@ internal sealed partial class RegionalTerrain
                 throw new InvalidOperationException($"Cannot publish terrain layer {_version} out of order.");
             if ((_version is >= ChunkGenerator.RegionalBuriedChestsVersion and <= ChunkGenerator.RegionalPilesVersion || _version >= ChunkGenerator.RegionalVinesVersion) && LastMaterialMerge is Edge merged)
                 _region.InitialMerge = ((merged & Edge.Up) != 0, (merged & Edge.Down) != 0, (merged & Edge.Left) != 0, (merged & Edge.Right) != 0);
+            if (this is BatchField cave && _version >= ChunkGenerator.RegionalSpiderCavesVersion && _version <= ChunkGenerator.RegionalCaveWallsVersion)
+                _region.CaveCounts = (cave._caveCount, cave._caveLimit, cave._caveRock, cave._caveIce, cave._caveSand, cave._caveLava, cave._caveShroom);
+            if (this is BatchField moss && _version == ChunkGenerator.RegionalMossVersion && (!_settings.NotTheBees || _settings.Remix))
+                _region.MossState = (moss._mossPalette, moss._neonMoss, moss._mossTile, moss._mossWall);
             FinishEdits(_version);
             if (_version == ChunkGenerator.RegionalIceVersion) _region._settledWetColumns = null;
             if (_isFinalLayer)
@@ -158,12 +192,20 @@ internal sealed partial class RegionalTerrain
                     int top = _geometry.GetChunkStartY(owner);
                     foreach ((int index, TileSnapshot tile) in edits) ObserveLatePass(latePass, checked(left + index / _geometry.Height), top + index % _geometry.Height, tile);
                 }
+            LivingTreesPass.WallCandidates? treeWalls = _version is ChunkGenerator.RegionalDungeonVersion or ChunkGenerator.RegionalLivingTreesVersion
+                ? _region.TreeWalls : null;
+            if (_version == ChunkGenerator.RegionalWoodTreeWallsVersion) _region._treeWalls = null;
             if (_region._decorationCandidates is { } candidatesAfter && _version < ChunkGenerator.RegionalSpreadingGrassVersion)
                 foreach ((ChunkCoord owner, (int Index, TileSnapshot Tile)[] edits) in Changes)
                 {
                     int left = checked((int)_geometry.GetChunkStartX(owner));
                     int top = _geometry.GetChunkStartY(owner);
-                    foreach ((int index, TileSnapshot tile) in edits) candidatesAfter.Observe(left + index / _geometry.Height, top + index % _geometry.Height, tile);
+                    foreach ((int index, TileSnapshot tile) in edits)
+                    {
+                        int x = left + index / _geometry.Height, y = top + index % _geometry.Height;
+                        candidatesAfter.Observe(x, y, tile);
+                        if (treeWalls != null && tile.TileType == TileID.LivingWood) treeWalls.Observe(x, y);
+                    }
                 }
             _region._batch[indexInRegion] = this;
             _region._publishedLayers++;

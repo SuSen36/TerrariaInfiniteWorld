@@ -52,32 +52,34 @@ public sealed partial record TerrainRegionSettings(int Seed, int Width, int Heig
 internal sealed partial class RegionalTerrain
 {
     internal const int BeachDistance = 380;
-    private readonly Lazy<byte[][]> _smallHoles, _dirtLayerCaves, _rockLayerCaves;
-    private readonly int _holeWaterLine, _holeLavaLine;
+    internal readonly Lazy<byte[][]> _smallHoles, _dirtLayerCaves, _rockLayerCaves;
+    internal readonly int _holeWaterLine, _holeLavaLine;
     private readonly double _holeSurfaceHigh;
     internal byte[][] SmallHoleColumns => _smallHoles.Value;
     internal byte[][] DirtLayerCaveColumns => _dirtLayerCaves.Value;
     internal byte[][] RockLayerCaveColumns => _rockLayerCaves.Value;
 
     internal enum SurfaceCut : byte { Runner, Tunnel, WetTunnel }
-    private readonly Lazy<ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>>> _surfaceCaves;
+    internal readonly Lazy<ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>>> _surfaceCaves;
     internal ILookup<ChunkCoord, KeyValuePair<(int X, int Y), SurfaceCut>> SurfaceCaves => _surfaceCaves.Value;
 
     internal readonly TerrainRegionSettings Settings;
     internal readonly long RegionIndex;
-    internal OceanEdges? BeachEdges { get; private set; }
+    internal OceanEdges? BeachEdges { get; set; }
     internal readonly double[] Surface;
     internal readonly double[] Rock;
     private readonly double _decorationSurfaceLow, _decorationRockLow;
-    private readonly int _regionSeed;
-    private readonly int _surfaceLow, _surfaceHigh, _rockHigh;
-    internal int WetJungleTop => _surfaceLow;
+    internal readonly int _regionSeed;
+    internal readonly int _surfaceLow, _surfaceHigh, _rockHigh;
+    internal int SurfaceLow => _surfaceLow;
+    internal IReadOnlyList<int> TunnelCenters => _tunnels.Value.Centers;
+    internal IReadOnlyList<long> LakeXs { get; set; } = Array.Empty<long>();
     internal readonly Lazy<byte[]> DirtWallDepths;
     internal readonly Lazy<MaterialFootprint> RocksInDirt;
     internal readonly Lazy<(MaterialFootprint Footprint, int[] RemixStart)> DirtInRocks;
     internal readonly Lazy<(MaterialFootprint Footprint, int[] FirstActive)> Clay;
     internal readonly Lazy<ShiniesPass.OrePlan> Ores;
-    private readonly Lazy<SandPatchesPass.SandPatchPlan> _sandPatches;
+    internal readonly Lazy<SandPatchesPass.SandPatchPlan> _sandPatches;
     private readonly Lazy<TunnelsPass.TunnelPlan> _tunnels;
     internal ILookup<ChunkCoord, (int X, int Y)> Tunnels => _tunnels.Value.Tiles;
     private readonly Lazy<MountCavesPass.MountainPlan> _mountains;
@@ -85,11 +87,11 @@ internal sealed partial class RegionalTerrain
     internal ILookup<ChunkCoord, (int X, int Y)> Mountains => _mountains.Value.Tiles;
     internal IReadOnlyList<(int X, int Y)> WebAnchors => _mountains.Value.Anchors;
     private readonly TerrainProfile _profile;
-    private readonly int _worldSurface;
-    private readonly int _rockLayer;
+    internal readonly int _worldSurface;
+    internal readonly int _rockLayer;
     internal (int Surface, int Rock) WorldLayers => (_worldSurface, _rockLayer);
     internal (double Surface, double SurfaceLow, double SurfaceHigh, double Rock, double RockLow, double RockHigh, int Water, int Lava) TerrainPassLayers { get; }
-    private readonly int _lastSurface, _lastRock;
+    internal readonly int _lastSurface, _lastRock;
     private readonly Random _terrainRandom;
 
     internal RegionalTerrain(TerrainRegionSettings settings, long region, TerrainProfile profile)
